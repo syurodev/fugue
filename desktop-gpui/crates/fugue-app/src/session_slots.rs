@@ -102,7 +102,7 @@ impl AppFrame {
     pub(crate) fn grid_changed(&mut self, cx: &mut Context<Self>) {
         self.touch_layout(cx);
         self.sync_sessions(cx);
-        self.sync_code(cx);
+        self.sync_modules(cx);
         cx.notify();
     }
 

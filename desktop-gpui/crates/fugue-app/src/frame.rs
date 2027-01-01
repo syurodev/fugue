@@ -93,6 +93,7 @@ pub struct AppFrame {
     pub(crate) vault_slot: Entity<VaultSlotView>,
     pub(crate) inbox: Entity<InboxSlotView>,
     pub(crate) code: Entity<CodeSlot>,
+    pub(crate) database: Entity<fugue_module_database::DatabaseSlot>,
     pub(crate) finder: crate::file_find::Finder,
     /// The pending count the rail last drew.
     pending_seen: usize,
@@ -158,7 +159,7 @@ impl AppFrame {
             this.adopt_first_session(cx);
             this.try_restore(cx);
             this.sync_sessions(cx);
-            this.sync_code(cx);
+            this.sync_modules(cx);
             this.sync_session_views(window, cx);
             this.mirror_filter(window, cx);
             cx.notify();
@@ -195,6 +196,7 @@ impl AppFrame {
         .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let code = crate::code_slot::create(window_id, &store, window, cx);
+        let database = crate::database_slot::create(&store, cx);
         let draft_store = window_state.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         draft_composer.update(cx, |composer, cx| composer.set_accounts(accounts_store, cx));
@@ -224,6 +226,7 @@ impl AppFrame {
             vault_slot,
             inbox,
             code,
+            database,
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
@@ -313,6 +316,7 @@ impl AppFrame {
             }
             SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
             SlotKind::Code => self.code_opened(cx),
+            SlotKind::Database => self.database_opened(cx),
             _ => {}
         }
         if take_focus {

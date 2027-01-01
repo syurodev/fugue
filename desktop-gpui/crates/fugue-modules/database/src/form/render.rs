@@ -1,0 +1,106 @@
+//! The form's layout: header, tabs, the scrolled tab with the test under it, and the test's button at the foot.
+//! The slot may be narrow, so the width the form was given says whether fields share a row.
+
+use gpui::prelude::*;
+use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, Window};
+use gpui_component::{h_flex, v_flex};
+use gpui_kit_assets::IconName as Lucide;
+use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, SegmentedTabs, TabItem};
+
+use super::Form;
+use crate::fields::Tab;
+use crate::validate::{errors, warnings};
+
+/// Under this width, in design pixels, fields stand one under the other.
+const STACK_BELOW: f32 = 480.0;
+/// The widest the fields are drawn.
+const FORM_MAX_W: f32 = 640.0;
+
+const TABS: [(Tab, &str, &str); 4] = [
+    (Tab::General, "database-tab-general", "General"),
+    (Tab::Security, "database-tab-security", "SSH & SSL"),
+    (Tab::Schemas, "database-tab-schemas", "Schemas"),
+    (Tab::Advanced, "database-tab-advanced", "Advanced"),
+];
+
+fn keep_width(form: Entity<Form>) -> impl IntoElement {
+    watch_width(move |width, cx| {
+        let width = width.as_f32() / scale();
+        let changed = (form.read(cx).width - width).abs() > 0.5;
+        if changed {
+            form.update(cx, |form, cx| {
+                form.width = width;
+                cx.notify();
+            });
+        }
+        changed
+    })
+}
+
+impl Form {
+    fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
+        // A tab that holds a shown error says so with a mark.
+        let choices = self.store.read(cx).state().ssh_choices(&self.workspace.0).and_then(|read| read.value());
+        let wrong: Vec<Tab> = errors(&self.draft, choices.map_or(&[], Vec::as_slice))
+            .into_iter()
+            .filter(|(field, _)| self.tried || self.touched.contains(field))
+            .map(|(field, _)| field.tab())
+            .collect();
+        let items = TABS.map(|(tab, id, label)| {
+            let item = TabItem::new(tab, id, label);
+            if wrong.contains(&tab) {
+                item.icon(Lucide::CircleAlert).tooltip("This tab has a setting to correct")
+            } else {
+                item
+            }
+        });
+        let pick = cx.listener(|this, tab: &Tab, _, cx| this.show_tab(*tab, cx));
+        h_flex().w_full().px_3().child(SegmentedTabs::new("database-tabs", items, self.tab, pick)).into_any_element()
+    }
+
+    /// What is said over every tab: how the last action ended and what the settings risk.
+    fn notices(&self) -> Vec<AnyElement> {
+        let mut out: Vec<AnyElement> = Vec::new();
+        if let Some((tone, message)) = &self.message {
+            out.push(Banner::new(*tone, message.clone()).into_any_element());
+        }
+        out.extend(warnings(&self.draft).into_iter().map(|text| Banner::new(ui_kit::BannerTone::Warning, text).into_any_element()));
+        out
+    }
+}
+
+impl Render for Form {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let stacked = self.width > 0.0 && self.width < STACK_BELOW;
+        let header = self.header(cx);
+        let tabs = self.tabs(cx);
+        let notices = self.notices();
+        let tab = match self.tab {
+            Tab::General => self.general(stacked, cx),
+            Tab::Security => self.security(stacked, cx),
+            Tab::Schemas => self.schemas(cx),
+            Tab::Advanced => self.advanced(cx),
+        };
+        let column =
+            v_flex().w_full().max_w(px(FORM_MAX_W)).gap_3().px_3().pt_3().pb_4().children(notices).child(tab).children(self.test_panel(cx));
+        let body = div().id("database-form-body").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(column);
+        let _ = window;
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .relative()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.back(window, cx);
+                }
+            }))
+            .child(keep_width(cx.entity()))
+            .child(header)
+            .child(tabs)
+            .child(div().flex_1().min_h_0().child(scrollbar_for(body, &self.scroll).h_full()))
+            .child(self.footer(cx))
+            .child(self.menu.clone())
+    }
+}

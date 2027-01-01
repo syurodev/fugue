@@ -33,7 +33,7 @@ fn sessions_brings_its_slot_forward_and_hides_only_when_there_is_nothing_else_to
 
 #[test]
 fn the_modules_with_a_view_are_the_ones_built() {
-    let built = [SlotKind::Session, SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault, SlotKind::Code];
+    let built = [SlotKind::Session, SlotKind::Inbox, SlotKind::Accounts, SlotKind::Vault, SlotKind::Code, SlotKind::Database];
     assert!(built.into_iter().all(has_view));
-    assert!(![SlotKind::Database, SlotKind::Memory].into_iter().any(has_view));
+    assert!(![SlotKind::Api, SlotKind::Memory].into_iter().any(has_view));
 }
