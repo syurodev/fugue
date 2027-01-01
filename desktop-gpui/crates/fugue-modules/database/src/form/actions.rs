@@ -23,6 +23,11 @@ impl Form {
         cx.notify();
     }
 
+    /// Says why something asked of this form from outside was not done.
+    pub(crate) fn refuse(&mut self, why: &'static str, cx: &mut Context<Self>) {
+        self.say_failed(why, cx);
+    }
+
     /// A saved connection with nothing changed has nothing to save; a new one can always be tried, which shows
     /// what is missing.
     pub(super) fn can_save(&self, cx: &gpui::App) -> bool {
@@ -136,6 +141,8 @@ impl Form {
 
     fn saved(&mut self, result: Result<&String, &DbFailure>, password_missing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saving) = self.saving.take() else { return };
+        // What was refused while it ran is no longer so.
+        self.failure = None;
         self.draft.apply(Edit::Saving(false));
         self.sync_paths(cx);
         let id = match result {

@@ -15,14 +15,14 @@ use super::target::node_key;
 const LOCKED: &str = "The vault is locked: only names are shown.";
 const LOADING_DETAILS: &str = "Loading the details of the connections\u{2026}";
 const NAMES_ONLY: &str = "Only the names were read.";
+/// Said under the notes about the list, which stay. Connections that are not unfolded were not looked into.
+const NO_MATCH: &str = "No match in what is loaded";
 
 /// What stands where there are no rows to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Blank {
     Reading,
     NoConnections,
-    /// Connections that are not unfolded were not looked into.
-    NoMatch,
 }
 
 #[derive(Debug, Default)]
@@ -94,13 +94,17 @@ pub(crate) fn build(state: &DatabaseState, workspace: &str, workspace_name: &str
             catalog.rows.truncate(heading);
         }
     }
-    let rows = catalog.rows;
+    let mut rows = catalog.rows;
     let blank = match (listed, state.list_status(workspace)) {
         (0, DbStatus::Loaded) => Some(Blank::NoConnections),
+        // An empty list that is read again is still empty.
+        (0, DbStatus::NotRead | DbStatus::Loading) if state.was_listed(workspace) => Some(Blank::NoConnections),
         (0, DbStatus::NotRead | DbStatus::Loading) => Some(Blank::Reading),
-        _ if !filter.is_empty() && rows.len() == about => Some(Blank::NoMatch),
         _ => None,
     };
+    if listed > 0 && !filter.is_empty() && rows.len() == about {
+        rows.push(about_list("nomatch", Kind::Note(NO_MATCH.into())));
+    }
     Built { rows, blank }
 }
 

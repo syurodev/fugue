@@ -10,6 +10,7 @@ mod actions;
 mod build;
 mod catalog;
 mod draw;
+mod follow;
 mod menu;
 mod neighbour;
 mod password;
@@ -21,7 +22,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use fugue_store::{DatabaseEvent, DatabaseStore, DbStatus};
+use fugue_store::{DatabaseStore, DbStatus};
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, EventEmitter, FocusHandle, SharedString, Subscription, Window};
 use gpui_component::input::{InputEvent, InputState};
@@ -163,6 +164,11 @@ impl DatabaseTree {
         self.selected.as_ref().map(|selected| &selected.key)
     }
 
+    /// The key the list draws as selected.
+    pub fn highlighted(&self, cx: &App) -> Option<SharedString> {
+        self.list.read(cx).selected().cloned()
+    }
+
     /// The connection of the selected row.
     pub fn selected_connection(&self) -> Option<&str> {
         self.selected.as_ref()?.connection.as_deref()
@@ -171,14 +177,19 @@ impl DatabaseTree {
     /// Follows the app: whether the sidebar shows the tree, whether the app is locked and the workspace of the
     /// Database slot. The list of connections is read when the tree comes into view; no server is connected to.
     pub fn sync(&mut self, shown: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
-        let workspace = workspace.map_or_else(Default::default, |(id, name)| (id, SharedString::from(name)));
+        // No id is not another workspace: a lost host lists none for a while. What is shown stays the last one's,
+        // with its selection, and nothing is asked for the empty one.
+        let workspace = match workspace {
+            Some((id, name)) if !id.is_empty() => (id, SharedString::from(name)),
+            _ => self.workspace.clone(),
+        };
         let changed = self.workspace != workspace;
-        // No id is not another workspace: a lost host lists none for a while.
-        let moved = !workspace.0.is_empty() && self.workspace.0 != workspace.0;
+        let moved = self.workspace.0 != workspace.0;
         self.workspace = workspace;
         self.locked = locked;
         if moved {
             (self.selected, self.pending, self.notice) = (None, None, None);
+            self.list.update(cx, |list, cx| list.set_selected(None, cx));
         }
         let came = shown && !self.shown;
         if self.shown && !shown {
@@ -196,6 +207,10 @@ impl DatabaseTree {
         }
         if came || changed {
             self.rebuild(cx);
+        }
+        // What was lost while the tree was out of view.
+        if came && !locked {
+            self.reopen_lost(cx);
         }
     }
 
@@ -271,60 +286,6 @@ impl DatabaseTree {
         cx.notify();
     }
 
-    /// Where the selection goes when its connection is gone from the workspace: the neighbour's row.
-    fn heir(&mut self, next: &[Row], cx: &App) -> Option<(SharedString, String)> {
-        let gone = self.selected.as_ref()?.connection.clone()?;
-        let listed = self.store.read(cx).state().connections(&self.workspace.0).any(|c| c.id == gone);
-        if listed {
-            return None;
-        }
-        self.selected = None;
-        let drawn = self.drawn.borrow();
-        let before: Vec<&str> = drawn.connections().map(|(id, _)| id).collect();
-        let stays = |id: &str| next.iter().any(|row| row.connection_id() == Some(id));
-        let found = neighbour::neighbour(&before, &gone, stays)?;
-        let key = drawn.connections().find(|(id, _)| *id == found)?.1.clone();
-        Some((key, found.to_owned()))
-    }
-
-    fn told(&mut self, _: Entity<DatabaseStore>, event: &DatabaseEvent, cx: &mut Context<Self>) {
-        match event {
-            // Of the tree's own writes, only a failure has something to say; the answer drops the ticket either way.
-            DatabaseEvent::Settled { ticket, result: Err(failure), .. } if self.writes.remove(ticket) => {
-                self.notice = Some(failure.message.into());
-                cx.notify();
-            }
-            DatabaseEvent::Settled { ticket, .. } => {
-                self.writes.remove(ticket);
-            }
-            // The host is back: what is open and was lost with it is asked for again.
-            DatabaseEvent::Available => self.reopen_lost(cx),
-            _ => {}
-        }
-    }
-
-    fn reopen_lost(&mut self, cx: &mut Context<Self>) {
-        if !self.shown {
-            return;
-        }
-        let lost: Vec<_> = self
-            .drawn
-            .borrow()
-            .rows
-            .iter()
-            .filter_map(|row| match &row.kind {
-                Kind::Failed(failed) if failed.code == "unavailable" || failed.code.is_empty() => failed.node.clone(),
-                _ => None,
-            })
-            .collect();
-        let workspace = self.workspace.0.clone();
-        self.store.update(cx, |store, cx| {
-            for node in &lost {
-                store.open(&workspace, node, cx);
-            }
-        });
-    }
-
     fn listed(&mut self, _: &Entity<VirtualList>, event: &ListEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ListEvent::Select(key) => {
@@ -348,6 +309,12 @@ fn list_row(row: &Row) -> ListRow {
     let listed = match row.open {
         Some(open) => listed.expandable(open),
         None => listed,
+    };
+    let listed = listed.spoken(row.spoken());
+    // A press folds a row that has a fold and puts a failure right; anything else it only chooses.
+    let listed = match row.open.is_none() && !matches!(row.kind, Kind::Failed(_)) {
+        true => listed.selects_only(),
+        false => listed,
     };
     match row.selectable() {
         true => listed,

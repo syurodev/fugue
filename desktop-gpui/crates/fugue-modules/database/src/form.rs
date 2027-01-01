@@ -217,6 +217,11 @@ impl Form {
         !self.draft.saved() && self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value())
     }
 
+    /// A save or a copy is on its way: nothing leaves the form until it has answered.
+    pub(crate) fn is_held(&self) -> bool {
+        !self.draft.may_leave()
+    }
+
     /// The workspace the form was opened in.
     pub fn workspace(&self) -> (String, SharedString) {
         self.workspace.clone()

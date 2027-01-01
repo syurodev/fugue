@@ -2,7 +2,7 @@
 //! stored, and why a typed one is gone. The secrets themselves stay in their input fields; this is only what is
 //! known about them, and what is said under those fields.
 
-use fugue_store::{DbAuth, DbSaveMode, DbSslMode};
+use fugue_store::{DbAuth, DbConnection, DbSaveMode, DbSslMode};
 
 use crate::draft::{rank, Draft};
 use crate::engines::engine;
@@ -67,6 +67,12 @@ const URL_LOST: &str = "The password of a URL is not used through an SSH tunnel,
 const MOVED_URL_LOST: &str = "The server or user changed, so the typed password was cleared, and the URL's own is not used here. Type it.";
 const NEVER_REMOVES: &str = "The stored password is removed when you save.";
 const NEVER_REMOVES_KEY: &str = "The stored key password is removed when you save.";
+
+/// Whether a password asked for `then` may still be sent, with `now` the record as it is: the same server, user
+/// and way there, by the rule a stored secret follows.
+pub(crate) fn still_the_server(then: &DbConnection, now: &DbConnection) -> bool {
+    Draft::of(now).same_endpoint(&Draft::of(then))
+}
 
 impl Draft {
     /// The connection takes a client key password: an engine with client certificates, a sign-in, an SSL mode that

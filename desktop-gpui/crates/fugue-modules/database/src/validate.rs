@@ -165,14 +165,19 @@ pub fn test_errors(d: &Draft, ssh: &[DbSshChoice]) -> Errors {
     out
 }
 
+/// Why the host would refuse a secret of so many bytes.
+pub(crate) fn secret_too_long(bytes: usize) -> Option<&'static str> {
+    (bytes > MAX_SECRET_BYTES).then_some("Use at most 4,096 bytes.")
+}
+
 /// The secrets the host would refuse, by the bytes their inputs hold: said at once, and before anything is sent.
 pub fn secret_errors(d: &Draft, password_bytes: usize, key_password_bytes: usize) -> Errors {
     let mut out = Errors::new();
-    if d.sign_in == DbAuth::UserPassword && password_bytes > MAX_SECRET_BYTES {
-        out.push((Field::Password, "Use at most 4,096 bytes."));
+    if let Some(why) = secret_too_long(password_bytes).filter(|_| d.sign_in == DbAuth::UserPassword) {
+        out.push((Field::Password, why));
     }
-    if d.takes_key_password() && key_password_bytes > MAX_SECRET_BYTES {
-        out.push((Field::KeyPassword, "Use at most 4,096 bytes."));
+    if let Some(why) = secret_too_long(key_password_bytes).filter(|_| d.takes_key_password()) {
+        out.push((Field::KeyPassword, why));
     }
     out
 }

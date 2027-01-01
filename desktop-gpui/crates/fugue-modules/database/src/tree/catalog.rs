@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use fugue_store::{
-    database_warning_text, DatabaseState, DbAuth, DbConnection, DbIdent, DbNodeContent, DbNodeKey, DbObject, DbSaveMode, DbSchema,
-    DbStatus, DbWarning, DbWarningCode,
+    database_warning_text, DatabaseState, DbAuth, DbConnection, DbEngine, DbIdent, DbNodeContent, DbNodeKey, DbObject, DbSaveMode,
+    DbSchema, DbStatus, DbWarning, DbWarningCode,
 };
 use gpui::SharedString;
 
@@ -18,6 +18,8 @@ const NOT_READ: &str = "Not read yet.";
 const NO_SCHEMAS: &str = "No schemas shown";
 const NO_OBJECTS: &str = "No objects";
 const CUT: &str = "More exist than are shown";
+const OTHER_KINDS: &str = "Some objects are of a kind this version does not show.";
+const NO_MYSQL: &str = "Browsing MySQL is not available yet.";
 
 /// Which rows of a level are wanted.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -137,7 +139,8 @@ impl<'a> Catalog<'a> {
         match read.map(|read| read.status()) {
             // The host cannot list this at all: nothing the person does changes that, so no button says it would.
             Some(DbStatus::Failed(failure)) if failure.code == "unimplemented" => {
-                self.push(format!("failed:{key}"), depth, Kind::Note(failure.message.into()));
+                let words = if record.engine == DbEngine::MySql { NO_MYSQL } else { failure.message };
+                self.push(format!("failed:{key}"), depth, Kind::Note(words.into()));
             }
             Some(DbStatus::Failed(failure)) => {
                 let fix = fix_for(&failure.code, record);
@@ -166,7 +169,13 @@ impl<'a> Catalog<'a> {
             }
             // Schemas directly under the connection, as MySQL has them.
             Some(content) => self.schemas(record, "", content, 1, show),
-            None => {}
+            // A user may connect and not be allowed to list: the database the server opens is still there.
+            None => {
+                let status = self.state.node(self.workspace, node).map(|read| read.status());
+                if matches!(status, Some(DbStatus::Failed(failure)) if failure.code == "database.query_failed") {
+                    self.database(record, None, 1, show);
+                }
+            }
         }
     }
 
@@ -271,6 +280,9 @@ impl<'a> Catalog<'a> {
             let key = node_key(schema);
             if objects.is_empty() {
                 self.push(format!("empty:{key}"), depth, Kind::Note(NO_OBJECTS.into()));
+            }
+            if objects.iter().any(|object| FOLDERS.iter().all(|(kind, ..)| *kind != object.kind)) {
+                self.push(format!("other:{key}"), depth, Kind::Note(OTHER_KINDS.into()));
             }
             let about = warnings.iter().filter(|w| w.object.is_empty() && (w.schema.is_empty() || w.schema == shown));
             for (what, words) in list_notes(about) {

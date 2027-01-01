@@ -55,10 +55,8 @@ impl DatabaseTree {
 
     fn ask_password(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.store.read(cx).state();
-        let Some(record) = state.detailed(&self.workspace.0, id) else { return };
-        let (id, name, takes_key) = (record.id.clone(), record.name.clone(), password::takes_key(record));
-        let workspace = self.workspace.0.clone();
-        password::ask(cx.weak_entity(), (workspace, id), &name, takes_key, window, cx);
+        let Some(record) = state.detailed(&self.workspace.0, id).cloned() else { return };
+        password::ask(cx.weak_entity(), self.workspace.0.clone(), record, window, cx);
     }
 
     pub(super) fn open_menu(&mut self, key: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {

@@ -17,7 +17,6 @@ impl DatabaseTree {
         let column = v_flex().w_full().gap_2().items_start().px_3().py_2();
         match blank {
             Blank::Reading => waiting_rows("database-tree-wait", "Reading the connections\u{2026}", cx).into_any_element(),
-            Blank::NoMatch => column.child(words("No match in what is loaded")).into_any_element(),
             Blank::NoConnections => {
                 let withheld = self.store.read(cx).state().is_withheld(&self.workspace.0);
                 let said = words("No connections yet.");
@@ -36,8 +35,9 @@ impl Render for DatabaseTree {
         let notice = self
             .notice
             .clone()
-            .map(|notice: SharedString| div().flex_shrink_0().px_3().pb_2().child(Banner::new(BannerTone::Danger, notice)));
-        let body = match self.blank.filter(|_| self.drawn.borrow().rows.is_empty() || self.blank == Some(Blank::NoMatch)) {
+            .map(|notice: SharedString| div().flex_shrink_0().px_3().pb_2().child(Banner::new(BannerTone::Danger, notice)))
+            .map(|notice| notice.debug_selector(|| "database-tree-notice".into()));
+        let body = match self.blank.filter(|_| self.drawn.borrow().rows.is_empty()) {
             Some(blank) => self.blank(blank, cx),
             None => div().flex_1().min_h_0().w_full().px_1p5().pb_1p5().child(self.list.clone()).into_any_element(),
         };

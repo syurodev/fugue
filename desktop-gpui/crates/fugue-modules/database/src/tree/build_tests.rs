@@ -199,6 +199,10 @@ fn what_the_host_cannot_list_is_said_with_nothing_to_press() {
     state.fake_open(WS, &connection("c"));
     state.fake_node(WS, &connection("c"), Err("unimplemented"));
     assert_eq!(said(&state, "")[2..], ["  note Fugue cannot show this yet."]);
+    let mut mysql = listed(vec![DbConnection { engine: DbEngine::MySql, ..conn("c", "shop-mysql") }]);
+    mysql.fake_open(WS, &connection("c"));
+    mysql.fake_node(WS, &connection("c"), Err("unimplemented"));
+    assert_eq!(said(&mysql, "")[2..], ["  note Browsing MySQL is not available yet."]);
 }
 
 #[test]
@@ -281,20 +285,70 @@ fn a_match_by_its_own_name_stands_as_the_tree_has_it() {
 
 #[test]
 fn a_filter_looks_only_at_what_is_loaded_and_says_so() {
-    let state = one();
-    let found = build(&state, WS, "shop", "users");
-    assert!(found.rows.is_empty());
-    assert_eq!(found.blank, Some(Blank::NoMatch));
+    assert_eq!(said(&one(), "users"), ["note No match in what is loaded"]);
     let mut locked = one();
     locked.fake_lock();
-    let found = build(&locked, WS, "shop", "users");
-    assert_eq!(found.blank, Some(Blank::NoMatch), "the note about the lock does not hide it");
+    assert_eq!(said(&locked, "users"), ["note The vault is locked: only names are shown.", "note No match in what is loaded"]);
+    // A list that failed keeps its retry beside the words.
+    let mut failed = one();
+    failed.fake_list_failed(WS, "unavailable");
+    let shown = said(&failed, "users");
+    assert_eq!(shown, ["failed Retry", "note No match in what is loaded"]);
 }
 
 #[test]
 fn nothing_to_list_is_told_apart_from_a_list_not_read() {
     assert_eq!(build(&DatabaseState::default(), WS, "", "").blank, Some(Blank::Reading));
-    assert_eq!(build(&listed(vec![]), WS, "", "").blank, Some(Blank::NoConnections));
+    let mut state = listed(vec![]);
+    assert_eq!(build(&state, WS, "", "").blank, Some(Blank::NoConnections));
+    // Read again, an empty workspace is still empty.
+    state.fake_listing(WS);
+    assert_eq!(build(&state, WS, "", "").blank, Some(Blank::NoConnections));
+}
+
+#[test]
+fn a_schema_with_kinds_this_version_does_not_know_says_so() {
+    let mut state = deep();
+    let other = "note Some objects are of a kind this version does not show.";
+    unfolded(&mut state, schema("app", "public"), objects(vec![object(DbObjectKind::Unknown, "x")], vec![]));
+    assert_eq!(said(&state, "")[4..], [format!("      {other}")]);
+    let both = vec![object(DbObjectKind::Unknown, "x"), object(DbObjectKind::Table, "users")];
+    unfolded(&mut state, schema("app", "public"), objects(both, vec![]));
+    assert_eq!(said(&state, "")[4..], ["      > Tables 1".to_owned(), format!("      {other}")]);
+}
+
+#[test]
+fn a_user_who_may_connect_but_not_list_still_has_the_default_database() {
+    let failed = |code| {
+        let mut state = one();
+        state.fake_open(WS, &connection("c"));
+        state.fake_node(WS, &connection("c"), Err(code));
+        said(&state, "")[2..].to_vec()
+    };
+    assert_eq!(failed("database.query_failed"), ["  failed Retry", "  > Default database"]);
+    assert_eq!(failed("database.unreachable"), ["  failed Retry"]);
+}
+
+#[test]
+fn a_row_says_what_it_is_to_a_screen_reader() {
+    let mut state = listed(vec![DbConnection { env_label: "prod".into(), ..conn("c", "orders-db") }]);
+    let spoken = |state: &DatabaseState| -> Vec<String> { rows(state, "").iter().map(|row| row.spoken().to_string()).collect() };
+    assert_eq!(spoken(&state)[1], "orders-db, PostgreSQL connection, prod");
+    unfolded(&mut state, connection("c"), databases(&["app"]));
+    let closed = DbSchema { accessible: false, ..usable("payroll") };
+    unfolded(&mut state, database("app"), schemas(vec![closed, usable("public")], vec![]));
+    unfolded(&mut state, schema("app", "public"), objects(vec![object(DbObjectKind::MaterializedView, "totals")], vec![]));
+    state.fake_open(WS, &folder("app", "public", DbObjectKind::MaterializedView));
+    let said = spoken(&state);
+    assert_eq!(said[2], "app, database");
+    assert!(said[3].starts_with("payroll, schema, no access"), "{said:?}");
+    assert_eq!(said[4..], ["public, schema", "Materialized Views, folder, 1", "totals, materialized view"]);
+}
+
+#[test]
+fn a_count_has_a_separator_between_its_thousands() {
+    let grouped = crate::tree::row::grouped;
+    assert_eq!([0, 999, 1_000, 10_000, 1_234_567].map(grouped), ["0", "999", "1,000", "10,000", "1,234,567"]);
 }
 
 #[test]

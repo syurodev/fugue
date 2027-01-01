@@ -24,11 +24,14 @@ impl DatabaseSlot {
                 .debug_selector(|| "database-show".into())
         });
         let actions = h_flex().flex_wrap().gap_2().justify_center().children(show).child(new);
-        let mut state = EmptyState::new(Lucide::Database, "No connection open").action(actions);
+        let mut state = EmptyState::new(Lucide::Database, "Nothing open here").action(actions);
         if let Some(why) = why {
             state = state.description(withheld_list(why));
         }
-        let failed = self.failure.clone().map(|failure| Banner::new(BannerTone::Danger, failure).title("Not duplicated"));
+        let failed = self.failure.clone().map(|(title, why)| {
+            let banner = Banner::new(BannerTone::Danger, why).title(title);
+            div().child(banner).debug_selector(|| "database-not-done".into())
+        });
         let column = v_flex().size_full().min_h_0().items_center().justify_center().gap_3().p_3();
         div().flex_1().min_h_0().size_full().child(column.children(failed).child(state)).into_any_element()
     }

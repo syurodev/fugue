@@ -7,10 +7,11 @@ use gpui_component::tooltip::Tooltip;
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    button, color_dot, lucide, px, row_icon_button, spinner, ButtonKind, ControlSize, RowState, Tokens, ICON_SM, TEXT_BODY, TEXT_SM,
+    button, color_dot, lucide, px, row_icon_button, shown_file_name, spinner, ButtonKind, ControlSize, RowState, Tokens, ICON_SM,
+    TEXT_BODY, TEXT_SM,
 };
 
-use super::row::{folder, Connection, Failed, Fix, Kind, Node, Row};
+use super::row::{folder, grouped, Connection, Failed, Fix, Kind, Node, Row};
 use super::{DatabaseTree, Drawn};
 use crate::chip::env_chip;
 use crate::engines::engine;
@@ -19,7 +20,8 @@ const DOT: f32 = 8.0;
 const ONE_LINE: f32 = 20.0;
 /// The widest the label of a row is: less than elsewhere, so that a long one of the user's own leaves the name its room.
 const ROW_CHIP: f32 = 64.0;
-const CHIP_MIN: f32 = 32.0;
+/// What of a long label still says something. With less room than that it is not drawn at all.
+const CHIP_MIN: f32 = 48.0;
 /// A label this short (dev, uat, stg, prod) says where a press goes and is never cut; a longer one gives way.
 const SHORT_LABEL: usize = 5;
 /// What a name keeps in a narrow sidebar: the label and the words beside it are cut first.
@@ -53,14 +55,44 @@ fn busy_mark(busy: bool, cx: &App) -> Option<AnyElement> {
     busy.then(|| div().flex_shrink_0().child(spinner(ICON_SM, muted)).into_any_element())
 }
 
+/// Where the engine's icon stands: it, or what is going on with the connection, so that neither takes room from
+/// the name or lies under the More button.
+fn lead(c: &Connection, marked: bool, engine_mark: Lucide, cx: &App) -> AnyElement {
+    if let Some(spinning) = busy_mark(c.busy, cx) {
+        return div().flex_shrink_0().debug_selector(|| "db-mark-busy".into()).child(spinning).into_any_element();
+    }
+    match marked {
+        true => mark("form-open", Lucide::Pencil, "Open in the form".into(), cx),
+        false => icon(engine_mark, cx).into_any_element(),
+    }
+}
+
+/// The name and the label. A long label that has no room for a useful part of itself wraps out of sight whole;
+/// the name's tooltip and the spoken label still say it.
+fn name_and_label(c: &Connection, tooltip: SharedString, key: &SharedString, cx: &App) -> Vec<AnyElement> {
+    let name = named(c.name.shown.clone(), tooltip, Tokens::of(cx).fg).into_any_element();
+    if c.env.is_empty() {
+        return vec![name];
+    }
+    let chip = env_chip(SharedString::from(format!("env:{key}")), &c.env, cx);
+    let held = div().max_w(px(ROW_CHIP)).child(chip);
+    if c.env.chars().count() <= SHORT_LABEL {
+        return vec![name, held.flex_shrink_0().into_any_element()];
+    }
+    let wrapping = h_flex().flex_1().min_w_0().h(px(ONE_LINE)).flex_wrap().items_center().gap_x_1p5().overflow_hidden();
+    vec![wrapping.child(name).child(held.min_w(px(CHIP_MIN))).into_any_element()]
+}
+
 fn connection(c: &Connection, marked: bool, tree: &WeakEntity<DatabaseTree>, state: &RowState, cx: &App) -> AnyElement {
-    let t = Tokens::of(cx);
     let key = state.row.key.clone();
     let known = (c.engine != DbEngine::Unknown).then(|| engine(c.engine));
-    let tooltip = match known {
-        Some(engine) => SharedString::from(format!("{} ({})", c.name.shown, engine.label)),
-        None => c.name.shown.clone(),
+    let mut tooltip = match known {
+        Some(engine) => format!("{} ({})", c.name.shown, engine.label),
+        None => c.name.shown.to_string(),
     };
+    if !c.env.is_empty() {
+        tooltip = format!("{tooltip} \u{b7} {}", shown_file_name(&c.env));
+    }
     let (tree, opened_from) = (tree.clone(), key.clone());
     let label = SharedString::from(format!("More actions for {}", c.name.shown));
     let more =
@@ -71,28 +103,16 @@ fn connection(c: &Connection, marked: bool, tree: &WeakEntity<DatabaseTree>, sta
             tree.update(cx, |tree, cx| tree.open_menu(&opened_from, at, window, cx)).ok();
         })
         .tab_stop(state.cursor);
-    let more = div().opacity(if state.cursor { 1.0 } else { 0.0 }).group_hover(key.clone(), |s| s.opacity(1.0)).child(more);
-    // At rest the button's place says what is going on with the connection, so neither takes room from the name.
-    let rest = busy_mark(c.busy, cx).or_else(|| marked.then(|| mark("form-open", Lucide::Pencil, "Open in the form".into(), cx)));
-    let rest = rest.map(|rest| {
-        let held = div().absolute().inset_0().flex().items_center().justify_center().when(state.cursor, |held| held.invisible());
-        held.group_hover(key.clone(), |s| s.invisible()).child(rest)
-    });
-    let trailing = div().relative().flex_shrink_0().children(rest).child(more.debug_selector({
-        let key = key.clone();
-        move || format!("db-more-{key}")
-    }));
+    let more = div().flex_shrink_0().opacity(if state.cursor { 1.0 } else { 0.0 }).group_hover(key.clone(), |s| s.opacity(1.0)).child(more);
     let engine_mark = known.map_or(Lucide::Database, |engine| engine.icon);
     line()
         .child(div().flex_shrink_0().size(px(DOT)).child(color_dot(&c.color, DOT)))
-        .child(icon(engine_mark, cx))
-        .child(named(c.name.shown.clone(), tooltip, t.fg))
-        .when(!c.env.is_empty(), |line| {
-            let chip = env_chip(SharedString::from(format!("env:{key}")), &c.env, cx);
-            let held = div().min_w(px(CHIP_MIN)).max_w(px(ROW_CHIP)).child(chip);
-            line.child(held.when(c.env.chars().count() <= SHORT_LABEL, |held| held.flex_shrink_0()))
-        })
-        .child(trailing)
+        .child(lead(c, marked, engine_mark, cx))
+        .children(name_and_label(c, tooltip.into(), &key, cx))
+        .child(more.debug_selector({
+            let key = key.clone();
+            move || format!("db-more-{key}")
+        }))
         .into_any_element()
 }
 
@@ -164,7 +184,7 @@ fn content(row: &Row, marked: Option<&str>, tree: &WeakEntity<DatabaseTree>, sta
         Kind::Node(n) => node(n, cx),
         Kind::Folder { kind, count, .. } => {
             let (words, mark) = folder(*kind);
-            let count = div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(count.to_string());
+            let count = div().flex_shrink_0().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(grouped(*count));
             line().child(icon(mark, cx)).child(named(words.into(), words.into(), t.fg)).child(count).into_any_element()
         }
         Kind::Object(o) => line()

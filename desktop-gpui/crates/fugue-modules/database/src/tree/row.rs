@@ -5,6 +5,10 @@ use fugue_store::{DbEngine, DbNodeKey, DbObjectKind};
 use gpui::SharedString;
 use gpui_kit_assets::IconName as Lucide;
 
+use ui_kit::shown_file_name;
+
+use crate::engines::engine;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
     pub key: SharedString,
@@ -118,6 +122,37 @@ impl Row {
         }
     }
 
+    /// What a screen reader says of the row: its name, what it is and, for a connection, its label.
+    pub fn spoken(&self) -> SharedString {
+        let busy = |busy: bool| if busy { ", reading" } else { "" };
+        let noted = |note: &Option<SharedString>| note.as_ref().map_or_else(String::new, |note| format!(", {note}"));
+        let words = match &self.kind {
+            Kind::Group(title) => title.to_string(),
+            Kind::Connection(c) => {
+                let what = match c.engine {
+                    DbEngine::Unknown => "connection".to_owned(),
+                    known => format!("{} connection", engine(known).label),
+                };
+                let env = if c.env.is_empty() { String::new() } else { format!(", {}", shown_file_name(&c.env)) };
+                format!("{}, {what}{env}{}", c.name.shown, busy(c.busy))
+            }
+            Kind::Node(n) => {
+                let what = match n.node {
+                    DbNodeKey::Schema { .. } => "schema",
+                    _ => "database",
+                };
+                let shut = if n.blocked { ", no access" } else { "" };
+                format!("{}, {what}{shut}{}{}", n.name.shown, noted(&n.note), busy(n.busy))
+            }
+            Kind::Folder { kind, count, .. } => format!("{}, folder, {}", folder(*kind).0, grouped(*count)),
+            Kind::Object(o) => format!("{}, {}{}", o.name.shown, folder(o.kind).0.trim_end_matches('s').to_lowercase(), noted(&o.note)),
+            Kind::Loading => "Loading".to_owned(),
+            Kind::Failed(f) => f.message.to_string(),
+            Kind::Note(words) => words.to_string(),
+        };
+        words.into()
+    }
+
     /// What Copy Name copies.
     pub fn exact_name(&self) -> Option<&str> {
         match &self.kind {
@@ -127,6 +162,19 @@ impl Row {
             _ => None,
         }
     }
+}
+
+/// A count with a comma between its thousands.
+pub(crate) fn grouped(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 /// The folders of a schema in the order they are listed, each with its words and its icon. An object takes the

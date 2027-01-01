@@ -2,7 +2,9 @@
 //! the other. The connections themselves are in the sidebar (`tree`), which asks this slot to open forms. The list
 //! is read when the slot is open and the app is not locked.
 
-use fugue_store::{DatabaseEvent, DatabaseStore, DbStatus};
+mod asks;
+
+use fugue_store::{DatabaseStore, DbStatus};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Render, SharedString, Subscription, Window};
 use ui_kit::{screen_px, Leaves, Swap};
@@ -41,13 +43,6 @@ pub enum SlotEvent {
     Saved { workspace: String, id: String },
 }
 
-/// A copy the sidebar asked for, on its way.
-struct Copying {
-    ticket: u64,
-    workspace: (String, SharedString),
-    _answer: Subscription,
-}
-
 pub struct DatabaseSlot {
     pub(crate) store: Entity<DatabaseStore>,
     /// The workspace the slot was opened from: its id and name, both empty with none.
@@ -60,9 +55,9 @@ pub struct DatabaseSlot {
     locked: bool,
     /// The sidebar shows the connections.
     pub(crate) listed_beside: bool,
-    copying: Option<Copying>,
-    /// Why a copy asked from the sidebar was not made.
-    pub(crate) failure: Option<SharedString>,
+    copying: Option<asks::Copying>,
+    /// What was asked from the sidebar and not done, and why.
+    pub(crate) failure: Option<(&'static str, SharedString)>,
     focus: FocusHandle,
     form_events: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -180,72 +175,6 @@ impl DatabaseSlot {
     /// Copies a saved connection and opens the form of the copy.
     pub fn duplicate_connection(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.ask(Ask::Duplicate(id), window, cx);
-    }
-
-    /// A form with something to lose asks before it makes way.
-    fn ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
-        self.failure = None;
-        let Page::Form(form) = &self.page else { return self.answer(ask, window, cx) };
-        let form = form.clone();
-        let read = form.read(cx);
-        let here = read.workspace().0 == self.workspace.0;
-        let on_it = match &ask {
-            Ask::New => here && read.is_fresh(cx),
-            Ask::Edit(id) => here && read.connection_id() == id,
-            Ask::Duplicate(_) => false,
-        };
-        if on_it {
-            form.update(cx, |form, cx| form.focus(window, cx));
-        } else {
-            form.update(cx, |form, cx| form.leave_for(FormEvent::Then(ask), window, cx));
-        }
-    }
-
-    /// Does what was asked, with no form in the way.
-    fn answer(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
-        match ask {
-            Ask::New => {
-                self.open_form_in(self.workspace.clone(), None, true, window, cx);
-            }
-            Ask::Edit(id) => {
-                if !self.open_form_in(self.workspace.clone(), Some(id), true, window, cx) {
-                    self.back_to_start(true, window, cx);
-                }
-            }
-            Ask::Duplicate(id) => {
-                self.back_to_start(true, window, cx);
-                self.copy(id, window, cx);
-            }
-        }
-    }
-
-    fn copy(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let workspace = self.workspace.clone();
-        match self.store.update(cx, |store, cx| store.duplicate(&workspace.0, &id, cx)) {
-            Ok(ticket) => {
-                let answer = cx.subscribe_in(&self.store, window, Self::copied);
-                self.copying = Some(Copying { ticket, workspace, _answer: answer });
-            }
-            Err(failure) => self.failure = Some(failure.message.into()),
-        }
-        cx.notify();
-    }
-
-    fn copied(&mut self, _: &Entity<DatabaseStore>, event: &DatabaseEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let DatabaseEvent::Settled { ticket, result, .. } = event else { return };
-        let Some(copying) = self.copying.take_if(|copying| copying.ticket == *ticket) else { return };
-        match result {
-            Ok(id) => {
-                cx.emit(SlotEvent::Saved { workspace: copying.workspace.0.clone(), id: id.clone() });
-                // A form opened meanwhile stays.
-                if self.open && matches!(self.page, Page::Start) {
-                    let had = self.focus.contains_focused(window, cx);
-                    self.open_form_in(copying.workspace, Some(id.clone()), had, window, cx);
-                }
-            }
-            Err(failure) => self.failure = Some(failure.message.into()),
-        }
-        cx.notify();
     }
 
     /// False for a connection whose details are not known: a form of it would save an empty one.
