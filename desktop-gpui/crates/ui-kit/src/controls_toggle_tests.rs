@@ -1,8 +1,8 @@
 use gpui::prelude::*;
-use gpui::{div, Context, TestAppContext, Window};
+use gpui::{div, Context, FocusHandle, Modifiers, MouseButton, TestAppContext, Window};
 use gpui_kit_assets::IconName as Lucide;
 
-use super::toggle_icon_button;
+use super::{check_mark, toggle_icon_button};
 
 /// The button in its two states.
 struct Both;
@@ -33,4 +33,33 @@ fn a_toggle_keeps_its_name_and_says_whether_it_is_on(cx: &mut TestAppContext) {
         .collect();
     told.sort_unstable();
     assert_eq!(told, ["\"false\"", "\"true\""], "{json}");
+}
+
+/// A focusable row list around a mark.
+struct Marked(FocusHandle);
+
+impl gpui::Render for Marked {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mark = div().debug_selector(|| "mark".into()).child(check_mark("tick", true, false));
+        div().track_focus(&self.0).child(mark)
+    }
+}
+
+#[gpui::test]
+fn no_press_on_a_mark_takes_the_keyboard(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::apply(gpui_component::ThemeMode::Dark, cx);
+    });
+    let (view, cx) = cx.add_window_view(|_, cx| Marked(cx.focus_handle()));
+    let list = view.read_with(cx, |view, _| view.0.clone());
+    cx.update(|window, cx| window.focus(&list, cx));
+    cx.run_until_parked();
+    let at = cx.debug_bounds("mark").unwrap().center();
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        cx.simulate_mouse_down(at, button, Modifiers::none());
+        cx.simulate_mouse_up(at, button, Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.update(|window, _| list.is_focused(window)), "{button:?}");
+    }
 }

@@ -16,11 +16,11 @@ use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::px;
 use crate::rows::{running_dot, ACTION_REST_OPACITY};
 use crate::state_change::{presence, SwapIcon};
 use crate::theme::{Tokens, RADIUS_CONTROL, ROW_BUTTON};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
+use crate::{px, screen_px};
 use gpui::Entity;
 
 /// Height of a `Default` control: inputs, buttons, selects, search.
@@ -259,7 +259,10 @@ pub fn checkbox(
 /// The checkbox's mark alone, for a row that takes the press itself and says what it is: no focus of its own, no
 /// name, no click.
 pub fn check_mark(id: impl Into<ElementId>, checked: bool, disabled: bool) -> Checkbox {
-    Checkbox::new(id).checked(checked).disabled(disabled).tab_stop(false).role(gpui_base::RoleOverride::Presentational)
+    let mark = Checkbox::new(id).checked(checked).disabled(disabled).tab_stop(false).role(gpui_base::RoleOverride::Presentational);
+    // The Kit keeps the focus off the mark for the left button only: any other press gave it the keyboard, and the
+    // list around it lost its keys.
+    mark.on_any_mouse_down(|_, window, _| window.prevent_default())
 }
 
 /// An on/off switch with an accessible name; `on_change` gets the requested state.
@@ -291,12 +294,13 @@ pub fn textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
     Styled::text_size(Textarea::new(state), px(size.text_size()))
 }
 
-/// The Kit's own side padding inside a multi-line field's text area, which a style cannot change.
+/// The Kit's own side padding inside a multi-line field's text area, which a style cannot change and which does not
+/// zoom with the rest.
 const TEXTAREA_INSET: f32 = 10.0;
 
 /// `textarea` for a form, among one-line fields: its text starts where theirs does.
 pub fn form_textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
-    Styled::px(textarea(state, size), px(size.padding_x() - TEXTAREA_INSET))
+    Styled::px(textarea(state, size), px(size.padding_x()) - screen_px(TEXTAREA_INSET))
 }
 
 /// A drop-down of the given items.
