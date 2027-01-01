@@ -95,8 +95,9 @@ enum Prev {
     Ascii(char),
     /// A visible character that is not ASCII and none of the others here.
     Other,
-    /// A letter or mark of a script that joiners shape, or an emoji.
+    /// A letter or mark of a script that joiners shape.
     Joins,
+    Emoji,
     /// A Chinese character, which an ideographic selector gives one of its forms.
     Han,
     /// A Mongolian letter, which its own selectors give one of its forms.
@@ -104,7 +105,7 @@ enum Prev {
     /// The black flag, which tags turn into the flag of a region.
     Flag,
     Selector {
-        /// The emoji selector, after which a joiner may stand.
+        /// The emoji selector after an emoji, which may still be joined to another.
         emoji: bool,
     },
     Joiner,
@@ -112,8 +113,8 @@ enum Prev {
 }
 
 /// What a joiner or non-joiner may follow: the letters and marks of the scripts whose letters they join or hold apart
-/// (Arabic and its relatives, Syriac, N'Ko, the Indic scripts, Tibetan, Myanmar, Khmer, Mongolian and their like), and
-/// what emoji are made of. After any other, Latin, Greek or Han alike, one only hides.
+/// (Arabic and its relatives, Syriac, N'Ko, the Indic scripts, Tibetan, Myanmar, Khmer, Mongolian and their like). After
+/// any other, Latin, Greek or Han alike, one only hides.
 fn takes_joiners(c: char) -> bool {
     matches!(
         c,
@@ -126,10 +127,14 @@ fn takes_joiners(c: char) -> bool {
             | '\u{FE70}'..='\u{FEFC}'
             | '\u{10A00}'..='\u{11FFF}'
             | '\u{1E900}'..='\u{1E95F}'
-            | '\u{2300}'..='\u{23FF}'
-            | '\u{2600}'..='\u{27BF}'
-            | '\u{2B00}'..='\u{2BFF}'
-            | '\u{1F000}'..='\u{1FAFF}'
+    )
+}
+
+/// What emoji are made of. The two arrows end the ones that shake or nod their head.
+fn emoji(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2194}' | '\u{2195}' | '\u{2300}'..='\u{23FF}' | '\u{2600}'..='\u{27BF}' | '\u{2B00}'..='\u{2BFF}' | '\u{1F000}'..='\u{1FAFF}'
     )
 }
 
@@ -142,8 +147,9 @@ impl Run {
     }
 
     fn judge(&self, c: char, next: Option<char>) -> (Written, Prev) {
-        let joins = matches!(self.prev, Prev::Joins | Prev::Mongolian | Prev::Flag);
-        let other = joins || matches!(self.prev, Prev::Other | Prev::Han);
+        let joins = matches!(self.prev, Prev::Joins | Prev::Mongolian);
+        let after_emoji = matches!(self.prev, Prev::Emoji | Prev::Flag);
+        let other = joins || after_emoji || matches!(self.prev, Prev::Other | Prev::Han);
         // One that picks a form: written where `after` stood just before, and then no more.
         let form = |after: bool| match after {
             true => (Written::Itself, Prev::Selector { emoji: false }),
@@ -156,7 +162,11 @@ impl Run {
             '\u{00A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{205F}' => (Written::Space, Prev::Nothing),
             // The spaces of French and of Japanese text, which are ordinary there.
             '\u{202F}' | '\u{3000}' => (Written::Itself, Prev::Nothing),
-            '\u{200C}' | '\u{200D}' if joins || self.prev == (Prev::Selector { emoji: true }) => (Written::Itself, Prev::Joiner),
+            '\u{200C}' | '\u{200D}' if joins => (Written::Itself, Prev::Joiner),
+            // Between two emoji it makes them one; with nothing to join it only hides.
+            '\u{200D}' if (after_emoji || self.prev == (Prev::Selector { emoji: true })) && next.is_some_and(emoji) => {
+                (Written::Itself, Prev::Joiner)
+            }
             // An ASCII word taking the ending of another script: the non-joiner stands between the two.
             '\u{200C}'
                 if matches!(self.prev, Prev::Ascii(p) if p != ' ') && next.is_some_and(|c| takes_joiners(c) && c.is_alphabetic()) =>
@@ -167,8 +177,7 @@ impl Run {
                 // A digit with the emoji selector is a key cap.
                 let key_cap = c == '\u{FE0F}' && matches!(self.prev, Prev::Ascii('0'..='9' | '#' | '*'));
                 if other || key_cap {
-                    // Only an emoji or a key cap with its selector is joined to what follows.
-                    (Written::Itself, Prev::Selector { emoji: c == '\u{FE0F}' && (joins || key_cap) })
+                    (Written::Itself, Prev::Selector { emoji: c == '\u{FE0F}' && after_emoji })
                 } else {
                     (Written::Code, Prev::Nothing)
                 }
@@ -195,6 +204,7 @@ impl Run {
             }
             '\u{1820}'..='\u{1878}' | '\u{1880}'..='\u{18AA}' => (Written::Itself, Prev::Mongolian),
             c if takes_joiners(c) => (Written::Itself, Prev::Joins),
+            c if emoji(c) => (Written::Itself, Prev::Emoji),
             _ => (Written::Itself, Prev::Other),
         }
     }

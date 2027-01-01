@@ -123,6 +123,30 @@ fn a_joiner_stands_only_after_a_letter_of_a_script_that_uses_it() {
 }
 
 #[test]
+fn a_joiner_after_an_emoji_stands_only_before_another() {
+    // A family, a couple with a heart, a head that shakes.
+    for real in [
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+        "\u{1F469}\u{200D}\u{2764}\u{FE0F}\u{200D}\u{1F468}",
+        "\u{1F642}\u{200D}\u{2194}\u{FE0F}",
+    ] {
+        assert_eq!(written(real), real);
+    }
+    for (bad, want) in [
+        ("\u{1F468}\u{200D}", "\u{1F468}<U+200D>"),
+        ("\u{1F468}\u{200D} x", "\u{1F468}<U+200D> x"),
+        ("\u{1F468}\u{200D}x", "\u{1F468}<U+200D>x"),
+        ("\u{2764}\u{FE0F}\u{200D}", "\u{2764}\u{FE0F}<U+200D>"),
+        ("\u{1F3F4}\u{200D}", "\u{1F3F4}<U+200D>"),
+        ("\u{1F468}\u{200C}\u{1F469}", "\u{1F468}<U+200C>\u{1F469}"),
+        ("1\u{FE0F}\u{200D}", "1\u{FE0F}<U+200D>"),
+        ("\u{0628}\u{FE0F}\u{200D}", "\u{0628}\u{FE0F}<U+200D>"),
+    ] {
+        assert_eq!(written(bad), want);
+    }
+}
+
+#[test]
 fn a_selector_that_picks_a_form_stands_once_after_its_own_script() {
     for real in ["葛\u{E0100}城", "邉\u{E01EF}", "辻\u{FE00}", "\u{1820}\u{180B}\u{1828}\u{180D}", "\u{1880}\u{180F}"] {
         assert_eq!(written(real), real);
