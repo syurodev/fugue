@@ -117,10 +117,15 @@ fn chrome(frame: &Frame, row: &ListRow, selected: bool, stuck: bool, content: An
     let fill = selected.then(|| if frame.focused { t.status_info.opacity(SELECTED_TINT) } else { t.selected_wash });
     let hover = t.fill_soft;
     let (list, focus, key) = (frame.list.clone(), frame.focus.clone(), row.key.clone());
-    let selectable = row.selectable;
+    let (selectable, pointed) = (row.selectable, row.selectable && !row.selects_only);
+    let (spoken, open) = (row.spoken.clone(), row.expanded);
     let (menu_list, menu_focus, menu_key) = (list.clone(), focus.clone(), key.clone());
     h_flex()
         .id(row.key.clone())
+        .when_some(spoken, |el, spoken| {
+            let el = el.role(Role::TreeItem).aria_label(spoken).aria_selected(selected);
+            el.when_some(open, |el, open| el.aria_expanded(open))
+        })
         .group(row.key.clone())
         .w_full()
         .min_h(px(ROW_H))
@@ -140,7 +145,7 @@ fn chrome(frame: &Frame, row: &ListRow, selected: bool, stuck: bool, content: An
                 window.focus(&menu_focus, cx);
                 menu_list.update(cx, |list, cx| list.menu_of(&menu_key, event.position, cx)).ok();
             })
-            .cursor_pointer()
+            .when(pointed, |el| el.cursor_pointer())
             .when(!selected, |el| el.hover(|style| style.bg(hover)))
             .on_click(move |event: &ClickEvent, window, cx| {
                 let modifiers = event.modifiers();

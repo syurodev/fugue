@@ -153,6 +153,11 @@ impl VirtualList {
         self.model.cursor()
     }
 
+    /// The row drawn as selected.
+    pub fn selected(&self) -> Option<&SharedString> {
+        self.model.selected()
+    }
+
     /// Scrolls until the row of `key` is in view, clear of a sticky header.
     pub fn reveal(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(ix) = self.model.rows().position(key) else { return };

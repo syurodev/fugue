@@ -23,11 +23,15 @@ pub struct ListRow {
     pub expanded: Option<bool>,
     /// The cursor stops on it and a click acts on it.
     pub selectable: bool,
+    /// A press does no more than choose it: no hand pointer says it opens something.
+    pub selects_only: bool,
+    /// What a screen reader says of it. With one the row is a tree item, with its open and selected states.
+    pub spoken: Option<SharedString>,
 }
 
 impl ListRow {
     pub fn item(key: impl Into<SharedString>) -> Self {
-        Self { key: key.into(), depth: 0, group: false, expanded: None, selectable: true }
+        Self { key: key.into(), depth: 0, group: false, expanded: None, selectable: true, selects_only: false, spoken: None }
     }
 
     /// A group header. `expanded` is `None` for a group that does not fold.
@@ -42,6 +46,16 @@ impl ListRow {
 
     pub fn expandable(mut self, open: bool) -> Self {
         self.expanded = Some(open);
+        self
+    }
+
+    pub fn selects_only(mut self) -> Self {
+        self.selects_only = true;
+        self
+    }
+
+    pub fn spoken(mut self, words: impl Into<SharedString>) -> Self {
+        self.spoken = Some(words.into());
         self
     }
 
