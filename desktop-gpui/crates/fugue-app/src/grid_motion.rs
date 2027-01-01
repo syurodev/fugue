@@ -127,8 +127,8 @@ impl AppFrame {
         let kept: Vec<_> = kept.collect();
         change(self, cx);
         let kept = self.start_switches(kept, window, cx);
-        // A switch only fades under reduced motion; nothing travels.
-        if cx.reduce_motion() {
+        // Without motion a switch only fades; nothing travels.
+        if ui_kit::motion_off(window, cx) {
             return;
         }
         let after_stand = self.stand(window);

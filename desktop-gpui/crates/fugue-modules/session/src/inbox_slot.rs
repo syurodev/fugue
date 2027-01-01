@@ -151,13 +151,14 @@ impl Render for InboxSlotView {
         if let Some(focus) = &self.focus {
             entries.sort_by_key(|e| e.request.request_id != *focus);
         }
+        let still = ui_kit::motion_off(window, cx);
         let cards: Vec<_> = entries
             .into_iter()
             .map(|e| {
                 let card = self.card_of(e, cx);
                 // The wrapper is always there, so a card keeps its focus when its fade ends.
                 let wrapper = div().w_full().child(card);
-                match self.arrivals.fade(&e.request.request_id, cx.reduce_motion()) {
+                match self.arrivals.fade(&e.request.request_id, still) {
                     Some(fade) => {
                         let [age, delay, rise] = [fade.age_ms, fade.delay_ms, ENTER_MS].map(Duration::from_millis);
                         appear(wrapper, age, delay, rise, window, cx)

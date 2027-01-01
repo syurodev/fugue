@@ -10,7 +10,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{tool_default_open, tool_toggle_key, ItemRec};
 use ui_kit::px;
-use ui_kit::{chevron_slot, icon_slot, pressable, unfold, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, icon_slot, in_sight, pressable, unfold, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::{Ctx, OpenRunFn};
 use crate::trow_detail;
@@ -48,6 +48,9 @@ pub fn line(item_id: &str, item: &ItemRec, open_run: OpenRunFn, ctx: &Ctx, cx: &
         move |cx| open_run(run.clone(), cx),
         cx,
     ));
-    let detail = open.then(|| unfold(trow_detail::render(item_id, ctx, cx), press));
+    let detail = in_sight(open, press).then(|| {
+        let id = SharedString::from(format!("unfold:{item_id}"));
+        unfold(id, open, trow_detail::render(item_id, ctx, cx), press)
+    });
     v_flex().w_full().min_w_0().child(header).children(detail).into_any_element()
 }

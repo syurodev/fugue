@@ -201,7 +201,7 @@ impl RowsState {
         self.locked
     }
 
-    /// When the user last opened or closed `key`.
+    /// When `key` was last opened or closed by the user, or closed by the host.
     pub fn pressed(&self, key: &str) -> Option<crate::Press> {
         self.presses.get(key)
     }
@@ -321,7 +321,7 @@ impl RowsState {
             }
             // A response older than one already applied would put back what a newer one removed.
             Ok(window) if window.sequence < self.applied => self.reread_failed = held_from.or(self.reread_failed),
-            Ok(window) => step.change = self.apply(kind, *window),
+            Ok(window) => step.change = self.apply_marking_folds(kind, *window),
         }
         step.reads = self.pump();
         step

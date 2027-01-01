@@ -7,7 +7,7 @@ use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{tool_toggle_key, TranscriptRowRecord, TranscriptSubagentReportRow};
-use ui_kit::{chevron_slot, icon_slot, pressable, px, unfold, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, icon_slot, in_sight, pressable, px, unfold, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_detail;
@@ -50,6 +50,9 @@ pub fn line(r: &TranscriptSubagentReportRow, row: &TranscriptRowRecord, ctx: &Ct
         action_button(id, r.open_label.clone(), false, false, move |cx| open_run(run.clone(), cx), cx)
     });
     let header = h_flex().w_full().min_w_0().gap_2().items_center().child(head).children(button);
-    let body = open.then(|| unfold(trow_detail::render(item_id, ctx, cx), press));
+    let body = in_sight(open, press).then(|| {
+        let id = SharedString::from(format!("unfold:{item_id}"));
+        unfold(id, open, trow_detail::render(item_id, ctx, cx), press)
+    });
     v_flex().w_full().min_w_0().child(header).children(body).into_any_element()
 }

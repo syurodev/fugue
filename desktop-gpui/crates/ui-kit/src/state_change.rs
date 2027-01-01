@@ -9,12 +9,12 @@ use std::f32::consts::FRAC_PI_2;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
-use gpui::{div, radians, AnyElement, App, Div, ElementId, Hsla, Rgba, Window};
+use gpui::{div, radians, App, Div, ElementId, Hsla, Rgba, Window};
 use gpui_component::Icon;
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::appear::{fade_alpha, fade_time};
 use crate::morph::ease_in_out;
+use crate::motion::motion_off;
 use crate::px;
 use crate::reveal::Tween;
 use crate::rows::status_dot;
@@ -29,9 +29,9 @@ pub(crate) fn next_press(previous: Option<Press>, now: Instant) -> Press {
     (now, previous.map(|(at, _)| now.saturating_duration_since(at)))
 }
 
-/// Whether a motion that a press would play is left out: reduced motion, or the keyboard worked the thing.
-fn still(window: &Window, cx: &App) -> bool {
-    cx.reduce_motion() || window.last_input_was_keyboard()
+/// Whether a motion that a press would play is left out: no motion here, or the keyboard worked the thing.
+pub(crate) fn still(window: &Window, cx: &App) -> bool {
+    motion_off(window, cx) || window.last_input_was_keyboard()
 }
 
 /// How open a chevron is drawn, 0 closed to 1 open, on its way to `open` over `span`. A second press before the first
@@ -87,34 +87,6 @@ impl RenderOnce for Chevron {
 /// `icon_slot` for a line that opens.
 pub fn chevron_slot(open: bool, press: Option<Press>) -> Div {
     div().flex_shrink_0().size(px(ICON_SM)).flex().items_center().justify_center().child(Chevron::new(open, press, ICON_SM))
-}
-
-/// What a press opened.
-#[derive(IntoElement)]
-pub struct Unfold {
-    content: AnyElement,
-    press: Option<Press>,
-}
-
-/// `content`, fading in if `press` opened it a moment ago. It takes its full room from the first frame, and whatever
-/// arrives in it later does not start the fade again.
-pub fn unfold(content: impl IntoElement, press: Option<Press>) -> Unfold {
-    Unfold { content: content.into_any_element(), press }
-}
-
-/// How opaque what `press` opened is at `now`. Below 1 it is still coming in.
-fn unfold_alpha(press: Option<Press>, now: Instant, rise: Duration) -> f32 {
-    press.map_or(1.0, |(at, _)| fade_alpha(now.saturating_duration_since(at), Duration::ZERO, rise))
-}
-
-impl RenderOnce for Unfold {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let alpha = if still(window, cx) { 1.0 } else { unfold_alpha(self.press, Instant::now(), fade_time(cx)) };
-        if alpha < 1.0 {
-            window.request_animation_frame();
-        }
-        div().w_full().min_w_0().opacity(alpha).child(self.content)
-    }
 }
 
 fn mix(from: Hsla, to: Hsla, t: f32) -> Hsla {
@@ -273,15 +245,6 @@ mod tests {
         let back = openness(false, Some(next_press(Some(first), turn)), turn, SPAN);
         assert!((back - drawn).abs() < 1e-5, "{back} is not {drawn}");
         assert_eq!(openness(false, Some(next_press(Some(first), turn)), turn + ms(30), SPAN), 0.0);
-    }
-
-    #[test]
-    fn only_what_a_press_opened_a_moment_ago_fades_and_it_ends_opaque() {
-        let (start, rise) = (Instant::now(), ms(180));
-        assert_eq!(unfold_alpha(None, start, rise), 1.0, "open before anyone pressed it");
-        assert_eq!(unfold_alpha(Some((start, None)), start, rise), 0.0);
-        assert!((unfold_alpha(Some((start, None)), start + ms(90), rise) - 0.5).abs() < 1e-6);
-        assert_eq!(unfold_alpha(Some((start, None)), start + rise, rise), 1.0, "a row scrolled back to asks for no frames");
     }
 
     #[test]

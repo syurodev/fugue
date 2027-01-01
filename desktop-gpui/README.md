@@ -506,6 +506,15 @@ motion. On Linux it comes from the patched `gpui_platform_linux` (above), on mac
 The Kit does the portal's `reduced-motion` and the macOS read itself (`gpui_base`); `fugue-app/src/reduce_motion.rs` adds
 the override, the activation re-read and the GNOME switch.
 
+**A window that is not in front** leaves out the motion an agent can set going, as under reduced motion
+(`ui_kit::motion_off`): rows that arrive or change height, the slide to a sent message or the end, new words of a
+reply, arriving approvals, diagrams and grid slots. Running shimmers and activity dots go on, at half the speed, so a
+glance still tells that the agent is at work. Such a window is drawn at most ten times a second
+(`ui_kit::FRAME_BEHIND`, GPUI's `inactive_frame_interval`), whatever asks for the frame, a streamed reply too; scrolling
+it is not held to that. What a press plays (a module switch, tabs, a card's morph) and the Kit's own components, such
+as a skeleton, are left as they are. The test platform opens every window behind, so a test of motion calls
+`window.activate_window()` first.
+
 **Where motion is allowed.** Fugue draws the fade of a transcript row that arrives live, the morph
 of a pill or a team lead's row into its card (FUG-590, FUG-591; `ui-kit/src/morph.rs`: one linear progress, 460 ms to
 open and 380 ms to close, cubic ease-in-out geometry with no overshoot, shared avatars on a parabola). Both cards share
@@ -528,9 +537,24 @@ reversal goes on from where it is, and under reduced motion panels and lines onl
   timing is a rule of `fugue-store/src/row_motion.rs` (160 ms, linear, 60 ms apart);
 - is brief, cancellable, never the only carrier of meaning, and only where it helps on something not used constantly;
 - is never added to virtual-list rows' layout, the data grid, the log view, streaming text, keyboard-driven slot
-  focus, or the opening of the Command Palette and Quick Open. One exception (FUG-701): a diagram that took a skeleton's
-  place in a transcript row grows from the skeleton's height to its own in 220 ms (`Follow::RESIZE`), once, only in a
-  block in view and not under reduced motion.
+  focus, or the opening of the Command Palette and Quick Open. The transcript is the one list whose rows' heights and
+  streamed words move (below). A diagram that took a skeleton's place in a row also grows from the skeleton's height to
+  its own in 220 ms (`Follow::RESIZE`, FUG-701), once, only in a block in view and not under reduced motion.
+
+**The transcript moves (FUG-726;** the owner's choices on FUG-650, 2027-01-01). In the rows of a Session and of a
+subagent's run:
+
+- A block whose height changes slides there on a critically damped spring (`ui-kit/src/grow.rs`, `spring.rs`): a row
+  that arrives live, a detail that a press opens or closes, a tool line or a code block that comes in. What is below
+  moves with it, and a block that closes is rolled up, not faded. A block younger than 300 ms, one whose width changed
+  and what a key pressed are taken at once.
+- Words added to a reply that is being written fade in (the Kit's `TextView::stream_fade`), and the header of a running
+  work group fades in as it moves to its next step (`arriving.rs`, 280 ms).
+- A Session slides to a message just sent and, on "Jump to latest", to its end (`way_back.rs`,
+  `fugue-modules/session/src/to_end.rs`): it gathers speed and brakes, and a long way is cut to two views short of the
+  end first. A reader who scrolls on the way keeps their place. The Subagents slot's button and a key pressed on the
+  button jump.
+- Under reduced motion, and in a window that is not in front, all of it is at once.
 
 **Layout changes and module switches** (approved by the owner 2026-12-25 on a mock). A layout change made with the
 pointer (split, close, maximize, preset, move, sidebar) and a module switch may move; the same from the keyboard or the
@@ -552,7 +576,7 @@ module that already has a slot only moves the focus and the wash. `ui-kit/src/mo
   reduced motion it is a short fade with no travel.
 
 **Small changes of state (FUG-637; `ui-kit/src/state_change.rs`).** A chevron turns in 120 ms (`Follow::STATE`) and what
-it opened in the transcript fades in over `duration_normal`; closing removes it at once, and no height moves. A status
+it opened in the transcript fades in over `duration_normal` as its height slides there; closing rolls it up. A status
 dot in the session tree and the Copy button's tick change over 120 ms, and the rail's Inbox dot comes and goes over
 180 ms (`Follow::BADGE`). Chevrons and fades play only after a press: the store keeps each press by the row's key, so a
 row scrolled back, a list shown again or a group the host opens is drawn as it ends up. A second press turns the chevron
@@ -633,7 +657,7 @@ it where no frame is drawn. A card that arrives or goes moves every card of its 
 
 A loop that runs for as long as work does caps its own frames: the activity dots step 20 times a second on one shared
 clock (`Animation::repeat_synced().with_steps`), so any number of them asks for the same 20 frames. The Kit's spinner
-and shimmer take no cap and draw at the screen's rate.
+and shimmer take no cap and draw at the screen's rate while the window is in front.
 
 ![a row mid-fade, dark](shots/motion-row-fade-dark.png)
 ![a row mid-fade, light](shots/motion-row-fade-light.png)

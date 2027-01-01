@@ -10,6 +10,16 @@ use crate::morph::{ease_in_out, ease_out};
 /// How long a surface that only fades under reduced motion takes to do it.
 pub(crate) const REDUCED_FADE: Duration = Duration::from_millis(120);
 
+/// How long words that took the place of others take to come in: as long as the Kit's fade of a streamed word.
+pub(crate) const WORDS_ARRIVE: Duration = Duration::from_millis(280);
+
+/// How old a block is before a change of its height is slid (`grow.rs`). Younger than this, it is still being laid
+/// out for the first time, as a row that a scroll brings back is.
+pub(crate) const GROW_AFTER: Duration = Duration::from_millis(300);
+
+/// How stiff the spring of a block's height is (`grow.rs`): it is all but there after a quarter of a second.
+pub(crate) const GROW_SPRING: f32 = 28.0;
+
 /// The two durations of something that a `Morph` opens and closes.
 #[derive(Clone, Copy)]
 pub struct Opening {
@@ -80,3 +90,7 @@ impl Follow {
         Self { length: Duration::from_millis(length), ease: ease_in_out }
     }
 }
+
+/// How often at most a window that is not in front is drawn (GPUI's own is 30 a second): ten. What the agent is at
+/// still shows there, at about half the processor time. Scrolling such a window is not held to it.
+pub const FRAME_BEHIND: Duration = Duration::from_millis(100);

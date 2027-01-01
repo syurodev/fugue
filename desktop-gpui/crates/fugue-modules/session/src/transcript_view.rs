@@ -1,18 +1,18 @@
 //! The transcript view: draws a `Transcript` model (the host's rows, or the demo's items) by handing each visible row to the Kit
 //! `MessageScroller`, which does the virtualisation, tail following and the jump-to-latest button.
 
-use fugue_store::{ApprovalsStore, Lit, Shimmer, Transcript, TranscriptPhase};
+use fugue_store::{AppMove, ApprovalsStore, Lit, Shimmer, Transcript, TranscriptPhase};
 use gpui::SharedString;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use ui_kit::{
-    button, copy_exactly, lucide, waiting, while_selecting, ButtonKind, ControlSize, SweepClock, Tokens, GUTTER, ICON_SM, RADIUS_MD,
-    TEXT_BODY,
+    button, copy_exactly, lucide, next_step, waiting, while_selecting, ButtonKind, ControlSize, SweepClock, Tokens, GUTTER, ICON_SM,
+    RADIUS_MD, TEXT_BODY,
 };
 
 use gpui::prelude::*;
-use gpui::{div, Context, Div, Entity, IntoElement, Render, Window};
+use gpui::{div, ClickEvent, Context, Div, Entity, IntoElement, Render, Window};
 use gpui_component::h_flex;
 use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
@@ -20,7 +20,8 @@ use gpui_kit_assets::IconName as Lucide;
 use crate::approval_tail::ApprovalTail;
 use crate::keep_place::KeepPlace;
 use crate::row;
-use crate::sent_room;
+use crate::sent_room::{self, Roomier as _};
+use crate::to_end::{Goal, Step, ToEnd};
 use crate::trow::{self, Ctx};
 use ui_kit::px;
 
@@ -54,6 +55,8 @@ pub struct TranscriptView {
     /// The approval cards as drawn, the departing ones included.
     tail: ApprovalTail,
     keep: KeepPlace,
+    /// The way back to the end, while it is slid.
+    to_end: ToEnd,
     /// When the place that shimmers sweeps (FUG-706).
     sweep: SweepClock<Shimmer>,
 }
@@ -76,6 +79,7 @@ impl TranscriptView {
             cx.notify();
         })
         .detach();
+        transcript.update(cx, |t, _| t.can_slide());
         let mut tail = ApprovalTail::default();
         tail.follow(approvals.read(cx));
         Self {
@@ -85,6 +89,7 @@ impl TranscriptView {
             pane_h: Rc::new(Cell::new(0.0)),
             tail,
             keep: KeepPlace::default(),
+            to_end: ToEnd::default(),
             sweep: SweepClock::default(),
         }
     }
@@ -103,6 +108,45 @@ impl TranscriptView {
             cx.defer(move |cx| {
                 transcript.update(cx, |t, cx| t.viewport(key.0, cx));
             });
+        }
+    }
+}
+
+impl TranscriptView {
+    /// Starts a slide when one was asked for, to the end or to a message just sent, and takes the next step of it.
+    fn slide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let asked = self.transcript.update(cx, |t, _| t.take_slide_asked());
+        if ui_kit::motion_off(window, cx) {
+            // What was asked for, or was on its way, is there at once.
+            if self.to_end.stop() || asked {
+                self.transcript.update(cx, |t, cx| match t.sliding_to() {
+                    Some(_) => t.slide_over(true, cx),
+                    None => t.app_moves(AppMove::End, cx),
+                });
+            }
+            return;
+        }
+        if asked {
+            self.to_end.start(now);
+        }
+        let model = self.transcript.read(cx);
+        let (scroller, message) = (model.scroller().clone(), model.sliding_to());
+        let goal = match message {
+            Some(ix) => Goal::Row { ix, above: sent_room::margins(LIST_BOTTOM_PAD).above },
+            None => Goal::End { under: LIST_BOTTOM_PAD },
+        };
+        let step = self.to_end.step(&scroller, goal, now, cx);
+        self.transcript.update(cx, |t, cx| match (step, message) {
+            (Some(Step::There), Some(_)) => t.slide_over(true, cx),
+            (Some(Step::There), None) => t.app_moves(AppMove::End, cx),
+            (Some(Step::Going), Some(_)) => t.slid(cx),
+            (Some(Step::Left), Some(_)) => t.slide_over(false, cx),
+            _ => {}
+        });
+        // The list's own notify is dropped while this view draws: the next step is asked for here.
+        if self.to_end.going() {
+            next_step(window);
         }
     }
 }
@@ -142,6 +186,7 @@ fn failed(transcript: Entity<Transcript>, text: &'static str, cx: &gpui::App) ->
 
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.slide(window, cx);
         let canvas_bg = Tokens::of(cx).canvas_bg;
         let (at_message, fits) = self.transcript.update(cx, |t, cx| (t.keep_view(cx), t.reply_fits(cx)));
         let port = self.transcript.read(cx).room().map(|room| sent_room::port(room.clone()));
@@ -154,7 +199,7 @@ impl Render for TranscriptView {
         let retry = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Failed && s.rows().is_empty());
         let loading = model.rows().is_some_and(|s| s.phase() == TranscriptPhase::Loading && s.rows().is_empty());
         let shimmers = (place != Shimmer::None && !cx.reduce_motion()).then(|| place.clone());
-        let lit = Lit::new(place, self.sweep.follow(shimmers, |this: &mut Self| &mut this.sweep, cx));
+        let lit = Lit::new(place, self.sweep.follow(shimmers, !window.is_window_active(), |this: &mut Self| &mut this.sweep, cx));
         let held = self.transcript.downgrade();
         let hold: trow::HoldFn = Arc::new(move |cx| {
             held.update(cx, |t, cx| t.hold_view(cx)).ok();
@@ -185,7 +230,12 @@ impl Render for TranscriptView {
         let told = move |step, cx: &mut gpui::App| {
             moved.update(cx, |t, cx| t.app_moves(step, cx)).ok();
         };
-        let scroller = MessageScroller::new("transcript", scroll_state, move |ix, _, cx| {
+        let seen = self.to_end.seen();
+        let given = ui_kit::given_up(cx);
+        let jump = self.transcript.downgrade();
+        let button = ui_kit::jump_to_latest(turn_runs, cx);
+        let scroller = MessageScroller::new("transcript", scroll_state, move |ix, window, cx| {
+            let still = ui_kit::motion_off(window, cx);
             // A live session draws the host's rows; the synthetic demo draws its flat items.
             let live = this
                 .read_with(cx, |t, cx| {
@@ -204,6 +254,7 @@ impl Render for TranscriptView {
                                     run: None,
                                     hold: row_hold.clone(),
                                     shimmer: &lit,
+                                    still,
                                 },
                                 cx,
                             );
@@ -215,7 +266,8 @@ impl Render for TranscriptView {
                                 }
                                 None => drawn,
                             };
-                            match t.room_row(ix, sent_room::margins(reserve), at_message) {
+                            let rolled = (ui_kit::given_up(cx) - given) as f32;
+                            match t.room_row(ix, sent_room::margins(reserve).roomier(rolled), at_message) {
                                 Some(place) => sent_room::row(drawn, row.key.clone(), place, reserve, this.clone()),
                                 None => drawn,
                             }
@@ -226,7 +278,7 @@ impl Render for TranscriptView {
                 .flatten();
             if let Some(drawn) = live {
                 let drawn = drawn.unwrap_or_else(|| gpui::div().into_any_element());
-                return keep.row(ix, drawn, list.clone());
+                return ToEnd::row(&seen, ix, keep.row(ix, drawn, list.clone()));
             }
             let Some((item, expanded)) =
                 this.read_with(cx, |t, _| t.items().get(ix).map(|item| (item.clone(), t.is_expanded(item.id)))).ok().flatten()
@@ -239,14 +291,20 @@ impl Render for TranscriptView {
                     this.update(cx, |t, cx| t.toggle(id, cx)).ok();
                 }
             };
-            keep.row(ix, row::render(&item, expanded, &this, on_toggle, cx), list.clone())
+            ToEnd::row(&seen, ix, keep.row(ix, row::render(&item, expanded, &this, on_toggle, cx), list.clone()))
         })
         .with_list_style(gpui::StyleRefinement::default().pb(px(reserve)).px(px(GUTTER)))
         .with_row_style(gpui::StyleRefinement::default().pb(px(0.0)))
         .with_bottom_fade(canvas_bg)
         // A reply that is all in view has nothing further down, whatever the list says of its own end.
         .jump_button(!fits)
-        .with_jump_button_renderer(ui_kit::jump_to_latest(turn_runs, cx));
+        .with_jump_button_renderer(move |pressed| {
+            // The Kit's own press jumps. A key is answered at once, as the keyboard stays instant.
+            button(pressed).on_click(move |click, _, cx| {
+                let keyed = matches!(click, ClickEvent::Keyboard(_));
+                jump.update(cx, |t, cx| if keyed { t.app_moves(AppMove::End, cx) } else { t.jump_to_end(cx) }).ok();
+            })
+        });
         let body = match message {
             // Keyed by session, so each one waits its own short while before the placeholder shows.
             Some(_) if loading => {
@@ -287,7 +345,7 @@ impl Render for TranscriptView {
             .when(locked, |el| el.child(locked_banner(cx)))
             .child({
                 let column = gpui::div().relative().flex_1().min_h_0().debug_selector(|| "transcript-column".into());
-                let column = while_selecting(column, move |cx| hold(cx)).children(port);
+                let column = while_selecting(column, move |cx| hold(cx)).children(port).child(self.to_end.frame());
                 self.keep.around(column, &scroll_state_of_keep, at_message, told, body)
             })
             .children(tail)

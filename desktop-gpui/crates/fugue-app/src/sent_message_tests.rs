@@ -9,6 +9,7 @@ use fugue_module_session::TranscriptView;
 use fugue_store::{DemoReader, SessionStore, Transcript};
 use gpui::prelude::*;
 use gpui::{div, Context, Entity, ListOffset, TestAppContext, VisualTestContext, Window};
+use gpui_component::message_scroller::MessageScrollerState;
 use gpui_component::Root;
 use ui_kit::screen_px;
 
@@ -123,6 +124,113 @@ fn a_reader_who_scrolls_up_after_sending_is_not_moved(cx: &mut TestAppContext) {
     }
 }
 
+/// As `open`, with motion on.
+fn open_moving(cx: &mut TestAppContext) -> (Entity<Transcript>, &mut VisualTestContext) {
+    let (transcript, cx) = open(cx);
+    cx.update(|window, cx| {
+        cx.set_reduce_motion(false);
+        // The test platform opens a window behind, where nothing moves.
+        window.activate_window();
+    });
+    cx.run_until_parked();
+    (transcript, cx)
+}
+
+/// A frame of a display.
+fn frame(cx: &mut VisualTestContext) {
+    cx.executor().advance_clock(TICK);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+}
+
+/// Draws frames until `step`, and says where the message was in every one that showed it.
+fn frames_to(step: &str, transcript: &Entity<Transcript>, cx: &mut VisualTestContext) -> Vec<f32> {
+    let mut places = Vec::new();
+    for _ in 0..MAX_TICKS {
+        if transcript.read_with(cx, |t, _| t.demo_step()) == Some(step) {
+            return places;
+        }
+        frame(cx);
+        places.extend(message(cx));
+    }
+    panic!("the script never came to {step}");
+}
+
+#[gpui::test]
+fn a_sent_message_is_slid_up_to_its_place(cx: &mut TestAppContext) {
+    let (transcript, cx) = open_moving(cx);
+    let mut places = frames_to("thought starts", &transcript, cx);
+    let place = PLACE.unwrap();
+    assert_eq!(places.last(), Some(&place), "{places:?}");
+    assert!(places.windows(2).all(|two| two[1] <= two[0]), "it went back on the way: {places:?}");
+    assert!(places.iter().all(|at| *at >= place), "it went past its place: {places:?}");
+    places.dedup();
+    assert!(places.len() >= 6, "it jumped: {places:?}");
+}
+
+#[gpui::test]
+fn a_reader_who_scrolls_while_the_message_slides_keeps_their_place(cx: &mut TestAppContext) {
+    let (transcript, cx) = open_moving(cx);
+    frames_to("message sent", &transcript, cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    let sent = transcript.read_with(cx, |t, _| t.rows().unwrap().rows().iter().position(|row| row.key == "sent").unwrap());
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    let place = ListOffset { item_ix: sent - 6, offset_in_item: screen_px(5.0) };
+    scroller.update(cx, |s, cx| assert!(s.scroll_to_offset(place, cx)));
+    cx.run_until_parked();
+    frames_to("ten lines arrive", &transcript, cx);
+    let now = top(&transcript, cx);
+    assert_eq!((now.item_ix, now.offset_in_item), (place.item_ix, place.offset_in_item));
+}
+
+/// The next frame's view as it is first drawn, before anything it asked for has run.
+fn first_drawn(scroller: &Entity<MessageScrollerState>, cx: &mut VisualTestContext) -> (usize, f32) {
+    cx.executor().advance_clock(TICK);
+    let drawn = cx.update(|window, cx| {
+        window.simulate_next_frame(cx);
+        window.draw(cx).clear(cx);
+        scroller.read(cx).logical_scroll_top()
+    });
+    cx.run_until_parked();
+    (drawn.item_ix, f32::from(drawn.offset_in_item))
+}
+
+#[gpui::test]
+fn no_frame_of_the_slide_goes_back_or_past_the_message(cx: &mut TestAppContext) {
+    let (transcript, cx) = open_moving(cx);
+    frames_to("message sent", &transcript, cx);
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    let places: Vec<_> = (0..40).map(|_| first_drawn(&scroller, cx)).collect();
+    let (row, into) = *places.last().unwrap();
+    let back = |two: &[(usize, f32)]| two[1].0 < two[0].0 || (two[1].0 == two[0].0 && two[1].1 <= two[0].1 - 1.0);
+    assert!(!places.windows(2).any(back), "it went back on the way: {places:?}");
+    assert!(places.iter().all(|at| *at <= (row, into + 1.0)), "it went past {row}+{into}: {places:?}");
+    assert_eq!(message(cx), PLACE, "{places:?}");
+}
+
+/// Every frame is read as it is first drawn, before anything it asked for has run: a view put right one frame later has
+/// still been seen out of place.
+#[gpui::test]
+fn no_frame_of_the_turn_moves_the_view_from_the_sent_message(cx: &mut TestAppContext) {
+    let (transcript, cx) = open_moving(cx);
+    frames_to("thought starts", &transcript, cx);
+    let scroller = transcript.read_with(cx, |t, _| t.scroller().clone());
+    let stood = top(&transcript, cx);
+    let mut moved = Vec::new();
+    for _ in 0..MAX_TICKS {
+        if transcript.read_with(cx, |t, _| t.demo_step()) == Some("turn ends") {
+            break;
+        }
+        let (row, into) = first_drawn(&scroller, cx);
+        if row != stood.item_ix || (into - f32::from(stood.offset_in_item)).abs() >= 1.0 {
+            moved.push((row, into));
+        }
+    }
+    assert!(moved.is_empty(), "from {}+{:?}: {moved:?}", stood.item_ix, stood.offset_in_item);
+}
+
 /// The view in a column of a width the test sets, as a slot's motion does it.
 struct Column {
     view: Entity<TranscriptView>,
@@ -175,4 +283,26 @@ fn no_frame_of_a_slot_motion_takes_the_sent_message_from_its_place(cx: &mut Test
         cx.run_until_parked();
         assert_eq!(message(cx), PLACE, "after {next}");
     }
+}
+
+#[gpui::test]
+fn a_message_sent_while_the_window_is_behind_is_in_its_place_at_once(cx: &mut TestAppContext) {
+    let (transcript, cx) = open_moving(cx);
+    cx.deactivate_window();
+    let mut places = frames_to("thought starts", &transcript, cx);
+    places.dedup();
+    assert_eq!(places, [PLACE.unwrap()]);
+}
+
+#[gpui::test]
+fn a_window_left_during_the_slide_has_the_message_in_its_place_at_once(cx: &mut TestAppContext) {
+    let (transcript, cx) = open_moving(cx);
+    frames_to("message sent", &transcript, cx);
+    for _ in 0..4 {
+        frame(cx);
+    }
+    assert_ne!(message(cx), PLACE, "the slide was over before the window was left");
+    cx.deactivate_window();
+    frame(cx);
+    assert_eq!(message(cx), PLACE);
 }

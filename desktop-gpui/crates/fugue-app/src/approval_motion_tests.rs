@@ -45,6 +45,9 @@ fn open<'a>(cx: &'a mut TestAppContext, numbers: &[usize], reduced: bool) -> (Sh
         shown = Some(Shown { store, transcript });
         Root::new(view, window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     draw(cx);
     draw(cx);
     // The cards of this first list are guarded like any new one; a test's clicks come after that.
@@ -63,6 +66,9 @@ fn open_frame(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestCont
         frame = Some(built.clone());
         Root::new(built, window, cx)
     });
+    // The test platform opens a window behind, where nothing moves.
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
     let frame = frame.unwrap();
     cx.run_until_parked();
     frame.update(cx, |frame, cx| {

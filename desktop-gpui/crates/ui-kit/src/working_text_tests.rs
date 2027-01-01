@@ -10,7 +10,7 @@ struct View {
 }
 
 fn follow(view: &Entity<View>, place: Option<&'static str>, cx: &mut TestAppContext) -> Option<u64> {
-    view.update(cx, |view, cx| view.clock.follow(place, |view: &mut View| &mut view.clock, cx))
+    view.update(cx, |view, cx| view.clock.follow(place, false, |view: &mut View| &mut view.clock, cx))
 }
 
 fn wait(millis: u64, cx: &mut TestAppContext) {
@@ -52,4 +52,18 @@ fn a_view_that_is_no_longer_drawn_gives_its_timer_up(cx: &mut TestAppContext) {
     wait(4000, cx);
     assert!(!view.read_with(cx, |view, _| view.clock.is_running()));
     assert_eq!(follow(&view, Some("a"), cx), Some(3), "drawn again, it sweeps at once");
+}
+
+#[gpui::test]
+fn a_sweep_behind_takes_twice_as_long_and_comes_as_often(cx: &mut TestAppContext) {
+    let view = cx.new(|_| View::default());
+    let behind =
+        |cx: &mut TestAppContext| view.update(cx, |view, cx| view.clock.follow(Some("a"), true, |view: &mut View| &mut view.clock, cx));
+    assert_eq!(behind(cx), Some(1));
+    wait(2300, cx);
+    assert_eq!(behind(cx), Some(1), "the slow sweep was cut short");
+    wait(200, cx);
+    assert_eq!(behind(cx), None, "no rest after 2.4 s");
+    wait(1600, cx);
+    assert_eq!(behind(cx), Some(2));
 }

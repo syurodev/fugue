@@ -11,6 +11,7 @@ use gpui::prelude::*;
 use gpui::{div, App, Div, ElementId, SharedString, Window};
 use gpui_component::{v_flex, ActiveTheme as _};
 
+use crate::motion::motion_off;
 use crate::px;
 use crate::theme::{Tokens, RADIUS_SM, TEXT_SM};
 
@@ -44,9 +45,9 @@ pub fn appear<E: Styled>(element: E, elapsed: Duration, delay: Duration, rise: D
     }
 }
 
-/// `fade_alpha`, or 1 under reduced motion. It asks for the next frame while it is below 1.
+/// `fade_alpha`, or 1 where nothing moves. It asks for the next frame while it is below 1.
 fn rising_alpha(elapsed: Duration, delay: Duration, rise: Duration, window: &mut Window, cx: &App) -> f32 {
-    let alpha = if cx.reduce_motion() { 1.0 } else { fade_alpha(elapsed, delay, rise) };
+    let alpha = if motion_off(window, cx) { 1.0 } else { fade_alpha(elapsed, delay, rise) };
     if alpha < 1.0 {
         window.request_animation_frame();
     }

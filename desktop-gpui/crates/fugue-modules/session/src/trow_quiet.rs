@@ -9,8 +9,8 @@ use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{RowDetail, RowsState, TranscriptRowRecord, TranscriptRowSpec};
 use ui_kit::{
-    chevron_slot, icon_slot, pill, plain_text, pressable, running_dot, unfold, working_text, Tokens, LINE_CAPTION, LINE_QUIET, RADIUS_SM,
-    TEXT_CAPTION, TEXT_SM,
+    chevron_slot, icon_slot, in_sight, pill, plain_text, pressable, running_dot, unfold, working_text, Tokens, LINE_CAPTION, LINE_QUIET,
+    RADIUS_SM, TEXT_CAPTION, TEXT_SM,
 };
 
 use crate::trow::Ctx;
@@ -144,7 +144,8 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         }
         None => line.into_any_element(),
     };
-    let held = |text: &&str| open && !text.trim().is_empty();
+    let built = in_sight(open, press);
+    let held = |text: &&str| built && !text.trim().is_empty();
     // Only a line that opens has `head` or `body`, and its key tells its texts from those of other lines.
     let selectable = |part: &str, text: &str| {
         let id = SharedString::from(format!("{part}:{}", q.key.as_deref().unwrap_or_default()));
@@ -167,14 +168,22 @@ fn draw(mut q: Quiet, ctx: &Ctx, cx: &App) -> AnyElement {
         Tone::Warning => Some(t.tone_warning.bg),
     };
     let under = q.under.take();
+    // What a line that cannot open draws under itself is there for good.
+    let shown = q.key.is_none() || open;
+    let part = |name: &str| SharedString::from(format!("unfold-{name}:{}", q.key.as_deref().unwrap_or_default()));
     v_flex()
         .w_full()
         .rounded(px(RADIUS_SM))
         .when_some(tint, |el, bg| el.bg(bg).px_1())
         .child(line)
-        .children(detail.map(|detail| unfold(detail, press)))
-        .children(under.map(|under| unfold(under, press)))
+        .children(detail.map(|detail| unfold(part("detail"), shown, detail, press)))
+        .children(under.map(|under| unfold(part("under"), shown, under, press)))
         .into_any_element()
+}
+
+/// Whether the detail of the tool row `item_id` is built: it is open, or a press has just closed it.
+fn detail_built(item_id: &str, ctx: &Ctx) -> bool {
+    in_sight(ctx.state.tool_is_open(item_id), ctx.state.pressed(&fugue_store::tool_toggle_key(item_id)))
 }
 
 fn spec_of<'a>(row: &TranscriptRowRecord, ctx: &'a Ctx) -> Option<&'a TranscriptRowSpec> {
@@ -207,7 +216,9 @@ pub fn reasoning(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyEl
     if let Some(r) = thought.filter(|r| r.opens && !r.redacted) {
         q.key = Some(RowsState::thought_toggle_key(&row.item_id));
         q.open_default = r.open_by_default;
-        q.under = ctx.state.thought_is_open(&row.item_id).then(|| crate::trow_thought::body(row, ctx, cx)).flatten();
+        let pressed = q.key.as_ref().and_then(|key| ctx.state.pressed(key));
+        let built = in_sight(ctx.state.thought_is_open(&row.item_id), pressed);
+        q.under = built.then(|| crate::trow_thought::body(row, ctx, cx)).flatten();
     } else if !thought.is_some_and(|r| r.redacted) {
         q.under = crate::trow_thought::locked(row, ctx, cx);
     }
@@ -228,7 +239,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             q.head = text_of(&h.detail);
             q.body = text_of(&h.output);
             q.key = q.head.or(q.body).or(spec.opens.then_some("1")).and(item_key("tool"));
-            if spec.opens && ctx.state.tool_is_open(&row.item_id) {
+            if spec.opens && detail_built(&row.item_id, ctx) {
                 q.body = None;
                 q.under = Some(crate::trow_detail::render(&row.item_id, ctx, cx));
             }
@@ -246,7 +257,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             q.tone = if c.phase == "failed" { Tone::Danger } else { Tone::Quiet };
             q.body = text_of(&c.body);
             q.key = q.body.or(spec.opens.then_some("1")).and(item_key("tool"));
-            if spec.opens && ctx.state.tool_is_open(&row.item_id) {
+            if spec.opens && detail_built(&row.item_id, ctx) {
                 q.body = None;
                 q.under = Some(crate::trow_detail::render(&row.item_id, ctx, cx));
             }
@@ -260,7 +271,7 @@ pub fn other(row: &TranscriptRowRecord, ctx: &Ctx, cx: &App) -> Option<AnyElemen
             if e.locked && !e.locked_label.is_empty() {
                 q.trail(e.locked_label.clone(), Tone::Quiet);
             }
-            if spec.opens && ctx.state.tool_is_open(&row.item_id) {
+            if spec.opens && detail_built(&row.item_id, ctx) {
                 q.body = None;
                 q.under = Some(crate::trow_detail::render(&row.item_id, ctx, cx));
             }
@@ -323,7 +334,8 @@ fn turn_diff(
     let mut q = q;
     q.key = (!files.is_empty()).then(|| key.clone());
     let head = draw(q, ctx, cx);
-    let list = (open && !files.is_empty()).then(|| {
+    let press = ctx.state.pressed(&key);
+    let list = (in_sight(open, press) && !files.is_empty()).then(|| {
         let rows = files.iter().map(|f| {
             h_flex()
                 .min_h(px(LINE_QUIET))
@@ -348,5 +360,6 @@ fn turn_diff(
             .map(|text| div().text_size(px(TEXT_CAPTION)).text_color(t.fg_subtle).child(SharedString::from(text.to_owned())));
         v_flex().ml_6().pl_2().border_l_1().border_color(t.border_subtle).children(rows).children(note)
     });
-    v_flex().w_full().child(head).children(list.map(|list| unfold(list, ctx.state.pressed(&key)))).into_any_element()
+    let list = list.map(|list| unfold(SharedString::from(format!("unfold:{key}")), open, list, press));
+    v_flex().w_full().child(head).children(list).into_any_element()
 }

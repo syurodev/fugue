@@ -2,8 +2,9 @@
 //! the whole crate) and its helpers live here and in `morph.rs`; the Kit's own components animate by themselves and are not wrapped.
 //!
 //! Every helper here goes through GPUI's animation element, which draws the final state and schedules no
-//! frames while `App::reduce_motion` is set. A new helper keeps to that. How long Fugue's own morphs and tweens
-//! take is in `timing.rs`.
+//! frames while `App::reduce_motion` is set. A new helper keeps to that. What the agent can set moving is also left
+//! still in a window that is not in front: it asks [`motion_off`]. The marks that say the agent is at work, shimmers and
+//! the activity dots, are not: they go on there, slower. How long Fugue's own morphs and tweens take is in `timing.rs`.
 
 use crate::code_jump::{MARK_GOES, MARK_STAYS};
 use std::f32::consts::PI;
@@ -13,7 +14,13 @@ use gpui::prelude::*;
 use gpui::{div, Animation, AnimationExt as _, AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, Pixels, Stateful, Window};
 
 use crate::px;
-use crate::timing::Follow;
+use crate::timing::{Follow, FRAME_BEHIND};
+
+/// Whether this window draws without motion: motion is reduced, or the window is not the one in front, where nobody
+/// watches it move. A window is drawn again when that changes.
+pub fn motion_off(window: &Window, cx: &App) -> bool {
+    cx.reduce_motion() || !window.is_window_active()
+}
 
 /// Draws `element` once through `length`, with `opacity(t)` (`t` runs 0 to 1, linearly) as its opacity. The
 /// animation is kept per `id`: the same id with the same length continues, it does not start again.
@@ -86,6 +93,9 @@ const ACTIVITY_PERIOD: Duration = Duration::from_millis(1200);
 /// The frames of one round: 20 a second. A hop lifts 3 px in 480 ms, at most 19.6 px/s, so at this rate no frame moves
 /// a dot more than one of them.
 const ACTIVITY_STEPS: usize = 24;
+/// In a window that is not in front a round takes twice as long and steps as often as such a window is drawn.
+const ACTIVITY_BEHIND_PERIOD: Duration = Duration::from_millis(2400);
+const ACTIVITY_BEHIND_STEPS: usize = (ACTIVITY_BEHIND_PERIOD.as_millis() / FRAME_BEHIND.as_millis()) as usize;
 /// The share of a round between one dot's hop and the next, and the share a hop lasts.
 const ACTIVITY_STAGGER: f32 = 0.15;
 const ACTIVITY_AIR: f32 = 0.4;
@@ -103,30 +113,48 @@ fn hop(t: f32, ix: usize) -> f32 {
 /// The width of the mark of activity.
 pub const ACTIVITY_W: f32 = 3.0 * ACTIVITY_DOT + 2.0 * ACTIVITY_GAP;
 
-/// Three dots that hop in turn, the mark of something at work. With `moving` off they stand still and no animation
-/// is built, so it asks for no frames. The room taken is the same either way.
+/// Three dots that hop in turn, the mark of something at work, slower in a window that is not in front. With `moving`
+/// off they stand still and no animation is built, so it asks for no frames. The room taken is the same either way.
 ///
 /// Every mark steps on the same instants of the app's clock, so several on screen share their frames. A cap on the rate
 /// (`with_max_fps`) does not align them, and under Xvfb a cap of 20 drew 16 a second, as each wait starts at a frame
 /// and ends at a later one.
 pub fn activity_dots(id: impl Into<ElementId>, color: Hsla, moving: bool) -> AnyElement {
-    let room = div().relative().flex_shrink_0().w(px(ACTIVITY_W)).h(px(ACTIVITY_DOT + 2.0 * ACTIVITY_LIFT));
-    let draw = move |room: Div, t: f32| {
-        room.children((0..3).map(|ix| {
-            div()
-                .absolute()
-                .left(px(ix as f32 * (ACTIVITY_DOT + ACTIVITY_GAP)))
-                .bottom(px(ACTIVITY_LIFT * (1.0 + hop(t, ix))))
-                .size(px(ACTIVITY_DOT))
-                .rounded_full()
-                .bg(color)
-        }))
-    };
-    if moving {
-        let animation = Animation::new(ACTIVITY_PERIOD).repeat_synced().with_steps(ACTIVITY_STEPS);
-        room.with_animation(id, animation, draw).into_any_element()
-    } else {
-        draw(room, 0.0).into_any_element()
+    ActivityDots { id: id.into(), color, moving }.into_any_element()
+}
+
+#[derive(IntoElement)]
+struct ActivityDots {
+    id: ElementId,
+    color: Hsla,
+    moving: bool,
+}
+
+impl RenderOnce for ActivityDots {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let color = self.color;
+        let room = div().relative().flex_shrink_0().w(px(ACTIVITY_W)).h(px(ACTIVITY_DOT + 2.0 * ACTIVITY_LIFT));
+        let draw = move |room: Div, t: f32| {
+            room.children((0..3).map(|ix| {
+                div()
+                    .absolute()
+                    .left(px(ix as f32 * (ACTIVITY_DOT + ACTIVITY_GAP)))
+                    .bottom(px(ACTIVITY_LIFT * (1.0 + hop(t, ix))))
+                    .size(px(ACTIVITY_DOT))
+                    .rounded_full()
+                    .bg(color)
+            }))
+        };
+        if self.moving {
+            let (period, steps) = match window.is_window_active() {
+                true => (ACTIVITY_PERIOD, ACTIVITY_STEPS),
+                false => (ACTIVITY_BEHIND_PERIOD, ACTIVITY_BEHIND_STEPS),
+            };
+            let animation = Animation::new(period).repeat_synced().with_steps(steps);
+            room.with_animation(self.id, animation, draw).into_any_element()
+        } else {
+            draw(room, 0.0).into_any_element()
+        }
     }
 }
 
@@ -158,6 +186,40 @@ mod tests {
             let peak = ix as f32 * ACTIVITY_STAGGER + ACTIVITY_AIR / 2.0;
             assert!((hop(peak, ix) - 1.0).abs() < 1e-6, "dot {ix} has no hop");
         }
+    }
+
+    struct Working(std::rc::Rc<std::cell::Cell<usize>>);
+
+    impl gpui::Render for Working {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.set(self.0.get() + 1);
+            activity_dots("dots", gpui::black(), true)
+        }
+    }
+
+    #[gpui::test]
+    fn the_mark_of_activity_goes_on_behind_slower_and_drawn_less_often(cx: &mut gpui::TestAppContext) {
+        let drawn = std::rc::Rc::new(std::cell::Cell::new(0));
+        let held = drawn.clone();
+        let (_, cx) = cx.add_window_view(|_, _| Working(held));
+        // How often the dots are drawn again over two hops in front, with nothing else changing.
+        let redraws = |cx: &mut gpui::VisualTestContext| {
+            let before = drawn.get();
+            for _ in 0..2 * ACTIVITY_STEPS {
+                cx.executor().advance_clock(ACTIVITY_PERIOD / ACTIVITY_STEPS as u32);
+                cx.run_until_parked();
+            }
+            drawn.get() - before
+        };
+        // The test platform opens a window behind, where nothing moves.
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        let front = redraws(cx);
+        assert!(front > ACTIVITY_STEPS, "the dots are drawn {front} times in front");
+        cx.deactivate_window();
+        // Ten a second: twenty-four steps of a hop that takes twice as long.
+        let behind = redraws(cx);
+        assert!((22..=25).contains(&behind), "the dots are drawn {behind} times behind");
     }
 
     struct Tinted(std::rc::Rc<std::cell::Cell<bool>>);

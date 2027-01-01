@@ -109,6 +109,12 @@ impl Room {
         self.fits.replace(fits) != fits
     }
 
+    /// The reader went elsewhere while the view was on its way to the message: nothing may take it back.
+    pub(crate) fn let_go(&self) {
+        self.relaid.set(false);
+        self.stood.set(false);
+    }
+
     /// The message is drawn away from where the view came to rest: a row above it was laid out anew.
     fn has_slipped(&self) -> bool {
         (self.drawn_at.get() - self.rests_at.get()).abs() >= 1.0
@@ -127,8 +133,11 @@ impl Transcript {
     /// The message at `ix` was just sent: it goes near the top, with room under it.
     pub(crate) fn send_to(&mut self, ix: usize, cx: &mut Context<Self>) {
         let key = self.rows().and_then(|state| state.rows().get(ix)).map(|row| row.key.clone());
-        self.room = key.map(|key| Rc::new(Room::new(key)));
-        self.land_on(ix, cx);
+        self.room = key.clone().map(|key| Rc::new(Room::new(key)));
+        match key {
+            Some(key) if self.slides(cx) => self.slide_to(ix, key, cx),
+            _ => self.land_on(ix, cx),
+        }
     }
 
     /// The room, for the view to say where the list is.
@@ -140,6 +149,7 @@ impl Transcript {
     fn stands_at_message(&self, cx: &Context<Self>) -> bool {
         let Some(room) = &self.room else { return false };
         self.is_landing(&room.key)
+            || self.is_slid_to(&room.key)
             || room.relaid.get()
             || room.place.get().is_some_and(|place| near(place, view_of(self.scroller.read(cx)).top))
     }
@@ -195,7 +205,7 @@ impl Transcript {
     /// The rows above the message may have been laid out anew (another width or zoom): it goes back to its place.
     pub fn keep_message_place(&mut self, cx: &mut Context<Self>) {
         let Some(room) = self.room.clone().filter(|room| room.relaid.get() || room.has_slipped()) else { return };
-        if self.is_landing(&room.key) || !self.stands_at_message(cx) {
+        if self.is_landing(&room.key) || self.is_slid_to(&room.key) || !self.stands_at_message(cx) {
             return;
         }
         room.relaid.set(false);

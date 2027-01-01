@@ -128,7 +128,9 @@ pub fn jump_to_latest(running: bool, cx: &App) -> impl FnOnce(Button) -> Button 
         // A child makes the Kit lay the button out as one with a label: the size of the icon button is set again.
         let button = over_rows(button).size_8().p_0();
         let button = if running { button.tooltip("Jump to latest (still running)") } else { button };
-        button.child(div().absolute().top(px(3.0)).right(px(3.0)).child(presence("jump-running", running, mark)))
+        button
+            .child(div().absolute().top(px(3.0)).right(px(3.0)).child(presence("jump-running", running, mark)))
+            .child(div().absolute().size_full().debug_selector(|| "jump-to-latest".into()))
     }
 }
 

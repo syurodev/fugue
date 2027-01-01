@@ -23,7 +23,7 @@ pub(crate) fn filled(bubble: Div, item_id: &str, waits: bool, ctx: &Ctx, cx: &Ap
         return bubble.relative().bg(fill.opacity(QUIET)).child(hairline(t)).into_any_element();
     }
     let bubble = bubble.bg(fill);
-    if !ctx.model.taken_fade(item_id, cx.reduce_motion()) {
+    if !ctx.model.taken_fade(item_id, ctx.still) {
         return bubble.into_any_element();
     }
     let id = |name: &str| ElementId::from(SharedString::from(format!("{name}:{item_id}")));

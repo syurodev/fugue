@@ -7,7 +7,7 @@ use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use fugue_store::{tool_default_open, tool_toggle_key, TranscriptRowSpec};
-use ui_kit::{chevron_slot, icon_slot, pill, pressable, running_dot, tabular_figures, unfold, Tokens, LINE_QUIET, TEXT_SM};
+use ui_kit::{chevron_slot, icon_slot, in_sight, pill, pressable, running_dot, tabular_figures, unfold, Tokens, LINE_QUIET, TEXT_SM};
 
 use crate::trow::Ctx;
 use crate::trow_detail;
@@ -122,7 +122,10 @@ pub fn line(item_id: &str, ctx: &Ctx, cx: &App) -> Option<AnyElement> {
         Some(controls) => h_flex().w_full().min_w_0().gap_2().items_center().child(trigger).child(controls).into_any_element(),
         None => trigger.into_any_element(),
     };
-    let detail = open.then(|| unfold(trow_detail::render(item_id, ctx, cx), press));
+    let detail = in_sight(open, press).then(|| {
+        let id = SharedString::from(format!("unfold:{key}"));
+        unfold(id, open, trow_detail::render(item_id, ctx, cx), press)
+    });
     Some(v_flex().w_full().min_w_0().child(header).children(detail).into_any_element())
 }
 
@@ -155,7 +158,7 @@ pub fn line_with_children(
             .child(chevron_slot(open, press))
             .child(div().text_size(px(TEXT_SM)).text_color(t.fg_muted).child(SharedString::from(nested_label.to_owned())));
         let trigger = pressable(trigger, ctx.toggler(&key, nested_open_by_default), cx);
-        let body = open.then(|| {
+        let body = in_sight(open, press).then(|| {
             let nested: Vec<AnyElement> = nested_ids.iter().filter_map(|id| line(id, ctx, cx)).collect();
             v_flex().ml_3().pl_2().border_l_1().border_color(t.border_subtle).children(nested)
         });
@@ -169,7 +172,7 @@ pub fn line_with_children(
                         .border_l_1()
                         .border_color(t.border_subtle)
                         .child(trigger)
-                        .children(body.map(|body| unfold(body, press))),
+                        .children(body.map(|body| unfold(SharedString::from(format!("unfold:{key}")), open, body, press))),
                 )
                 .into_any_element(),
         );

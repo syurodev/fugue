@@ -284,11 +284,12 @@ impl Render for SessionTreeView {
         let buttons = Buttons { focus: self.new_buttons.clone(), hovered: self.hovered.clone(), window: window_weak.clone() };
         let list_el = list(self.list.clone(), move |ix, window, cx| {
             // How far a row that just arrived has faded, read before the store is borrowed.
+            let still = ui_kit::motion_off(window, cx);
             let fade = tree_view.upgrade().and_then(|view| {
                 let this = view.read(cx);
                 let rows = this.store.read(cx).tree().rows();
                 let row = rows.get(ix)?;
-                this.arrivals.fade(row.identity()?, cx.reduce_motion())
+                this.arrivals.fade(row.identity()?, still)
             });
             let item = store_weak
                 .read_with(cx, |state, cx| {

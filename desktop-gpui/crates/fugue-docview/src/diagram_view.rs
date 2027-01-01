@@ -157,7 +157,7 @@ pub fn block(
     .size_full();
     let body = match side {
         Side::Code => code_view,
-        Side::Diagram => picture_or_wait(&id, &code, code_view, &state, &store, cx),
+        Side::Diagram => picture_or_wait(&id, &code, code_view, &state, &store, !ui_kit::motion_off(window, cx), cx),
     };
     let content = v_flex().w_full().min_w_0().child(header).children(reason).child(body);
     code_copy::card(cx).child(content).child(measure).into_any_element()
@@ -169,6 +169,7 @@ fn picture_or_wait(
     code_view: AnyElement,
     state: &Entity<Block>,
     store: &Entity<Diagrams>,
+    moving: bool,
     cx: &mut App,
 ) -> AnyElement {
     let block = state.read(cx);
@@ -177,7 +178,7 @@ fn picture_or_wait(
     let coming = block.place.near && block.answer == Drawing::Pending;
     let scrolled = block.scroll.clone();
     let step = block.step();
-    let growing = block.growing;
+    let growing = block.growing.filter(|_| moving);
     let (ring, soft) = (Tokens::of(cx).row_cursor(), cx.theme().skeleton);
     let drawn = picture.is_some() && width.is_some();
     // Not at its height while a picture is coming: a column keeps none of what stands in for it.
@@ -228,7 +229,7 @@ fn picture_or_wait(
     let height = store.read(cx).height(code, step).unwrap_or_else(|| skeleton_height(code));
     state.update(cx, |block, _| block.skeleton = Some(f32::from(px(height + 2.0 * PAD))));
     let still = || div().debug_selector(|| "diagram-still".into()).w_full().h(px(height)).rounded(cx.theme().radius).bg(soft);
-    let skeleton = match coming && !cx.reduce_motion() {
+    let skeleton = match coming && moving {
         true => div().debug_selector(|| "diagram-skeleton".into()).child(Skeleton::new().w_full().h(px(height))).into_any_element(),
         false => still().into_any_element(),
     };

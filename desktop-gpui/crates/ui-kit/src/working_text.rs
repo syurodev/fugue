@@ -1,15 +1,27 @@
 //! The words that say an agent is working (ui-kit §3.7): one sweep of the Kit's shimmer every four seconds, still text
 //! between sweeps and everywhere else. A view holds a `SweepClock`; its timer asks for a redraw at the start and the end
-//! of a sweep only, so the rest between two asks for no frame.
+//! of a sweep only, so the rest between two asks for no frame. In a window that is not in front a sweep is half as
+//! fast, so that it still reads at the few frames such a window gets (`timing::FRAME_BEHIND`).
 
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, Context, SharedString, Task};
+use gpui::{div, AnyElement, App, Context, SharedString, Task, Window};
 use gpui_component::shimmer::ShimmerText;
 
 /// How long one sweep runs.
 const SWEEP: Duration = Duration::from_millis(1200);
+/// How long one runs in a window that is not in front.
+const SWEEP_BEHIND: Duration = Duration::from_millis(2400);
+
+fn sweep_length(behind: bool) -> Duration {
+    if behind {
+        SWEEP_BEHIND
+    } else {
+        SWEEP
+    }
+}
+
 /// From the start of one sweep to the start of the next.
 const CYCLE: Duration = Duration::from_millis(4000);
 
@@ -18,8 +30,22 @@ const CYCLE: Duration = Duration::from_millis(4000);
 pub fn working_text(id: &'static str, text: impl Into<SharedString>, sweep: Option<u64>) -> AnyElement {
     let text = text.into();
     match sweep {
-        Some(sweep) => ShimmerText::new(text).id((id, sweep)).once(true).duration(SWEEP).into_any_element(),
+        Some(sweep) => Sweeping { id, text, sweep }.into_any_element(),
         None => div().min_w_0().child(text).into_any_element(),
+    }
+}
+
+#[derive(IntoElement)]
+struct Sweeping {
+    id: &'static str,
+    text: SharedString,
+    sweep: u64,
+}
+
+impl RenderOnce for Sweeping {
+    fn render(self, window: &mut Window, _: &mut App) -> impl IntoElement {
+        let length = sweep_length(!window.is_window_active());
+        ShimmerText::new(self.text).id((self.id, self.sweep)).once(true).duration(length)
     }
 }
 
@@ -33,6 +59,8 @@ pub struct SweepClock<P> {
 struct Running<P> {
     place: P,
     sweeping: bool,
+    /// How long a sweep runs, by where the window stood when the view was last drawn.
+    length: Duration,
     /// The view was drawn since the last sweep started.
     drawn: bool,
     /// Dropped with the clock, so the timer stops with its view.
@@ -47,15 +75,23 @@ impl<P> Default for SweepClock<P> {
 
 impl<P: PartialEq + 'static> SweepClock<P> {
     /// Called as the view renders, with the place that shimmers now (`None`: none does, or motion is reduced). A new
-    /// place sweeps at once. Returns the number of the sweep that runs, `None` in the rest between two.
-    pub fn follow<V: 'static>(&mut self, place: Option<P>, clock: fn(&mut V) -> &mut Self, cx: &mut Context<V>) -> Option<u64> {
+    /// place sweeps at once, and `behind` says its window is not in front. Returns the number of the sweep that runs,
+    /// `None` in the rest between two.
+    pub fn follow<V: 'static>(
+        &mut self,
+        place: Option<P>,
+        behind: bool,
+        clock: fn(&mut V) -> &mut Self,
+        cx: &mut Context<V>,
+    ) -> Option<u64> {
+        let length = sweep_length(behind);
         match place {
             None => self.running = None,
             Some(place) => match &mut self.running {
-                Some(running) if running.place == place => running.drawn = true,
+                Some(running) if running.place == place => (running.drawn, running.length) = (true, length),
                 _ => {
                     self.sweeps += 1;
-                    self.running = Some(Running { place, sweeping: true, drawn: true, _timer: Self::timer(clock, cx) });
+                    self.running = Some(Running { place, sweeping: true, length, drawn: true, _timer: Self::timer(clock, cx) });
                 }
             },
         }
@@ -70,7 +106,8 @@ impl<P: PartialEq + 'static> SweepClock<P> {
 
     fn timer<V: 'static>(clock: fn(&mut V) -> &mut Self, cx: &mut Context<V>) -> Task<()> {
         cx.spawn(async move |view, cx| loop {
-            cx.background_executor().timer(SWEEP).await;
+            let Ok(Some(length)) = view.update(cx, |view, _| clock(view).running.as_ref().map(|running| running.length)) else { break };
+            cx.background_executor().timer(length).await;
             let rest = view.update(cx, |view, cx| {
                 if let Some(running) = &mut clock(view).running {
                     running.sweeping = false;
@@ -80,7 +117,7 @@ impl<P: PartialEq + 'static> SweepClock<P> {
             if rest.is_err() {
                 break;
             }
-            cx.background_executor().timer(CYCLE - SWEEP).await;
+            cx.background_executor().timer(CYCLE - length).await;
             let again = view.update(cx, |view, cx| {
                 cx.notify();
                 clock(view).next()
