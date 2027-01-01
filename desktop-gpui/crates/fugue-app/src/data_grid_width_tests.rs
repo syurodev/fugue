@@ -74,7 +74,7 @@ fn grid_of(words: Vec<String>) -> (TestAppContext, Entity<DataGrid<Page>>) {
 
 /// The column widths of a grid of `words`, and then what `check` says of them.
 fn measured(words: Vec<String>, check: impl FnOnce(f32, f32, &App)) {
-    let (mut cx, grid) = grid_of(words);
+    let (cx, grid) = grid_of(words);
     let widths = grid.read_with(&cx, |grid, _| (ui_kit::column_width(grid, 0), ui_kit::column_width(grid, 1)));
     let (Some(number), Some(text)) = widths else { panic!("two columns") };
     cx.update(|cx| check(number, text, cx));
