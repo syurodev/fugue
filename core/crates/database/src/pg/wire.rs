@@ -5,7 +5,7 @@ use postgres_protocol::message::backend::Message;
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio_util::bytes::BytesMut;
 
-use crate::scrub::{clean_name, clean_notice, scrub};
+use crate::scrub::{clean_name, clean_notice_checked, scrub};
 use crate::testconn::TestStep;
 use crate::transport::WireErr;
 
@@ -157,8 +157,9 @@ pub(crate) fn parse_error_fields(mut body: &[u8]) -> PgErrorFields {
     PgErrorFields { sqlstate, message, position }
 }
 
-/// Extracts and cleans a PostgreSQL `NoticeResponse` message body (`"<severity>: <message>"`).
-pub(crate) fn parse_notice(mut body: &[u8], password: &[u8]) -> String {
+/// Extracts and cleans a PostgreSQL `NoticeResponse` message body (`"<severity>: <message>"`),
+/// also reporting whether the notice was truncated by the 1 KiB cap.
+pub(crate) fn parse_notice_checked(mut body: &[u8], password: &[u8]) -> (String, bool) {
     let mut severity = String::new();
     let mut message = String::new();
     while let Some((&tag, rest)) = body.split_first() {
@@ -175,7 +176,7 @@ pub(crate) fn parse_notice(mut body: &[u8], password: &[u8]) -> String {
         body = &rest[nul + 1..];
     }
     let combined = if severity.is_empty() { message } else { format!("{severity}: {message}") };
-    clean_notice(&combined, password)
+    clean_notice_checked(&combined, password)
 }
 
 /// Parses rows affected from a `CommandComplete` tag (matching Go `pg_conn.go`).

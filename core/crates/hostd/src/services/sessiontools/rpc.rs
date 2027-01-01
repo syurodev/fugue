@@ -20,10 +20,12 @@ use fugue_rpc::{CallContext, ConnectionId, RpcError, RpcResult, RpcRouter};
 use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
 
+use super::db_tools::DbTools;
 use super::tokens::SessionBinding;
 use super::ui_tools::UiTools;
 use crate::errors::rpc_error;
 use crate::log::HostLogger;
+use crate::services::database::agent::DbAgentTools;
 use crate::services::heavy::{self, HeavySlots};
 use crate::services::interaction::Approvals;
 use crate::services::transcript::Transcripts;
@@ -172,6 +174,18 @@ impl SessionTools {
 
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, slots: &Arc<HeavySlots>, ui: &Arc<UiHost>) -> RpcResult<RpcRouter> {
     core.vendors.tokens().groups().add(Arc::new(UiTools::new(Arc::clone(ui))));
+    let db_agent = Arc::new(DbAgentTools::new(
+        Arc::clone(&core.database),
+        core.vault.clone(),
+        core.transcripts.mask(),
+        Arc::new(SystemClock),
+        Arc::clone(&core.logger),
+    ));
+    core.vendors.tokens().groups().add(Arc::new(DbTools::new(
+        db_agent,
+        Arc::clone(&core.transcripts),
+        Arc::downgrade(core.vendors.tokens()),
+    )));
     let tools = Arc::new(SessionTools::new(Ports {
         state: Arc::clone(&core.state),
         vault: core.vault.clone(),

@@ -28,6 +28,7 @@ use crate::services::transcript::Masker;
 use crate::services::Core;
 use crate::state::{ClientKind, HostState};
 
+pub(crate) mod agent;
 mod calls;
 mod catalog_calls;
 mod query_calls;

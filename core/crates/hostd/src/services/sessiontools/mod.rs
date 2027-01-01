@@ -7,6 +7,7 @@
 
 mod bridge;
 mod confirm;
+mod db_tools;
 mod group;
 mod heavy;
 mod memory;
@@ -16,6 +17,8 @@ mod shown;
 mod tokens;
 mod ui_request;
 mod ui_tools;
+#[cfg(test)]
+pub(crate) use db_tools::DbTools;
 #[cfg(test)]
 pub(crate) use group::Later;
 #[cfg(test)]

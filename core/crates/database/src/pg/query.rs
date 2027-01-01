@@ -14,9 +14,9 @@ use tokio_util::bytes::BytesMut;
 use crate::pg::stream::{read_query_frame, QueryFrame, StreamedRow};
 use crate::pg::types::type_name;
 use crate::pg::value::ResultColumn;
-use crate::pg::wire::{parse_command_tag_rows_affected, parse_error_fields, parse_notice, parse_row_description};
+use crate::pg::wire::{parse_command_tag_rows_affected, parse_error_fields, parse_notice_checked, parse_row_description};
 use crate::pg::PgSessionState;
-use crate::scrub::scrub;
+use crate::scrub::scrub_checked;
 use crate::session::cells::CellStore;
 use crate::testconn::TestStep;
 use crate::transport::{DbStream, WireErr};
@@ -31,6 +31,7 @@ pub struct StatementError {
     pub error_code: Code,
     pub sql_state: String,
     pub message: String,
+    pub message_truncated: bool,
     pub position: u32,
 }
 
@@ -46,19 +47,37 @@ impl fmt::Debug for StatementError {
 
 impl StatementError {
     pub(crate) fn query_failed(message: impl Into<String>) -> Self {
-        Self { error_code: Code::DatabaseQueryFailed, sql_state: String::new(), message: message.into(), position: 0 }
+        Self {
+            error_code: Code::DatabaseQueryFailed,
+            sql_state: String::new(),
+            message: message.into(),
+            message_truncated: false,
+            position: 0,
+        }
     }
 
     pub(crate) fn canceled() -> Self {
-        Self { error_code: Code::Canceled, sql_state: String::new(), message: String::new(), position: 0 }
+        Self { error_code: Code::Canceled, sql_state: String::new(), message: String::new(), message_truncated: false, position: 0 }
     }
 
     pub(crate) fn warning_required() -> Self {
-        Self { error_code: Code::DatabaseWarningRequired, sql_state: String::new(), message: String::new(), position: 0 }
+        Self {
+            error_code: Code::DatabaseWarningRequired,
+            sql_state: String::new(),
+            message: String::new(),
+            message_truncated: false,
+            position: 0,
+        }
     }
 
     pub(crate) fn unreachable() -> Self {
-        Self { error_code: Code::DatabaseUnreachable, sql_state: String::new(), message: String::new(), position: 0 }
+        Self {
+            error_code: Code::DatabaseUnreachable,
+            sql_state: String::new(),
+            message: String::new(),
+            message_truncated: false,
+            position: 0,
+        }
     }
 }
 
@@ -76,6 +95,7 @@ pub(crate) struct PgRowReader {
     pub(crate) field_sources: Vec<(u32, i16)>,
     pub(super) col_oids: Vec<u32>,
     pub(crate) notices: Vec<String>,
+    pub(crate) notices_truncated: Vec<bool>,
     pub(crate) rows_affected: i64,
     pub(crate) has_rows_affected: bool,
     pub(crate) error: Option<StatementError>,
@@ -96,6 +116,7 @@ impl PgRowReader {
             field_sources: Vec::new(),
             col_oids: Vec::new(),
             notices: Vec::new(),
+            notices_truncated: Vec::new(),
             rows_affected: 0,
             has_rows_affected: false,
             error: None,
@@ -110,7 +131,9 @@ impl PgRowReader {
 
     pub(super) fn push_notice(&mut self, raw: &[u8], password: &[u8]) {
         if self.notices.len() < MAX_NOTICES {
-            self.notices.push(parse_notice(raw, password));
+            let (text, cut) = parse_notice_checked(raw, password);
+            self.notices.push(text);
+            self.notices_truncated.push(cut);
         }
     }
 
@@ -124,10 +147,12 @@ impl PgRowReader {
             Code::DatabaseQueryFailed
         };
         if self.error.is_none() || (self.copy_refused && self.error.as_ref().is_some_and(|e| e.message.is_empty())) {
+            let (message, message_truncated) = scrub_checked(&fields.message, password);
             self.error = Some(StatementError {
                 error_code: code,
                 sql_state: fields.sqlstate,
-                message: scrub(&fields.message, password),
+                message,
+                message_truncated,
                 position: fields.position,
             });
         }

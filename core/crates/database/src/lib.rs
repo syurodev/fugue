@@ -9,6 +9,7 @@
 //! locked a list gives names only, every other call is refused and the secrets held in memory are
 //! dropped.
 
+mod agent;
 mod catalog;
 mod connect;
 mod databases;
@@ -35,6 +36,10 @@ mod transport;
 mod url;
 mod validate;
 
+pub use agent::{
+    AgentCall, AgentColumn, AgentConnection, AgentError, AgentLimits, AgentResult, AgentTextMask, AGENT_HOST_GRACE, AGENT_MAX_BYTES,
+    AGENT_MAX_CELL_BYTES, AGENT_MAX_CONCURRENT, AGENT_MAX_ROWS, AGENT_MAX_SQL_BYTES, AGENT_STATEMENT_TIMEOUT,
+};
 pub use catalog::{
     is_catalog_unimplemented, Column, Completion, CompletionColumn, CompletionSchema, CompletionTable, Ddl, FkDirection, ForeignKey, Ident,
     Index, Key, Object, ObjectKind, ObjectList, SchemaInfo, SchemaList, TableDescription, Warning, CATALOG_OUTER_TIMEOUT,

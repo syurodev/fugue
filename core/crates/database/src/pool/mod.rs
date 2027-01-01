@@ -111,6 +111,10 @@ impl Pools {
         self.lock_gen.load(Ordering::Acquire)
     }
 
+    pub(crate) fn epoch_cancel(&self) -> CancellationToken {
+        self.sync.lock().unwrap_or_else(PoisonError::into_inner).epoch_cancel.clone()
+    }
+
     /// Called synchronously from the vault lock guard. Performs ZERO I/O and never blocks.
     pub(crate) fn on_vault_lock(&self) {
         let next_gen = self.lock_gen.fetch_add(1, Ordering::AcqRel) + 1;

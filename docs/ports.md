@@ -2342,6 +2342,57 @@ Part 4b (PostgreSQL `TableDdl`, `CompletionSnapshot`, result column sources, and
     commit/rollback, or session teardown so reads performed before commit cannot leave pre-DDL
     state cached.
 
+Agent database read tools (FUG-731, part A):
+
+- `fugue_db_connections`, `fugue_db_query`, and `fugue_db_explain` (PostgreSQL only; MySQL answers
+  `"MySQL is not supported yet for agent database tools"`). The tool layer (`hostd::services::database::agent`)
+  carries no MCP types and no vendor names; the `sessiontools` group (`db_tools.rs`) is only an
+  adapter, and `mcp-bridge` marks all three names read-only. Every role receives the pre-approved
+  group.
+- Differences from the Go host:
+  - The group is pre-approved because the read tools change nothing (`ToolGroup` doc updated).
+  - Preparation (`prepare`) is separated from execution (`execute`) without side effects beyond
+    read-only lookups (DBA-02).
+  - The agent column-source lookup resolves both ancestors and bounded descendants (256 each) via
+    `pg_inherits` on a pooled hardened `READ ONLY` connection while the agent's transaction stays
+    open, failing closed on lookup errors, timeouts, missing rows, or lineage overflow.
+  - Each cell is masked (host secret mask, `fugue-secrets`, credential-hash shapes) before being
+    cut to 4 KiB so a secret spanning the cell boundary is never shown in part.
+  - Rows are read through an extended-protocol portal in bounded batches (at most 50 rows) so the
+    server stops producing past the 200-row / 32 KiB caps instead of draining the rest.
+  - The rate limiter (30 calls/min across all `fugue_db_*` tools, including refused and malformed
+    calls) is keyed by `team_id` when present, else `session_id`, with bounded memory (sweeps at
+    1,024 keys, hard cap 4,096 keys).
+  - The agent role check runs in its own short `BEGIN READ ONLY; SET LOCAL search_path = pg_catalog`
+    transaction so the agent statement's `search_path` is untouched (DBA-15), checking both
+    `current_user` and `session_user` for direct superuser, superuser role membership, and the
+    four privileged server roles.
+  - When a connection has sensitive patterns, the host runs `EXPLAIN (VERBOSE, FORMAT JSON)` in a
+    savepoint inside the same `READ ONLY` transaction before executing a query (never returned,
+    read without the 64 KiB cell cap up to 2 MiB and 256 scanned relations). `Foreign Scan` is
+    checked against the patterns like other scans; if a node reads a relation the walker cannot
+    name (such as a pushed-down foreign join or `Custom Scan`) and any pattern is set, every column
+    is redacted. If any scanned relation or its inheritance/partition family (including ancestors
+    of descendants) holds a sensitive column, values are shown only when the plan reads that
+    single relation family through allow-listed operators; joins, duplicate scans, subplans,
+    unknown nodes, failed/unparseable plans, or malformed stored patterns redact every column.
+    Each refusal cause (malformed pattern, plan over 2 MiB, more than 256 relations, lineage over
+    256) adds a fixed note without echoing the pattern. This does not cover a server function
+    that reads sensitive data internally. A materialized view copied from a sensitive table has no
+    inheritance link to the base table, so sensitive-column patterns must also name the copy.
+  - `Save` trims each dot-separated part of sensitive-column pattern entries and drops entries
+    that become blank; the agent path treats any pattern without three non-empty parts with no
+    surrounding spaces as matching every column.
+  - The whole serialized JSON response (including columns, types, notices, and envelope) is
+    bounded to 32 KiB; when the row or byte cap stops reading, the host drops the single-use
+    connection and sends `CancelRequest` instead of draining.
+  - A vault lock or session end cancels the active call (across acquire, role check, `BEGIN`, and
+    execution) with `CancelRequest` and withholds anything read before it.
+  - `TODO(FUG-731)`: `fugue_db_schema`, `fugue_db_test`, `fugue_db_history`, write tools, approval
+    cards, the shared result store, and the remaining DBA-01 descriptor metadata fields
+    (`version`, `output_schema`, `risk`, `confirm`, `group`, `result_limit_bytes`, `timeout_secs`)
+    are in follow-up PRs.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach

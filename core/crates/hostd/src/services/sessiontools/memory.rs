@@ -97,7 +97,24 @@ impl SessionTools {
     }
 
     pub(crate) async fn call_tool(self: &Arc<Self>, ctx: CallContext, req: pb::CallToolRequest) -> RpcResult<pb::CallToolResponse> {
-        let binding = self.tool_caller(ctx)?;
+        let binding = match self.tool_caller(ctx) {
+            Ok(binding) => binding,
+            Err(err) => {
+                if let Some(conn) = ctx.conn_id() {
+                    if let Ok(b) = self.state.session_binding(conn) {
+                        if let Some((group, tool)) = self.vendors.tokens().groups().find(&b.role, &req.name) {
+                            let code = if self.vault.snapshot().state != VaultState::Unlocked {
+                                Code::VendorVaultLocked
+                            } else {
+                                Code::PermissionDenied
+                            };
+                            group.on_refused(&b, tool, code).await;
+                        }
+                    }
+                }
+                return Err(err);
+            }
+        };
         if req.name == views::VIEW_IMAGE {
             return self.view_image(ctx, binding, req.arguments).await;
         }

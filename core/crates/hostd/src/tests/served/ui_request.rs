@@ -64,7 +64,7 @@ impl Agent {
     /// One call as the session tool service makes it, without the wait it may ask for.
     async fn call(&self, arguments: &str) -> (Option<Json>, Option<Later>) {
         let (group, name) = self.host.core.vendors.tokens().groups().find("assistant", TOOL).unwrap();
-        let outcome = group.call(&self.binding, name, arguments.as_bytes().to_vec()).await;
+        let outcome = group.call(&self.binding, name, arguments.as_bytes().to_vec(), tokio_util::sync::CancellationToken::new()).await;
         // As the service does once the answer is on its way.
         if let Some(sent) = outcome.sent {
             sent();
@@ -131,7 +131,7 @@ async fn uia_e19_asking_puts_one_entry_before_the_user_and_runs_nothing() {
     assert_eq!(waiting["state"], "waiting");
     assert!(waiting["next"].as_str().unwrap().contains("send the very same call again"), "{waiting}");
     let (group, name) = agent.host.core.vendors.tokens().groups().find("assistant", "fugue_ui_list_screens").unwrap();
-    let listed = group.call(&agent.binding, name, Vec::new()).await.text;
+    let listed = group.call(&agent.binding, name, Vec::new(), tokio_util::sync::CancellationToken::new()).await.text;
     assert!(listed.contains(r#""actions":["asker.send"]"#), "{listed}");
 
     // A window opened later gets the same screen.
@@ -201,7 +201,7 @@ async fn uia_e21_a_call_whose_time_runs_out_says_the_request_still_runs() {
     let agent = agent().await;
     let ui = Arc::clone(agent.host.core.ui.get().unwrap());
     let group = UiTools { ui, wait: Duration::ZERO };
-    let later = group.call(&agent.binding, TOOL, ASK.as_bytes().to_vec()).await.later.unwrap();
+    let later = group.call(&agent.binding, TOOL, ASK.as_bytes().to_vec(), tokio_util::sync::CancellationToken::new()).await.later.unwrap();
     let id = agent.waiting()[0].request_id.clone();
     let running = agent.start(&id, "marked-note").await.unwrap();
     let answer = agent.finish(later).await;
