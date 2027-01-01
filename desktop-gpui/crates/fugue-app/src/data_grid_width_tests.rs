@@ -82,7 +82,9 @@ fn a_long_number_and_chinese_text_fit_the_columns_measured_for_them() {
         assert!(long > plain, "tabular digits are the wider ones: {long} {plain}");
         assert!(number - AROUND >= long, "{number} holds {long}");
         let widest = drawn(&longest, FontFeatures::default(), cx);
-        assert!(text - AROUND >= widest && text - AROUND < widest + 12.0, "{text} for {widest}");
+        // Without a Chinese font on the machine narrower boxes are drawn, and the column may keep an em for each.
+        let most = widest.max(longest.chars().count() as f32 * px(12.0).as_f32());
+        assert!(text - AROUND >= widest && text - AROUND < most + 12.0, "{text} for {widest}");
     });
 }
 
