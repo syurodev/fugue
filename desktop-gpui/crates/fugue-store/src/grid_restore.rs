@@ -97,9 +97,10 @@ impl GridModel {
         self.database_workspace = Some(workspace_id.to_owned());
     }
 
-    /// The session of the Session slot that was focused last, whatever has the focus now.
+    /// The session of the slot focused last that has one, whatever has the focus now: the one it shows, or the one
+    /// it left for another module.
     pub fn recent_session(&self) -> Option<&str> {
-        self.recent.iter().rev().find_map(|id| self.session_in(*id))
+        self.recent.iter().rev().find_map(|id| self.session_in(*id).or_else(|| self.left.get(id).map(String::as_str)))
     }
 
     /// The grid as data. A Session slot that shows no session (a new-session draft) is an Empty slot in it.

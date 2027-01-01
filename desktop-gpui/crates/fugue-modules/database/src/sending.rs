@@ -78,6 +78,12 @@ impl Draft {
         secrets || self.clear_password || self.clear_key_password || self.settings() != base.settings()
     }
 
+    /// Whether the form of this draft can go with nothing lost: nothing changed since `base`, no secret or URL
+    /// typed, read or being read, and no save on its way. `url` is what the URL field holds.
+    pub(crate) fn is_untouched(&self, base: &Self, url: &str) -> bool {
+        !self.saving && self.url_read.is_none() && !self.holds_unread_url(url) && !self.is_dirty(base)
+    }
+
     pub(crate) fn settings(&self) -> impl PartialEq + '_ {
         let server = (&self.name, &self.color, self.engine, &self.host, &self.port, self.sign_in, &self.user, self.save_mode);
         let rest = (&self.database, &self.comment, &self.env_label, self.warn, self.scope, &self.ssh_config_id, self.ssl_mode);

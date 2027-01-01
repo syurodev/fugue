@@ -322,3 +322,14 @@ fn there_is_no_way_back_while_a_save_is_on_its_way() {
     assert!(!saving.may_leave());
     assert!(apply(saving, [Edit::Saving(false)]).may_leave());
 }
+
+#[test]
+fn a_form_goes_by_itself_only_with_nothing_to_lose() {
+    let base = new();
+    assert!(base.clone().is_untouched(&base, ""));
+    assert!(!base.clone().is_untouched(&base, "postgres://app@db.example.internal/orders"), "a URL not read yet");
+    let edits = [Edit::Name("Orders".into()), Edit::Password(true), Edit::KeyPassword(true), Edit::Saving(true), Edit::UrlReading(Some(1))];
+    for edit in edits {
+        assert!(!apply(base.clone(), [edit]).is_untouched(&base, ""));
+    }
+}

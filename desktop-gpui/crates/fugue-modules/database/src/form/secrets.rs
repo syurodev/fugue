@@ -56,6 +56,15 @@ impl Form {
         cx.emit(to);
     }
 
+    /// Ends the form from outside, when nothing would be lost with it. False, and nothing is done, otherwise.
+    pub fn discard_if_untouched(&mut self, cx: &mut Context<Self>) -> bool {
+        let untouched = self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value());
+        if untouched {
+            self.drop_test(cx);
+        }
+        untouched
+    }
+
     /// The slot was closed or given to another module: the form and what was changed in it stay for its return,
     /// the secrets do not.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {

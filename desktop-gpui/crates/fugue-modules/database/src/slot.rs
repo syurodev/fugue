@@ -71,8 +71,13 @@ impl DatabaseSlot {
     pub fn sync(&mut self, open: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
         let workspace = workspace.map_or_else(Default::default, |(id, name)| (id, SharedString::from(name)));
         let changed = self.workspace != workspace;
+        // No id is not another workspace: a lost host lists none for a while.
+        let moved = !workspace.0.is_empty() && self.workspace.0 != workspace.0;
         self.workspace = workspace;
         self.locked = locked;
+        if moved {
+            self.drop_untouched_form(cx);
+        }
         // Closed, or given to another module: the form waits as it was, without its secrets.
         if std::mem::replace(&mut self.open, open) && !open {
             self.leaving = None;
@@ -87,6 +92,14 @@ impl DatabaseSlot {
         if changed {
             self.refresh_start(cx);
             cx.notify();
+        }
+    }
+
+    /// A form of another workspace with nothing to lose does not stay over this one's list.
+    fn drop_untouched_form(&mut self, cx: &mut Context<Self>) {
+        let Page::Form(form) = &self.page else { return };
+        if form.read(cx).workspace().0 != self.workspace.0 && form.clone().update(cx, |form, cx| form.discard_if_untouched(cx)) {
+            (self.page, self.form_events, self.leaving) = (Page::Start, None, None);
         }
     }
 

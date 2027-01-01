@@ -6,7 +6,7 @@
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
 
 use gpui::prelude::*;
-use gpui::{div, App, ClickEvent, ElementId, SharedString, Window};
+use gpui::{div, App, ClickEvent, ElementId, Pixels, SharedString, Window};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
@@ -300,7 +300,13 @@ const TEXTAREA_INSET: f32 = 10.0;
 
 /// `textarea` for a form, among one-line fields: its text starts where theirs does.
 pub fn form_textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
-    Styled::px(textarea(state, size), px(size.padding_x()) - screen_px(TEXTAREA_INSET))
+    Styled::px(textarea(state, size), beside_inset(px(size.padding_x())))
+}
+
+/// What is left of a field's side padding beside the text area's own inset. At a small scale the inset alone is
+/// wider than the padding: nothing is left then, never less.
+fn beside_inset(padding: Pixels) -> Pixels {
+    (padding - screen_px(TEXTAREA_INSET)).max(screen_px(0.0))
 }
 
 /// A drop-down of the given items.
@@ -316,3 +322,14 @@ where
 #[cfg(test)]
 #[path = "controls_toggle_tests.rs"]
 mod toggle_tests;
+
+#[cfg(test)]
+mod inset_tests {
+    use super::*;
+
+    #[test]
+    fn a_text_area_is_never_padded_below_nothing() {
+        assert_eq!(beside_inset(screen_px(9.6)), screen_px(0.0));
+        assert_eq!(beside_inset(screen_px(15.0)), screen_px(5.0));
+    }
+}

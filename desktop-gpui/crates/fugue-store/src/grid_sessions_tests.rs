@@ -375,3 +375,12 @@ fn grid_sessions_the_first_slot_is_in_the_focus_order_before_any_focus() {
     assert!(grid.focus(other));
     assert_eq!(grid.recent_session(), Some("a"));
 }
+
+#[test]
+fn grid_sessions_a_session_left_for_another_module_is_still_the_recent_one() {
+    let mut grid = GridModel::new();
+    let slot = grid.active();
+    assert!(grid.set_session(slot, "a"));
+    grid.open_kind(slot, SlotKind::Inbox);
+    assert_eq!((grid.active_session(), grid.recent_session()), (None, Some("a")));
+}

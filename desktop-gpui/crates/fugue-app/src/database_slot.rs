@@ -4,7 +4,7 @@
 use fugue_module_database::DatabaseSlot;
 use fugue_store::{SessionStore, SlotKind};
 use gpui::prelude::*;
-use gpui::{App, Context, Entity};
+use gpui::{Context, Entity};
 
 use crate::frame::AppFrame;
 
@@ -24,23 +24,38 @@ impl AppFrame {
         // Behind the vault gate nothing is read.
         let (locked, open) = (self.gated(cx), self.grid.is_open(SlotKind::Database));
         let workspace = self.database_workspace(cx);
-        // A slot from a layout with none stored holds what it first shows.
-        if let Some((id, _)) = workspace.as_ref().filter(|_| open && self.grid.database_workspace().is_none()) {
+        // A slot with no stored workspace, or one deleted since, holds what it shows (none until the host listed
+        // them). While the active session is not placed yet, the one shown is a stand-in and is not held.
+        let tree = self.store.read(cx).tree();
+        let held = self.grid.database_workspace().is_some_and(|id| tree.workspaces().iter().any(|ws| ws.id == id));
+        let unplaced = self.grid.active_session().is_some_and(|session| self.session_workspace(session, cx).is_none());
+        if let Some((id, _)) = workspace.as_ref().filter(|_| open && !held && !unplaced) {
             self.grid.set_database_workspace(id);
         }
         self.database.update(cx, |slot, cx| slot.sync(open, locked, workspace, cx));
     }
 
-    /// The workspace the slot was opened from, while the tree has it; else the one in view.
-    fn database_workspace(&self, cx: &App) -> Option<(String, String)> {
+    /// The workspace the slot was opened from, while the tree has it; else the active session's, else the one in view.
+    fn database_workspace(&self, cx: &Context<Self>) -> Option<(String, String)> {
         let tree = self.store.read(cx).tree();
-        let held = self.grid.database_workspace().and_then(|id| tree.workspaces().iter().find(|ws| ws.id == id));
-        held.map(|ws| (ws.id.clone(), ws.name.clone())).or_else(|| self.vault_workspace(cx))
+        let listed = |id: &str| tree.workspaces().iter().find(|ws| ws.id == id);
+        let own = || self.grid.active_session().and_then(|session| self.session_workspace(session, cx));
+        let found = self.grid.database_workspace().and_then(listed).or_else(|| own().and_then(|id| listed(&id)));
+        found.map(|ws| (ws.id.clone(), ws.name.clone())).or_else(|| self.vault_workspace(cx))
+    }
+
+    /// A session's workspace, when it is one the host lists. The open pane knows it while the sidebar's filter
+    /// hides the session; the sidebar is asked too, as a pane may name one that is not listed (the demo's do).
+    fn session_workspace(&self, session: &str, cx: &Context<Self>) -> Option<String> {
+        let tree = self.store.read(cx).tree();
+        let listed = |id: &String| !id.is_empty() && tree.workspaces().iter().any(|ws| ws.id == *id);
+        let placed = self.session_place(session, cx).map(|(workspace, _)| workspace).filter(listed);
+        placed.or_else(|| tree.find_session(session).map(|(workspace, _)| workspace.id.clone()).filter(listed))
     }
 
     /// The workspace the person is in as they ask for Database, read before the grid changes: that of the active
     /// slot's draft or session, else of the session focused last. None from inside the slot, which keeps its own.
-    pub(crate) fn database_origin(&self, cx: &App) -> Option<String> {
+    pub(crate) fn database_origin(&self, cx: &Context<Self>) -> Option<String> {
         if self.grid.active_kind() == SlotKind::Database {
             return None;
         }
@@ -49,7 +64,7 @@ impl AppFrame {
             return Some(workspace.to_owned());
         }
         let session = self.grid.active_session().or_else(|| self.grid.recent_session())?;
-        self.store.read(cx).tree().find_session(session).map(|(ws, _)| ws.id.clone()).filter(|id| !id.is_empty())
+        self.session_workspace(session, cx)
     }
 
     /// Opened from the rail or the palette, `from` a workspace: the list is read again.
