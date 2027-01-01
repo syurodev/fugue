@@ -86,6 +86,8 @@ fn annotated(tool: Tool) -> Tool {
     let reads = ToolAnnotations::new().read_only(true);
     match tool.name.as_ref() {
         "fugue_memory_overview" | "fugue_memory_search" | "fugue_memory_get" | "fugue_view_image" => tool.annotate(reads),
+        // A screen is shown to the user, who alone saves: nothing changes (UIA-18).
+        "fugue_ui_list_screens" | "fugue_ui_open" | "fugue_ui_prefill" => tool.annotate(reads),
         // An update replaces an entry and an invalidation retires one.
         "fugue_memory_write" => tool.annotate(ToolAnnotations::new().read_only(false).destructive(true)),
         _ => tool,
@@ -191,12 +193,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_memory_tools_carry_their_hints_and_no_other_tool_does() {
+    fn the_tools_the_bridge_knows_carry_their_hints_and_no_other_tool_does() {
         let hints = |name: &'static str| {
             let annotations = annotated(Tool::new_with_raw(name, None, schema_of(b"{}"))).annotations;
             annotations.map(|a| (a.read_only_hint, a.destructive_hint))
         };
-        for name in ["fugue_memory_overview", "fugue_memory_search", "fugue_memory_get", "fugue_view_image"] {
+        let memory = ["fugue_memory_overview", "fugue_memory_search", "fugue_memory_get", "fugue_view_image"];
+        for name in memory.into_iter().chain(["fugue_ui_list_screens", "fugue_ui_open", "fugue_ui_prefill"]) {
             assert_eq!(hints(name), Some((Some(true), None)), "{name}");
         }
         assert_eq!(hints("fugue_memory_write"), Some((Some(false), Some(true))));

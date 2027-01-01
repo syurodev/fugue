@@ -26,7 +26,7 @@ use crate::services::sessiontools::TokenGrant;
 pub(super) const CLAUDE: &str = "claude";
 /// The account and the role of a session this host starts.
 const DEFAULT_ACCOUNT: &str = "default";
-const ROLE: &str = "assistant";
+pub(crate) const ROLE: &str = "assistant";
 /// The longest an adapter may take to start; its own handshake budget is shorter.
 pub(super) const SPAWN_LIMIT: Duration = Duration::from_secs(35);
 /// The stored subagents a resume hands the adapter.

@@ -26,6 +26,7 @@ fugue-secretstore.workspace = true
 fugue-snapshot.workspace = true
 fugue-storage.workspace = true
 fugue-transcript.workspace = true
+fugue-uiactions.workspace = true
 fugue-urlpolicy.workspace = true
 fugue-vault.workspace = true
 fugue-vendor-contract.workspace = true

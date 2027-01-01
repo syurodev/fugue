@@ -33,6 +33,8 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// UiActionsServiceWatchProcedure is the fully-qualified name of the UiActionsService's Watch RPC.
+	UiActionsServiceWatchProcedure = "/fugue.uiactions.v1.UiActionsService/Watch"
 	// UiActionsServiceMuteUISessionProcedure is the fully-qualified name of the UiActionsService's
 	// MuteUISession RPC.
 	UiActionsServiceMuteUISessionProcedure = "/fugue.uiactions.v1.UiActionsService/MuteUISession"
@@ -40,6 +42,10 @@ const (
 
 // UiActionsServiceClient is a client for the fugue.uiactions.v1.UiActionsService service.
 type UiActionsServiceClient interface {
+	// Watch stays open and hands over each request as it comes. One request goes to one watcher,
+	// the newest of its workspace, so that a screen never opens twice. Nothing is kept for a
+	// window that is not watching, and nothing is sent again. Served by the Rust host only.
+	Watch(context.Context, *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchResponse], error)
 	MuteUISession(context.Context, *connect.Request[v1.MuteUISessionRequest]) (*connect.Response[v1.MuteUISessionResponse], error)
 }
 
@@ -54,6 +60,12 @@ func NewUiActionsServiceClient(httpClient connect.HTTPClient, baseURL string, op
 	baseURL = strings.TrimRight(baseURL, "/")
 	uiActionsServiceMethods := v1.File_fugue_uiactions_v1_uiactions_proto.Services().ByName("UiActionsService").Methods()
 	return &uiActionsServiceClient{
+		watch: connect.NewClient[v1.WatchRequest, v1.WatchResponse](
+			httpClient,
+			baseURL+UiActionsServiceWatchProcedure,
+			connect.WithSchema(uiActionsServiceMethods.ByName("Watch")),
+			connect.WithClientOptions(opts...),
+		),
 		muteUISession: connect.NewClient[v1.MuteUISessionRequest, v1.MuteUISessionResponse](
 			httpClient,
 			baseURL+UiActionsServiceMuteUISessionProcedure,
@@ -65,7 +77,13 @@ func NewUiActionsServiceClient(httpClient connect.HTTPClient, baseURL string, op
 
 // uiActionsServiceClient implements UiActionsServiceClient.
 type uiActionsServiceClient struct {
+	watch         *connect.Client[v1.WatchRequest, v1.WatchResponse]
 	muteUISession *connect.Client[v1.MuteUISessionRequest, v1.MuteUISessionResponse]
+}
+
+// Watch calls fugue.uiactions.v1.UiActionsService.Watch.
+func (c *uiActionsServiceClient) Watch(ctx context.Context, req *connect.Request[v1.WatchRequest]) (*connect.ServerStreamForClient[v1.WatchResponse], error) {
+	return c.watch.CallServerStream(ctx, req)
 }
 
 // MuteUISession calls fugue.uiactions.v1.UiActionsService.MuteUISession.
@@ -75,6 +93,10 @@ func (c *uiActionsServiceClient) MuteUISession(ctx context.Context, req *connect
 
 // UiActionsServiceHandler is an implementation of the fugue.uiactions.v1.UiActionsService service.
 type UiActionsServiceHandler interface {
+	// Watch stays open and hands over each request as it comes. One request goes to one watcher,
+	// the newest of its workspace, so that a screen never opens twice. Nothing is kept for a
+	// window that is not watching, and nothing is sent again. Served by the Rust host only.
+	Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error
 	MuteUISession(context.Context, *connect.Request[v1.MuteUISessionRequest]) (*connect.Response[v1.MuteUISessionResponse], error)
 }
 
@@ -85,6 +107,12 @@ type UiActionsServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewUiActionsServiceHandler(svc UiActionsServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	uiActionsServiceMethods := v1.File_fugue_uiactions_v1_uiactions_proto.Services().ByName("UiActionsService").Methods()
+	uiActionsServiceWatchHandler := connect.NewServerStreamHandler(
+		UiActionsServiceWatchProcedure,
+		svc.Watch,
+		connect.WithSchema(uiActionsServiceMethods.ByName("Watch")),
+		connect.WithHandlerOptions(opts...),
+	)
 	uiActionsServiceMuteUISessionHandler := connect.NewUnaryHandler(
 		UiActionsServiceMuteUISessionProcedure,
 		svc.MuteUISession,
@@ -93,6 +121,8 @@ func NewUiActionsServiceHandler(svc UiActionsServiceHandler, opts ...connect.Han
 	)
 	return "/fugue.uiactions.v1.UiActionsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case UiActionsServiceWatchProcedure:
+			uiActionsServiceWatchHandler.ServeHTTP(w, r)
 		case UiActionsServiceMuteUISessionProcedure:
 			uiActionsServiceMuteUISessionHandler.ServeHTTP(w, r)
 		default:
@@ -103,6 +133,10 @@ func NewUiActionsServiceHandler(svc UiActionsServiceHandler, opts ...connect.Han
 
 // UnimplementedUiActionsServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedUiActionsServiceHandler struct{}
+
+func (UnimplementedUiActionsServiceHandler) Watch(context.Context, *connect.Request[v1.WatchRequest], *connect.ServerStream[v1.WatchResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("fugue.uiactions.v1.UiActionsService.Watch is not implemented"))
+}
 
 func (UnimplementedUiActionsServiceHandler) MuteUISession(context.Context, *connect.Request[v1.MuteUISessionRequest]) (*connect.Response[v1.MuteUISessionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("fugue.uiactions.v1.UiActionsService.MuteUISession is not implemented"))

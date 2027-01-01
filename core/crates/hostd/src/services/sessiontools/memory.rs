@@ -14,6 +14,7 @@ use fugue_vendorstore::Session as Record;
 use serde_json::Value;
 
 use super::confirm::{Approval, Arguments, Asked, Judged};
+use super::group;
 use super::rpc::{denied, ended, refused, SessionTools};
 use super::run::held;
 use super::tokens::SessionBinding;
@@ -76,9 +77,10 @@ pub(super) fn arguments_of(sent: Vec<u8>) -> RpcResult<Arguments> {
 }
 
 impl SessionTools {
-    /// The memory tools by name and the image tool, whatever the approval mode of the session.
+    /// The memory tools by name, the image tool and the groups of the role, whatever the approval
+    /// mode of the session.
     pub(crate) fn list_tools(&self, ctx: CallContext) -> RpcResult<pb::ListToolsResponse> {
-        self.attached(ctx)?;
+        let binding = self.attached(ctx)?;
         let mut names = ToolName::ALL;
         names.sort_by_key(|name| name.as_str());
         let tools = names.into_iter().map(|name| {
@@ -90,6 +92,7 @@ impl SessionTools {
         if self.vendors.image_limits().is_some() {
             tools.push(views::tool());
         }
+        tools.extend(self.vendors.tokens().groups().tools(&binding.role).into_iter().map(group::wire));
         Ok(pb::ListToolsResponse { tools, ..Default::default() })
     }
 
@@ -97,6 +100,9 @@ impl SessionTools {
         let binding = self.tool_caller(ctx)?;
         if req.name == views::VIEW_IMAGE {
             return self.view_image(ctx, binding, req.arguments).await;
+        }
+        if let Some((group, tool)) = self.vendors.tokens().groups().find(&binding.role, &req.name) {
+            return self.call_group(ctx, binding, group, tool, req.arguments).await;
         }
         let tool = ToolName::parse(&req.name).ok_or_else(not_available)?;
         let arguments = arguments_of(req.arguments)?;

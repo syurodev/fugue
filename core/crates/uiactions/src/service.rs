@@ -1,7 +1,5 @@
-//! The checks of one open or prefill, in order: the first refusal wins. Nothing partial is ever
-//! sent.
+//! Open, prefill, mute and list. The order of the checks is in the guide (`lib.rs`).
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -9,15 +7,18 @@ use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code as ErrorCode, Error};
 use fugue_platform::ids::IdGenerator;
 
-use crate::draft::{is_clean, is_secret_name, normalize, type_allows, DraftValue};
-use crate::registry::{Field, FieldType, ItemError, Registry, ResolveError, Screen};
-use crate::report::{refused, refused_field, AuditEntry, Code, FieldView, Kind, Ports, Refusal, Reply, Request, ScreenView};
-use crate::report::{SessionInfo, Status};
-use crate::state::State;
-use crate::{Snapshot, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_ITEM_ID_BYTES, MAX_LABEL_CHARS, REQUEST_TTL};
+use crate::draft;
+use crate::module::{At, Found, Load, TargetError, UiModule};
+use crate::ports::{AuditEntry, Delivery, Ports, SessionInfo, UiEvent, Verb};
+use crate::registry::{ModuleScreens, Registry};
+use crate::reply::{refused, Code, Refusal, Status};
+use crate::screen::Screen;
+use crate::state::{Shown, State};
+use crate::text::is_clean;
+use crate::value::{Draft, Saved, Target};
+use crate::{MAX_LABEL_CHARS, REQUEST_TTL};
 
-/// Validates, limits, audits and delivers the open and prefill requests. It holds only memory
-/// and starts no task.
+/// Checks, limits, audits and delivers. It starts no task.
 pub struct Service {
     ports: Arc<dyn Ports>,
     clock: Arc<dyn Clock>,
@@ -26,16 +27,22 @@ pub struct Service {
     state: Mutex<State>,
 }
 
-/// One request while it is handled.
+/// One request as it arrived.
 struct Attempt<'a> {
-    kind: Kind,
+    verb: Verb,
     session_id: &'a str,
-    info: SessionInfo,
     screen: &'a str,
-    item_id: String,
-    draft: BTreeMap<String, DraftValue>,
-    fields: Vec<String>,
+    target: Target,
+    view: Option<&'a str>,
+    draft: Draft,
+    /// The arguments did not parse.
     malformed: bool,
+}
+
+impl<'a> Attempt<'a> {
+    fn new(verb: Verb, session_id: &'a str, screen: &'a str, target: Target) -> Self {
+        Self { verb, session_id, screen, target, view: None, draft: Draft::new(), malformed: false }
+    }
 }
 
 impl Service {
@@ -43,218 +50,183 @@ impl Service {
         Self { ports, clock, ids, registry: Registry::default(), state: Mutex::default() }
     }
 
-    /// Where the modules register their screens.
-    pub fn registry(&self) -> &Registry {
-        &self.registry
+    /// See [`Registry::register`].
+    pub fn register(&self, module: Arc<dyn UiModule>) -> Result<(), Error> {
+        self.registry.register(module)
+    }
+
+    /// Every module with its screens, or the one named. It is not limited and reads no item.
+    pub fn list(&self, module: Option<&str>) -> Result<Vec<ModuleScreens>, Refusal> {
+        let mut modules = self.registry.modules();
+        if let Some(name) = module {
+            modules.retain(|listed| listed.module == name);
+            if modules.is_empty() {
+                return Err(refused(Code::UnknownModule));
+            }
+        }
+        Ok(modules)
+    }
+
+    /// Asks the app to show a screen: a new form for an empty target, else that item.
+    pub async fn open(&self, session_id: &str, screen: &str, target: Target, view: Option<&str>) -> Result<Status, Refusal> {
+        let mut attempt = Attempt::new(Verb::Open, session_id, screen, target);
+        attempt.view = view;
+        self.handle(attempt).await
+    }
+
+    /// Asks the app to show a screen with the draft in its fields. The user saves.
+    pub async fn prefill(&self, session_id: &str, screen: &str, target: Target, draft: Draft) -> Result<Status, Refusal> {
+        let mut attempt = Attempt::new(Verb::Prefill, session_id, screen, target);
+        attempt.draft = draft;
+        self.handle(attempt).await
+    }
+
+    /// Counts and refuses a request whose arguments did not parse, so that probing is limited too.
+    pub async fn malformed(&self, session_id: &str, verb: Verb) -> Refusal {
+        let mut attempt = Attempt::new(verb, session_id, "", Target::default());
+        attempt.malformed = true;
+        match self.handle(attempt).await {
+            Err(refusal) => refusal,
+            Ok(_) => refused(Code::InvalidValue),
+        }
+    }
+
+    /// The user declined a draft: the session is silenced on this screen and target for a while.
+    /// It opens and fills nothing. The caller has checked that the app asks.
+    pub async fn mute(&self, session_id: &str, screen: &str, target: Target) -> Result<(), Error> {
+        let invalid = |message: &'static str| Error::new(ErrorCode::InvalidArgument, message);
+        let (_, screen) = self.registry.screen(screen).ok_or_else(|| invalid("the screen is not registered"))?;
+        if screen.target_refusal(&target).is_some() {
+            return Err(invalid("the target does not fit the screen"));
+        }
+        self.ports.session(session_id).await?;
+        let now = self.clock.now();
+        self.state().mute(now, Shown::new(session_id, screen.id, target));
+        Ok(())
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The registry's metadata. It reads no item.
-    pub fn list_screens(&self) -> Vec<ScreenView> {
-        self.registry
-            .screens()
-            .iter()
-            .map(|screen| ScreenView {
-                id: screen.id.clone(),
-                title: screen.title.clone(),
-                item_kind: screen.item_kind.clone(),
-                fields: screen
-                    .fields
-                    .iter()
-                    .map(|f| FieldView { name: f.name.clone(), kind: f.kind, max_bytes: f.max_bytes, values: f.values.clone() })
-                    .collect(),
-            })
-            .collect()
-    }
-
-    /// Asks a window to open a screen, on an item when `item_id` is set.
-    pub fn open(&self, session_id: &str, screen: &str, item_id: &str) -> Result<Reply, Refusal> {
-        self.handle(Kind::Open, session_id, screen, item_id, BTreeMap::new(), false)
-    }
-
-    /// Asks a window to open a screen and fill it with a draft.
-    pub fn prefill(&self, session_id: &str, screen: &str, draft: BTreeMap<String, DraftValue>) -> Result<Reply, Refusal> {
-        self.handle(Kind::Prefill, session_id, screen, "", draft, false)
-    }
-
-    /// Counts and refuses a request whose arguments did not parse.
-    pub fn malformed(&self, session_id: &str, kind: Kind) -> Refusal {
-        match self.handle(kind, session_id, "", "", BTreeMap::new(), true) {
-            Err(refusal) => refusal,
-            Ok(_) => refused(Code::InvalidValue),
-        }
-    }
-
-    /// Silences a screen for a session. The caller has checked that the app asks.
-    pub fn mute(&self, session_id: &str, screen: &str) -> Result<(), Error> {
-        if self.registry.lookup(screen).is_none() {
-            return Err(Error::new(ErrorCode::InvalidArgument, "the screen is not registered"));
-        }
-        self.ports.session(session_id)?;
-        let now = self.clock.now();
-        self.state().mute(now, session_id, screen);
-        Ok(())
-    }
-
-    fn handle(
-        &self,
-        kind: Kind,
-        session_id: &str,
-        screen: &str,
-        item_id: &str,
-        draft: BTreeMap<String, DraftValue>,
-        malformed: bool,
-    ) -> Result<Reply, Refusal> {
-        let mut info = self.ports.session(session_id).map_err(Refusal::Failed)?;
+    /// Runs one request and records what came of it.
+    async fn handle(&self, attempt: Attempt<'_>) -> Result<Status, Refusal> {
+        let mut info = self.ports.session(attempt.session_id).await.map_err(Refusal::Failed)?;
         info.label = info.label.chars().filter(|c| is_clean(c.encode_utf8(&mut [0; 4]))).take(MAX_LABEL_CHARS).collect();
-        let workspace_id = info.workspace_id.clone();
-        let item_id = item_id.to_string();
-        let mut attempt = Attempt { kind, session_id, info, screen, item_id, draft, fields: Vec::new(), malformed };
-        let outcome = self.run(&mut attempt);
-        self.ports.audit(AuditEntry {
-            session_id: session_id.to_string(),
-            workspace_id,
-            screen: if self.registry.lookup(screen).is_some() { screen.to_string() } else { String::new() },
-            kind,
-            fields: attempt.fields,
-            result: match &outcome {
-                Ok(reply) => reply.status.as_str(),
-                Err(Refusal::Rule { code, .. }) => code.as_str(),
-                Err(Refusal::Failed(_)) => "failed",
-            },
-            at: self.clock.now(),
-        });
+        let (screen, fields) = match self.registry.screen(attempt.screen) {
+            Some((_, screen)) => {
+                let sent = screen.fields.iter().map(|field| field.name).filter(|name| attempt.draft.contains_key(*name));
+                (screen.id, sent.collect())
+            }
+            None => ("", Vec::new()),
+        };
+        let (session_id, workspace_id) = (attempt.session_id.to_string(), info.workspace_id.clone());
+        let mut entry = AuditEntry { session_id, workspace_id, screen, verb: attempt.verb, fields, result: "" };
+        let outcome = self.run(attempt, info).await;
+        entry.result = match &outcome {
+            Ok(status) => status.as_str(),
+            Err(Refusal::Rule { code, .. }) => code.as_str(),
+            // The stable code alone: a message may quote what was read.
+            Err(Refusal::Failed(error)) => error.code().as_str(),
+        };
+        self.ports.audit(entry);
         outcome
     }
 
-    fn run(&self, a: &mut Attempt<'_>) -> Result<Reply, Refusal> {
+    async fn run(&self, attempt: Attempt<'_>, info: SessionInfo) -> Result<Status, Refusal> {
         let now = self.clock.now();
-        if let Err(wait) = self.state().admit(now, a.session_id, &a.info.workspace_id) {
-            let retry_after = Duration::from_secs((wait + Duration::from_millis(500)).as_secs());
+        let admitted = self.state().admit(now, attempt.session_id, &info.workspace_id);
+        if let Err(wait) = admitted {
+            // Rounded up: a caller that waits this long is admitted.
+            let retry_after = Duration::from_secs(wait.as_secs() + u64::from(wait.subsec_nanos() > 0));
             return Err(Refusal::Rule { code: Code::RateLimited, field: String::new(), retry_after });
         }
-        if a.malformed {
+        if attempt.malformed {
             return Err(refused(Code::InvalidValue));
         }
-        let screen = self.registry.lookup(a.screen).ok_or_else(|| refused(Code::UnknownScreen))?;
-        if self.state().muted(now, a.session_id, &screen.id) {
-            return Ok(Reply { status: Status::Declined, request_id: String::new() });
-        }
-        // With the vault locked the known secrets cannot be checked: no value may pass.
-        let filling = a.kind == Kind::Prefill && !a.draft.is_empty();
-        if (screen.needs_vault || filling) && self.ports.vault_locked() {
+        let (module, screen) = self.registry.screen(attempt.screen).ok_or_else(|| refused(Code::UnknownScreen))?;
+        let view = match attempt.view {
+            None => None,
+            Some(asked) => {
+                let known = screen.views.iter().copied().find(|view| *view == asked);
+                Some(known.ok_or_else(|| refused(Code::UnknownView))?)
+            }
+        };
+        // With the vault locked no value can be checked for a secret, so none passes.
+        let mark = self.ports.unlock_mark();
+        if (screen.needs_vault || !attempt.draft.is_empty()) && mark.is_none() {
             return Err(refused(Code::VaultLocked));
         }
-        let saved = self.check_item(a, &screen)?;
-        let draft = self.check_draft(a, &screen, &saved)?;
-        self.deliver(a, &screen, draft)
-    }
-
-    /// The item an open names, or the one this session last opened on the screen for a prefill.
-    fn check_item(&self, a: &mut Attempt<'_>, screen: &Screen) -> Result<Snapshot, Refusal> {
-        // Read here: asking the vault may have taken a while.
-        let now = self.clock.now();
-        if a.kind == Kind::Prefill {
-            a.item_id = self.state().last_opened(now, a.session_id, &screen.id);
-        } else {
-            // A failed open leaves no earlier item behind for a later prefill.
-            self.state().remember(now, a.session_id, &screen.id, "");
+        if let Some(code) = screen.target_refusal(&attempt.target) {
+            return Err(refused(code));
         }
-        if a.item_id.is_empty() {
-            return Ok(Snapshot::new());
+        // A view is of an item: where a screen has items, one is named.
+        if view.is_some() && attempt.target.is_empty() && !screen.target.is_empty() {
+            return Err(refused(Code::InvalidTarget));
         }
-        if a.item_id.len() > MAX_ITEM_ID_BYTES {
-            return Err(refused(Code::TooLarge));
+        let at = At { screen: screen.id, workspace: &info.workspace_id };
+        let found = match attempt.target.is_empty() {
+            // Nothing is named, so the screen shows what it would show the user.
+            true => Found { target: Target::default(), saved: Saved::new(), load: Load::Auto },
+            false => named(module.as_ref(), &screen, at, &attempt.target).await?,
+        };
+        let shown = Shown::new(attempt.session_id, screen.id, found.target.clone());
+        // The time is read again: the lookup may have taken a while.
+        if self.state().muted(self.clock.now(), &shown) {
+            return Ok(Status::Declined);
         }
-        let item = screen.item.as_ref().filter(|_| !screen.item_kind.is_empty() && is_clean(&a.item_id));
-        let item = item.ok_or_else(|| refused(Code::InvalidValue))?;
-        let saved = item(&a.info.workspace_id, &a.item_id).map_err(|err| match err {
-            ItemError::NotVisible => refused(Code::ItemNotVisible),
-            ItemError::Failed(err) => Refusal::Failed(Error::wrap(ErrorCode::Internal, "read the saved item", err)),
-        })?;
-        if a.kind == Kind::Open {
-            self.state().remember(now, a.session_id, &screen.id, &a.item_id);
-        }
-        Ok(saved)
-    }
-
-    /// Every value of a prefill, cleaned. Names are checked before values, and one bad field
-    /// refuses the draft.
-    fn check_draft(&self, a: &mut Attempt<'_>, screen: &Screen, saved: &Snapshot) -> Result<BTreeMap<String, String>, Refusal> {
-        let mut cleaned = BTreeMap::new();
-        if a.kind != Kind::Prefill {
-            return Ok(cleaned);
-        }
-        let total: usize = a.draft.values().map(DraftValue::size).sum();
-        if a.draft.len() > MAX_DRAFT_FIELDS || total > MAX_DRAFT_BYTES {
-            return Err(refused(Code::TooLarge));
-        }
-        let mut fields = Vec::with_capacity(a.draft.len());
-        for (name, value) in &a.draft {
-            // Checked again here, so a screen that slipped past registration opens no way for
-            // a secret.
-            if is_secret_name(name) {
-                return Err(refused(Code::SecretField));
-            }
-            let field = screen.fields.iter().find(|field| field.name == *name).ok_or_else(|| refused(Code::UnknownField))?;
-            fields.push((field, value));
-        }
-        a.fields = a.draft.keys().cloned().collect();
-        for (field, value) in fields {
-            cleaned.insert(field.name.clone(), self.check_field(&a.info.workspace_id, field, value)?);
-        }
-        if let Some(check) = &screen.draft_check {
-            check(&cleaned, saved).map_err(|field| refused_field(Code::InvalidValue, field.as_deref().unwrap_or_default()))?;
-        }
-        Ok(cleaned)
-    }
-
-    fn check_field(&self, workspace_id: &str, field: &Field, raw: &DraftValue) -> Result<String, Refusal> {
-        let invalid = || refused_field(Code::InvalidValue, &field.name);
-        let (value, sent) = normalize(field, raw).ok_or_else(invalid)?;
-        // As sent and as normalised, so that normalisation cannot hide a secret.
-        for text in [&value, &sent] {
-            if self.ports.holds_secret(text).map_err(Refusal::Failed)? {
-                return Err(refused_field(Code::SecretField, &field.name));
-            }
-        }
-        if value.len() > field.max_bytes {
-            return Err(refused_field(Code::TooLarge, &field.name));
-        }
-        if !type_allows(field, &value) || field.validate.as_ref().is_some_and(|validate| !validate(&value)) {
-            return Err(invalid());
-        }
-        if field.kind == FieldType::Ref {
-            let resolve = field.resolve.as_ref().ok_or_else(invalid)?;
-            resolve(workspace_id, &value).map_err(|err| match err {
-                ResolveError::NotResolved => invalid(),
-                ResolveError::Failed(err) => Refusal::Failed(err),
-            })?;
-        }
-        Ok(value)
-    }
-
-    fn deliver(&self, a: &Attempt<'_>, screen: &Screen, draft: BTreeMap<String, String>) -> Result<Reply, Refusal> {
-        let failed = |context, err| Refusal::Failed(Error::wrap(ErrorCode::Internal, context, err));
+        let draft = draft::checked(self.ports.as_ref(), module.as_ref(), at, &screen, &attempt.draft, &found.saved).await?;
         let request_id =
             self.ids.new_id().map_err(|err| Refusal::Failed(Error::wrap(ErrorCode::Internal, "allocate a request id", err)))?;
-        let request = Request {
-            kind: a.kind,
-            screen: screen.id.clone(),
-            item_id: a.item_id.clone(),
-            draft,
-            session_id: a.session_id.to_string(),
-            session_label: a.info.label.clone(),
-            request_id: request_id.clone(),
-            expires_at: self.clock.now() + REQUEST_TTL,
+        let now = self.clock.now();
+        // Asked again: the checks above wait, and the user may have said no meanwhile.
+        let (muted, opened_by_session) = {
+            let state = self.state();
+            (state.muted(now, &shown), state.opened(now, &shown))
         };
-        let windows = self.ports.publish(&a.info.workspace_id, &request).map_err(|err| failed("publish the ui request", err))?;
-        Ok(match windows {
-            0 => Reply { status: Status::NoWindow, request_id: String::new() },
-            _ => Reply { status: Status::Delivered, request_id },
-        })
+        if muted {
+            return Ok(Status::Declined);
+        }
+        // A form an agent filled reads nothing by itself: what it would read with is the agent's.
+        let load = if draft.is_empty() { found.load } else { Load::OnClick };
+        let mark = mark.filter(|_| !draft.is_empty());
+        let event = UiEvent {
+            request_id,
+            session_id: attempt.session_id.to_string(),
+            session_label: info.label.clone(),
+            screen: screen.id,
+            title: screen.title,
+            target: found.target,
+            view,
+            load,
+            opened_by_session,
+            expires_at: now + REQUEST_TTL,
+            draft,
+        };
+        match self.ports.publish(&info.workspace_id, event, mark) {
+            Delivery::Delivered => {
+                if attempt.verb == Verb::Open {
+                    self.state().remember(now, shown);
+                }
+                Ok(Status::Delivered)
+            }
+            Delivery::NoWindow => Ok(Status::NoWindow),
+            Delivery::NotSupported => Ok(Status::NotSupported),
+            Delivery::Locked => Err(refused(Code::VaultLocked)),
+        }
     }
+}
+
+/// The item a target names, as its module knows it.
+async fn named(module: &dyn UiModule, screen: &Screen, at: At<'_>, target: &Target) -> Result<Found, Refusal> {
+    let found = module.resolve(at, target).await.map_err(|error| match error {
+        TargetError::NotVisible => refused(Code::TargetNotVisible),
+        TargetError::Failed(error) => Refusal::Failed(error),
+    })?;
+    // This target goes to the app, and is muted and remembered: an empty one would mean a new form.
+    if found.target.is_empty() || screen.target_refusal(&found.target).is_some() {
+        let wrong = "the module answered a target that is not one of its screen";
+        return Err(Refusal::Failed(Error::new(ErrorCode::Internal, wrong)));
+    }
+    Ok(found)
 }

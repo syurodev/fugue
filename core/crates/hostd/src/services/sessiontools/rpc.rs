@@ -3,7 +3,8 @@
 //! Who may call: `Attach` a connection that has not said hello, from a process of the tree of the
 //! very session its token names; every other call an attached connection, while its token works.
 //! All of them need an unlocked vault. A token or a peer is refused in one set of words, which do
-//! not tell why. The tools are the four of workspace memory and the one that looks at an attached image (`views`); `AcquireHeavySlot` hands out a slot of
+//! not tell why. The tools are the four of workspace memory, the one that looks at an attached image (`views`) and
+//! the groups that never ask (`group`); `AcquireHeavySlot` hands out a slot of
 //! the host's (`heavy`). Calls that reach the database, and heavy commands, are limited per run
 //! (`run`).
 
@@ -20,11 +21,13 @@ use fugue_storage::Store;
 use fugue_vault::{State as VaultState, Vault};
 
 use super::tokens::SessionBinding;
+use super::ui_tools::UiTools;
 use crate::errors::rpc_error;
 use crate::log::HostLogger;
 use crate::services::heavy::{self, HeavySlots};
 use crate::services::interaction::Approvals;
 use crate::services::transcript::Transcripts;
+use crate::services::ui::UiHost;
 use crate::services::vendor::VendorSessions;
 use crate::services::Core;
 use crate::state::HostState;
@@ -167,7 +170,8 @@ impl SessionTools {
     }
 }
 
-pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, slots: &Arc<HeavySlots>) -> RpcResult<RpcRouter> {
+pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, slots: &Arc<HeavySlots>, ui: &Arc<UiHost>) -> RpcResult<RpcRouter> {
+    core.vendors.tokens().groups().add(Arc::new(UiTools(Arc::clone(ui))));
     let tools = Arc::new(SessionTools::new(Ports {
         state: Arc::clone(&core.state),
         vault: core.vault.clone(),

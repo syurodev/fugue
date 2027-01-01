@@ -1,36 +1,42 @@
 //! `testdata/parity.json` is what `internal/uiactions` made of names and values, as recorded.
 
-use serde_json::Value;
+use serde_json::Value as Json;
 
-use crate::draft::{normalize, type_allows};
-use crate::{is_secret_name, DraftValue, Field, FieldType, DEFAULT_FIELD_BYTES};
+use crate::rules::{clean, typed};
+use crate::text::is_secret_name;
+use crate::{Field, Kind, Value, DEFAULT_FIELD_BYTES};
 
+/// The fields of the recording, in the kinds of today.
 fn field(name: &str) -> Field {
     let kind = match name {
-        "int" | "any" => FieldType::Int,
-        "enum" => FieldType::Enum,
-        "bool" => FieldType::Bool,
-        "path" => FieldType::Path,
-        _ => FieldType::Text,
+        "int" => Kind::Int { min: 1, max: 65535 },
+        "any" => Kind::Int { min: 0, max: 999_999_999 },
+        "enum" => Kind::Enum(&["a", "B"]),
+        "bool" => Kind::Bool,
+        "path" => Kind::Path,
+        "host" => Kind::HostName,
+        _ => Kind::Text,
     };
-    let mut field = Field::new(name, kind);
-    field.max_bytes = if name == "text" { 16 } else { DEFAULT_FIELD_BYTES };
-    field.host = name == "host";
-    if name == "int" {
-        (field.min, field.max) = (1, 65535);
-    }
-    if name == "enum" {
-        field.values = vec!["a".to_string(), "B".to_string()];
-    }
-    field
+    let max_bytes = if name == "text" { 16 } else { DEFAULT_FIELD_BYTES };
+    Field::new("value", "Value", kind).max_bytes(max_bytes)
 }
 
-fn sent(raw: &Value) -> DraftValue {
+fn sent(raw: &Json) -> Value {
     match raw {
-        Value::String(text) => DraftValue::Text(text.clone()),
-        Value::Number(number) => DraftValue::Number(number.to_string()),
-        Value::Bool(value) => DraftValue::Bool(*value),
-        _ => DraftValue::Other,
+        Json::String(text) => Value::Text(text.clone()),
+        Json::Number(number) => number.as_i64().map_or(Value::Other, Value::Int),
+        Json::Bool(value) => Value::Bool(*value),
+        _ => Value::Other,
+    }
+}
+
+/// The value as the recording writes it.
+fn written(value: &Value) -> String {
+    match value {
+        Value::Text(text) => text.clone(),
+        Value::Int(number) => number.to_string(),
+        Value::Bool(value) => value.to_string(),
+        Value::List(_) | Value::Other => String::new(),
     }
 }
 
@@ -39,7 +45,7 @@ fn names_and_values_are_judged_as_the_go_host_does() {
     // A lone surrogate is one the Go host reads as U+FFFD; the reader here refuses the whole
     // document, so the case is given as that character.
     let source = include_str!("../../testdata/parity.json").replace("\\ud800", "\\ufffd");
-    let vectors: Value = serde_json::from_str(&source).unwrap_or_else(|err| panic!("parity.json: {err}"));
+    let vectors: Json = serde_json::from_str(&source).unwrap_or_else(|err| panic!("parity.json: {err}"));
     let names = vectors["names"].as_array().map_or(&[][..], Vec::as_slice);
     assert!(!names.is_empty());
     // Nothing the Go host calls a secret passes here, and these are refused here alone.
@@ -56,14 +62,17 @@ fn names_and_values_are_judged_as_the_go_host_does() {
     let values = vectors["values"].as_array().map_or(&[][..], Vec::as_slice);
     assert!(values.len() > 300);
     for case in values {
-        let field = field(case["field"].as_str().unwrap_or_default());
-        let got = match normalize(&field, &sent(&case["raw"])) {
+        let name = case["field"].as_str().unwrap_or_default();
+        let field = field(name);
+        let got = match clean(&field, &sent(&case["raw"])) {
             None => ("invalid_value", String::new()),
-            Some((value, _)) if value.len() > field.max_bytes => ("too_large", String::new()),
-            Some((value, _)) if !type_allows(&field, &value) => ("invalid_value", String::new()),
-            Some((value, _)) => ("", value),
+            Some((text, _)) if text.len() > field.max_bytes => ("too_large", String::new()),
+            Some((text, _)) => match typed(&field.kind, &text) {
+                None => ("invalid_value", String::new()),
+                Some(value) => ("", written(&value)),
+            },
         };
         let want = (case["code"].as_str().unwrap_or_default(), case["value"].as_str().unwrap_or_default().to_string());
-        assert_eq!(got, want, "{} {}", field.name, case["raw"]);
+        assert_eq!(got, want, "{name} {}", case["raw"]);
     }
 }

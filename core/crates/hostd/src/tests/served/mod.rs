@@ -57,6 +57,8 @@ mod shutdown;
 mod ssh_rpc;
 mod topics;
 mod transcript_log;
+mod ui;
+mod ui_tools;
 mod vault_rpc;
 mod whole;
 mod workitems_links;
@@ -253,6 +255,7 @@ impl Host {
             memory,
             database,
             ssh,
+            ui: Default::default(),
             work_items: tokio_util::task::TaskTracker::new(),
         });
         let (router, work_items) = crate::services::router(&core, &app_state, &env).unwrap();

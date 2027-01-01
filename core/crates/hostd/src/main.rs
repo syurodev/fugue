@@ -285,6 +285,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         memory,
         database,
         ssh,
+        ui: Default::default(),
         work_items: TaskTracker::new(),
     });
     let (router, work_items) = services::router(&core, &app_state, &env)?;

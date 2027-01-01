@@ -38,8 +38,9 @@ impl Bridge {
         Self::beside(&std::env::current_exe().ok()?, socket)
     }
 
-    /// Gives the start of `spec` a token of its own and this bridge. One tool is pre-approved, by
-    /// its exact name: it only reads an image the user attached to this very session.
+    /// Gives the start of `spec` a token of its own and this bridge. Pre-approved, by their exact
+    /// names: the image tool, which only reads an image the user attached to this very session,
+    /// and the tools of the groups the role has, which never ask.
     pub(crate) fn equip(
         &self,
         tokens: &Arc<SessionTokens>,
@@ -51,7 +52,8 @@ impl Bridge {
         spec.session_token = token;
         spec.bridge_binary.clone_from(&self.binary);
         spec.bridge_socket.clone_from(&self.socket);
-        spec.bridge_pre_approved = vec![VIEW_IMAGE.to_owned()];
+        let grouped = tokens.groups().tools(role).into_iter().map(|tool| tool.name);
+        spec.bridge_pre_approved = std::iter::once(VIEW_IMAGE).chain(grouped).map(str::to_owned).collect();
         Ok(grant)
     }
 }

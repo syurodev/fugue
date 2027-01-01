@@ -1175,6 +1175,7 @@ dependencies = [
  "fugue-snapshot",
  "fugue-storage",
  "fugue-transcript",
+ "fugue-uiactions",
  "fugue-urlpolicy",
  "fugue-vault",
  "fugue-vendor-contract",

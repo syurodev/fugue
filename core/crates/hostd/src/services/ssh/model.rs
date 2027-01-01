@@ -3,6 +3,7 @@
 //! or shown.
 
 use std::net::Ipv6Addr;
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use fugue_memory::{is_format, is_print};
@@ -10,15 +11,16 @@ use fugue_platform::errcode::{Code, Error};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const DEFAULT_PORT: u32 = 22;
-const MAX_NAME_CHARS: usize = 100;
-const MAX_HOST_BYTES: usize = 253;
-const MAX_USER_BYTES: usize = 128;
-const MAX_KEY_PATH_BYTES: usize = 4096;
+pub(super) const MAX_NAME_CHARS: usize = 100;
+pub(super) const MAX_HOST_BYTES: usize = 253;
+pub(super) const MAX_USER_BYTES: usize = 128;
+pub(super) const MAX_KEY_PATH_BYTES: usize = 4096;
+pub(super) const PORTS: RangeInclusive<u32> = 1..=65535;
 /// The largest passphrase or password.
 pub(crate) const MAX_SECRET_BYTES: usize = 4096;
 /// The most configurations of one scope.
 pub(crate) const MAX_CONFIGS: i64 = 512;
-const MAX_SCOPE_ID_BYTES: usize = 128;
+pub(super) const MAX_SCOPE_ID_BYTES: usize = 128;
 
 /// How a configuration authenticates (SSH-02).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,7 +163,7 @@ pub(crate) fn validate_user(user: &str) -> Result<(), Error> {
 }
 
 pub(crate) fn validate_port(port: u32) -> Result<(), Error> {
-    if !(1..=65535).contains(&port) {
+    if !PORTS.contains(&port) {
         return Err(invalid("port must be between 1 and 65535"));
     }
     Ok(())
