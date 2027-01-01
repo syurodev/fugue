@@ -88,14 +88,23 @@ Show Connections while the sidebar does not show them).
 - **States** are rows under the node they belong to: loading, failed (Retry, Enter Password… or Edit…, by what would put
   it right; none where the host cannot list it at all, as for MySQL today), nothing in it, a cut list, a permission
   note, a schema that may not be used, the locked vault (names only,
-  nothing unfolds). A password that is not saved is asked for in a dialog and handed to the store (`provide_password`).
+  nothing unfolds). A user who may connect and not list (`database.query_failed`) still has the default database under
+  the failure. What was open and lost with the host is asked for again, also when the filter or a hidden tree had it
+  out of view; what lies under a folded node is left alone.
+- **Passwords.** One that is not saved is asked for in a dialog and handed to the store (`provide_password`). The host
+  takes it for the connection's id, so the dialog names `user@host:port`, and nothing is sent if the record no longer
+  points there when Connect is pressed.
+- **Marks.** The engine icon's place shows a spinner while a connection is read again and a pencil while its form is
+  open, so neither hides under the More button. A long environment label with no room for a useful part of itself is
+  not drawn; `prod` and the other short ones always are, and the tooltip says the whole of it.
+- **Screen readers.** Every row is a tree item that says its name, what it is, its label and "no access".
 - **Filter.** By name, over what is loaded, the window's own. Parents of a match are drawn open for the time of the
-  filter (with no chevron) and what is open is not changed.
+  filter (with no chevron) and what is open is not changed. What is said of the list (failed, locked) stays.
 - **Keys and menus** are the virtual list's; the row menu is also behind the More button of a connection and the menu
   key or Shift+F10.
 - **Forms.** A draft with changes is never replaced without its discard question. After a save the connection is
   selected and scrolled to, once the list that holds it is back; after a delete the selection goes to the neighbour.
-  The row of the connection whose form is open has a mark.
+  What cannot be opened (a form that is saving, a connection deleted elsewhere) says why and leaves the form as it is.
 - **Showing a place.** `DatabaseTree::reveal` takes a node or an object, opens its parents, selects it and scrolls to it
   when it has arrived. The agent layer (FUG-514, FUG-515) uses the same function.
 - The rows are a pure function of the store and the filter (`tree/build.rs`, tests in `tree/build_tests.rs`), built on a
@@ -1054,12 +1063,14 @@ cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, T
   go to the module (and a click's do too).
 - A right click, the menu key or Shift+F10 sends `Menu` with the row and where to hang it. A row is a hover group named
   by its key, and `RowState::cursor` says that the keyboard is on it, so a row's own button can show for both.
+- `ListRow::spoken` gives a row a name for a screen reader: it is then a tree item with its selected and open states.
+  `selects_only` leaves the hand pointer off a row whose press only chooses it.
 - Engine: gpui's `list`, which builds only the rows it draws and measures their heights then. The Kit's `virtual_list`
   needs every height up front, and its `List` and `Tree` bring their own selection and rows of one height.
 - The rules are pure (`list_model.rs`, tests in `list_model_tests.rs`).
 
 Limits: the scrollbar counts a row that was never drawn as one line high, so its thumb is a guess where rows are taller
-and settles as they are drawn; no multiple selection, drag or rename; no list roles for a screen reader, as in the other lists (only the chevron is named). `set_rows` walks all the
+and settles as they are drawn; no multiple selection, drag or rename; the list itself has no role for a screen reader, and a row only when it was given `spoken`. `set_rows` walks all the
 rows, so call it when the data changes, not each frame. The sidebar's session tree still has its own list
 (`session_tree_view.rs`); moving it would replace its key diff, list sync, key handling and row chrome (`tree_row.rs`).
 
