@@ -112,6 +112,9 @@ use crate::config::LogLevel;
 use crate::events::EventHub;
 use crate::log::HostLogger;
 
+/// What is told that a session ended.
+pub(crate) type EndHook = Box<dyn Fn(&str) + Send + Sync>;
+
 /// What the runtime is built from.
 pub(super) struct Ports {
     pub(crate) vault: Vault,
@@ -176,6 +179,9 @@ pub(crate) struct VendorSessions {
     seen: composer::Seen,
     rereads: tree::Rereads,
     topic: OnceLock<Arc<SessionsTopic>>,
+    /// Told of each session that ended, once its token is gone. Set by the router, for what other
+    /// services keep for a session.
+    pub(crate) on_end: OnceLock<EndHook>,
 }
 
 impl VendorSessions {
@@ -224,6 +230,7 @@ impl VendorSessions {
             seen: composer::Seen::default(),
             rereads: tree::Rereads::default(),
             topic: OnceLock::new(),
+            on_end: OnceLock::new(),
         });
         service.recover().await?;
         // So that the extra accounts are listed from the start. A use of one reads them again.

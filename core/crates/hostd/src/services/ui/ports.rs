@@ -1,6 +1,6 @@
 //! What the host does for the layer.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use fugue_platform::errcode::{Code, Error};
 use fugue_secretstore::{Caller, SecretService};
@@ -11,6 +11,7 @@ use super::watchers::Watchers;
 use super::wire;
 use crate::config::LogLevel;
 use crate::log::HostLogger;
+use crate::services::sessiontools::SessionTokens;
 use crate::services::transcript::Transcripts;
 
 pub(super) struct HostPorts {
@@ -19,6 +20,8 @@ pub(super) struct HostPorts {
     pub(super) vault: Vault,
     pub(super) watchers: Arc<Watchers>,
     pub(super) logger: Arc<HostLogger>,
+    /// Weak: the tokens hold the screen tools, which hold these ports.
+    pub(super) tokens: Weak<SessionTokens>,
 }
 
 /// The vendor's name and the end of the id, as the Go host labels a session.
@@ -61,6 +64,12 @@ impl Ports for HostPorts {
     fn unlock_mark(&self) -> Option<u64> {
         let snapshot = self.vault.snapshot();
         (snapshot.state == State::Unlocked).then_some(snapshot.revision)
+    }
+
+    /// The run of the working token, which is taken back before the runtime says that its session
+    /// ended.
+    fn session_run(&self, session_id: &str) -> Option<u64> {
+        self.tokens.upgrade()?.run_of(session_id)
     }
 
     fn publish(&self, workspace_id: &str, event: UiEvent, mark: Option<u64>) -> Delivery {

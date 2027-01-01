@@ -51,6 +51,9 @@ pub(crate) fn router(
     let ui = core.ui.get_or_init(|| ui::open(core, &core.secrets));
     ui.register(ssh::ui_module(&core.ssh))?;
     ui.register(secrets::ui_module())?;
+    // What the screens keep for a session goes with it. Set once: one router serves a host.
+    let kept = Arc::clone(ui);
+    let _ = core.vendors.on_end.set(Box::new(move |session| kept.end_session(session)));
     let heavy = heavy::HeavySlots::of(core);
     let router = host::routes(router, core, &heavy);
     let router = vault::routes(router, core);

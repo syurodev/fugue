@@ -8,6 +8,7 @@ use fugue_uiactions::{Field, Kind, Load, Role, UiEvent, Value};
 pub(super) fn event(event: UiEvent) -> pb::WatchResponse {
     let mut wire = pb::UiEvent {
         request_id: event.request_id,
+        result_id: event.result_id,
         session_id: event.session_id,
         session_label: event.session_label,
         screen: event.screen.to_owned(),

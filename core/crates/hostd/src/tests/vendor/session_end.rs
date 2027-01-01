@@ -98,6 +98,20 @@ async fn a_turn_is_snapshotted_at_its_end_with_the_token_dead_and_the_vendor_sto
     }
 }
 
+/// It proves that the hook is called once; a close kills the token long before.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ended_session_is_told_to_the_end_hook_once() {
+    let host = Host::start().await;
+    let (session, _token) = started(&host, "start-1", PID).await;
+    let ended = Arc::new(Mutex::new(Vec::new()));
+    let (seen, tokens) = (Arc::clone(&ended), Arc::clone(host.service.tokens()));
+    let hook = move |id: &str| seen.lock().unwrap().push((id.to_owned(), tokens.run_of(id)));
+    assert!(host.service.on_end.set(Box::new(hook)).is_ok());
+    assert!(host.service.close_command("close-1", &session).await.unwrap());
+    assert_eq!(*ended.lock().unwrap(), [(session, None)]);
+    host.stop().await;
+}
+
 /// Two running sessions, of the peers `PID` and `OTHER_PID`, with the output of the first held.
 async fn two(host: &Host) -> ([String; 2], [Secret<String>; 2], tokio::sync::mpsc::UnboundedSender<fugue_vendor_contract::Observation>) {
     let (first, first_token) = started(host, "start-1", PID).await;

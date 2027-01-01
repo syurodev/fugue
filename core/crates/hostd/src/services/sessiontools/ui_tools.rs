@@ -26,7 +26,9 @@ const PREFILL_MAX_BYTES: usize = 256 << 10;
 const LIST_DESCRIPTION: &str = "Lists the screens of the app that you can open and fill. Call it first. Without a module it gives \
     each module with its screens; with a module it gives their targets, views and fields.";
 const OPEN_DESCRIPTION: &str = "Asks the app to show a screen to the user: a new form without a target, else the item the target \
-    names.";
+    names. Some tools keep what they produced for the app and answer a result_id: give it with the screen they name, without a \
+    target or a view, to show that data. A result that is unknown was dropped: run that tool again only if that changes nothing, \
+    else ask the user.";
 const PREFILL_DESCRIPTION: &str = "Asks the app to show a screen with your values in its form. Name the target to change a saved \
     item. One bad field refuses the whole draft.";
 const GUIDANCE: &str = " The user reads, completes and saves it: you cannot save, delete or run anything. Never send a password or \
@@ -35,7 +37,7 @@ const GUIDANCE: &str = " The user reads, completes and saves it: you cannot save
 
 const LIST_SCHEMA: &str = r#"{"type":"object","properties":{"module":{"type":"string"}},"additionalProperties":false}"#;
 const OPEN_SCHEMA: &str = r#"{"type":"object","properties":{"screen":{"type":"string"},
-"target":{"type":"object","additionalProperties":{"type":"string"}},"view":{"type":"string"}},
+"target":{"type":"object","additionalProperties":{"type":"string"}},"view":{"type":"string"},"result_id":{"type":"string"}},
 "required":["screen"],"additionalProperties":false}"#;
 const PREFILL_SCHEMA: &str = r#"{"type":"object","properties":{"screen":{"type":"string"},
 "target":{"type":"object","additionalProperties":{"type":"string"}},
@@ -99,10 +101,14 @@ impl UiTools {
 
     async fn open(&self, session: &str, arguments: &[u8]) -> Outcome {
         let service = &self.0.service;
-        let Some(asked) = Asked::read(arguments, &["screen", "target", "view"]) else {
+        let Some(asked) = Asked::read(arguments, &["screen", "target", "view", "result_id"]) else {
             return malformed(service.malformed(session, Verb::Open).await);
         };
-        replied(service.open(session, &asked.screen, asked.target, asked.view.as_deref()).await)
+        let reply = match &asked.result_id {
+            Some(id) => service.open_result(session, &asked.screen, id).await,
+            None => service.open(session, &asked.screen, asked.target, asked.view.as_deref()).await,
+        };
+        replied(reply)
     }
 
     async fn prefill(&self, session: &str, arguments: &[u8]) -> Outcome {
@@ -121,6 +127,8 @@ struct Asked {
     target: Target,
     view: Option<String>,
     draft: Option<Draft>,
+    /// Never with a target or a view: a result keeps its own.
+    result_id: Option<String>,
 }
 
 impl Asked {
@@ -149,7 +157,12 @@ impl Asked {
             Some(Json::Object(values)) => Some(values.into_iter().map(|(name, sent)| (name, value(sent))).collect()),
             Some(_) => return None,
         };
-        Some(Self { screen, target, view, draft })
+        let result_id = match fields.remove("result_id") {
+            None => None,
+            Some(Json::String(id)) if target.is_empty() && view.is_none() => Some(id),
+            Some(_) => return None,
+        };
+        Some(Self { screen, target, view, draft, result_id })
     }
 }
 
@@ -233,6 +246,9 @@ fn refused(refusal: Refusal) -> Outcome {
         Code::TooLarge => "Send less.",
         Code::RateLimited => "Wait retry_after_seconds before the next request.",
         Code::VaultLocked => "The vault is locked. Ask the user to unlock it.",
+        Code::UnknownResult => {
+            "No result of this id for this screen: dropped, or never made. Run its tool again only if that changes nothing, else ask the user."
+        }
     };
     let mut body = json!({"code": code.as_str(), "next": next});
     if !field.is_empty() {
