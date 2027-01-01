@@ -10,6 +10,7 @@ use ui_kit::{
 };
 
 use super::inputs::Choice;
+use super::sign_in::STORED_LEFT;
 use super::Form;
 use crate::engines::engine;
 use crate::fields::{Edit, Field};
@@ -82,7 +83,7 @@ impl Form {
         let key = self.path_row(&self.inputs.key, Field::KeyPath, cx);
         column
             .child(field_row(stacked, [(0.5, cert), (0.5, key)]))
-            .child(FormField::new("Client Key Password", key_password).help("Only for a key that is encrypted."))
+            .child(self.key_password_field(key_password))
             .children(remove)
             .into_any_element()
     }
@@ -102,6 +103,8 @@ impl Form {
         let drop_down = select(&self.inputs.ssh, ControlSize::Default).accessibility_label("SSH Tunnel");
         let help = if none_yet {
             "There is no SSH configuration yet."
+        } else if self.draft.ssh_config_id.is_empty() {
+            "Choose an SSH server to reach a database that is not open to this machine."
         } else {
             "The connection goes through this SSH server to reach the database."
         };
@@ -110,5 +113,19 @@ impl Form {
             .on_click(cx.listener(|this, _, _, cx| this.retry_reads(cx)));
         let banner = failed.map(|message| Banner::new(BannerTone::Danger, message).title("SSH configurations").trailing(retry));
         v_flex().w_full().gap_2().child(field).children(banner).into_any_element()
+    }
+
+    /// Says what becomes of a stored key password, when there is one.
+    fn key_password_field(&self, input: impl IntoElement) -> FormField {
+        let field = FormField::new("Client Key Password", input);
+        let stored = self.draft.has_key_password && !self.draft.clear_key_password && !self.draft.key_password_typed;
+        if !stored {
+            return field.help("Only for a key that is encrypted.");
+        }
+        if self.draft.keeps_stored(&self.base) {
+            field.help("Leave empty to keep the stored password.")
+        } else {
+            field.help(STORED_LEFT)
+        }
     }
 }

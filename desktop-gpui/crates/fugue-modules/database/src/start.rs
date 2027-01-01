@@ -89,7 +89,7 @@ impl DatabaseSlot {
         let connections: Vec<DbConnection> = state.connections(workspace).cloned().collect();
         let empty = connections.is_empty();
 
-        let mut column = v_flex().w_full().max_w(px(LIST_MAX_W)).gap_1().p_3();
+        let mut column = v_flex().w_full().max_w(px(LIST_MAX_W)).mx_auto().gap_1().p_3();
         if withheld {
             column = column.child(Banner::new(BannerTone::Warning, LOCKED));
         }

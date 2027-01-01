@@ -213,6 +213,13 @@ impl Draft {
         (text(&self.host), text(&self.port), self.ssh_config_id.clone(), self.ca_path.clone())
     }
 
+    /// Whether the host still uses the secrets it stored for `saved`. Its rule: they follow only to the same
+    /// engine, server, user, sign-in, tunnel and certificate files, with SSL that checks no less.
+    pub(crate) fn keeps_stored(&self, saved: &Draft) -> bool {
+        let at = |d: &Draft| (d.engine, d.route(), d.user.trim().to_owned(), d.sign_in, d.cert_path.clone(), d.key_path.clone());
+        at(self) == at(saved) && rank(self.ssl_mode) >= rank(saved.ssl_mode)
+    }
+
     fn lose_held(&mut self) {
         if self.held.take().is_some() {
             self.held_lost = true;

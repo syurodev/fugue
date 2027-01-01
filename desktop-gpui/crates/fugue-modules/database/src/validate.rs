@@ -69,7 +69,7 @@ pub fn errors(d: &Draft, ssh: &[DbSshChoice]) -> Errors {
     let patterns = lines_of(&d.sensitive);
     check(Field::Sensitive, (patterns.len() > MAX_SENSITIVE_ENTRIES).then_some("Use at most 256 patterns."));
     let short = patterns.iter().any(|p| p.split('.').count() != 3 || p.split('.').any(str::is_empty));
-    check(Field::Sensitive, short.then_some("Write each line as schema.table.column, with * for any run of characters."));
+    check(Field::Sensitive, short.then_some("Give every line three parts: schema.table.column."));
     out
 }
 

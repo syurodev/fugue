@@ -28,7 +28,7 @@ use ui_kit::{BannerTone, ContextMenu};
 use crate::draft::Draft;
 use crate::engines::engine;
 use crate::fields::{Edit, Field, Tab};
-use crate::validate::{error_of, errors};
+use crate::validate::{error_of, errors, stops_test};
 use inputs::Inputs;
 
 pub enum FormEvent {
@@ -45,10 +45,20 @@ struct Saving {
     sent_secret: bool,
 }
 
+/// What was asked of the whole form, which decides the errors that show before their field was left.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    Nothing,
+    Test,
+    Save,
+}
+
 struct Test {
     ticket: u64,
     /// The steps the tested settings run.
     steps: Vec<DbStep>,
+    /// Its end was scrolled to.
+    shown: bool,
 }
 
 pub struct Form {
@@ -63,8 +73,7 @@ pub struct Form {
     inputs: Inputs,
     /// The settings that were left once: their errors show.
     touched: HashSet<Field>,
-    /// A save or a test was asked for: every error shows.
-    tried: bool,
+    asked: Asked,
     custom_label: bool,
     saving: Option<Saving>,
     copying: Option<u64>,
@@ -111,7 +120,7 @@ impl Form {
             tab: Tab::General,
             inputs,
             touched: HashSet::new(),
-            tried: false,
+            asked: Asked::Nothing,
             custom_label: false,
             saving: None,
             copying: None,
@@ -153,9 +162,18 @@ impl Form {
         cx.notify();
     }
 
-    /// The error a field shows: after it was left, or after a save or a test was asked for.
+    /// Whether an error of this setting is said: after it was left, after a save, or after a test that it stops.
+    fn says(&self, field: Field) -> bool {
+        let asked = match self.asked {
+            Asked::Nothing => false,
+            Asked::Test => stops_test(field),
+            Asked::Save => true,
+        };
+        asked || self.touched.contains(&field)
+    }
+
     fn error(&self, field: Field, cx: &gpui::App) -> Option<&'static str> {
-        if !self.tried && !self.touched.contains(&field) {
+        if !self.says(field) {
             return None;
         }
         let state = self.store.read(cx).state();
@@ -190,6 +208,8 @@ impl Form {
     }
 
     fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        // "Saved." belongs to where it was said; a warning or a failure stays.
+        self.message = self.message.take().filter(|(tone, _)| *tone != BannerTone::Success);
         self.tab = tab;
         self.scroll.set_offset(gpui::Point::default());
         self.ensure_reads(cx);
@@ -204,6 +224,12 @@ impl Form {
         }
         if self.test.as_ref().is_some_and(|test| state.test_run().is_none_or(|run| run.ticket() != test.ticket)) {
             self.test = None;
+        }
+        // The result is drawn under the steps: it is brought into view once, when it comes.
+        let done = state.test_run().is_some_and(|run| *run.status() != DbStatus::Loading);
+        if let Some(test) = self.test.as_mut().filter(|test| done && !test.shown) {
+            test.shown = true;
+            self.scroll.scroll_to_bottom();
         }
         if self.draft.saved() {
             let read = state.connection(&self.workspace.0, &self.draft.id);

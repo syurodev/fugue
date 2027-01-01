@@ -257,7 +257,7 @@ impl Form {
     pub(super) fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let draft = self.draft.clone();
         self.touched.clear();
-        self.tried = false;
+        self.asked = super::Asked::Nothing;
         self.url_error = None;
         self.custom_label = !draft.env_label.is_empty() && !ENV_PRESETS.contains(&draft.env_label.as_str());
         let custom = if self.custom_label { draft.env_label.as_str() } else { "" };
@@ -297,7 +297,7 @@ impl Form {
             None => select.set_selected_index(None, window, cx),
         });
         self.inputs.ssl.clone().update(cx, |select, cx| select.set_selected_value(&ssl, window, cx));
-        let stored = |has: bool, clear: bool| if has && !clear { "Stored. Leave empty to keep it." } else { "" };
+        let stored = |has: bool, clear: bool| if has && !clear { "Stored" } else { "" };
         let password = stored(self.draft.has_password, self.draft.clear_password);
         let key = stored(self.draft.has_key_password, self.draft.clear_key_password);
         self.inputs.password.clone().update(cx, |input, cx| input.set_placeholder(password, window, cx));

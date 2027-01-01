@@ -10,6 +10,8 @@ use super::Form;
 use crate::fields::{Edit, Field};
 use crate::words::{is_prod_like, save_mode_help, SAVE_MODES, SCOPES, SIGN_INS};
 
+/// Said of a stored secret that the shown settings leave behind.
+pub(super) const STORED_LEFT: &str = "The stored password is not used after a change of server, user, tunnel or SSL. Type it.";
 const URL_PASSWORD_LOST: &str = "The password of the URL is not used after a change of server, tunnel or SSL. Type it.";
 
 impl Form {
@@ -29,11 +31,19 @@ impl Form {
             .text_field("User", &self.inputs.user.clone(), Field::User, cx)
             .help("Agents read through this user. Give it a read-only database role.")
             .into_any_element();
+        let stored = self.draft.has_password && !self.draft.clear_password && !self.draft.password_typed && self.draft.held.is_none();
+        let left = stored && !self.draft.keeps_stored(&self.base);
         let lost = (self.draft.held_lost && !self.draft.password_typed).then_some(URL_PASSWORD_LOST);
+        let lost = lost.or(left.then_some(STORED_LEFT));
         let input = text_input(&self.inputs.password, ControlSize::Default).aria_label("Password").disabled(self.draft.clear_password);
         let password = FormField::new("Password", input).error(lost);
         let password = match &self.draft.held {
             Some(_) if !self.draft.password_typed => password.help("The password of the URL will be used."),
+            None if stored && !left => password.help("Leave empty to keep the stored password."),
+            // A copy comes without one, and so does a save the host could not keep one for.
+            None if self.draft.saved() && !self.draft.has_password && !self.draft.password_typed => {
+                password.help("No password is stored for this connection.")
+            }
             _ => password,
         };
         let remove = (self.draft.saved() && self.draft.has_password).then(|| {
@@ -85,20 +95,24 @@ impl Form {
                 change,
             ))
         });
-        let scope = if self.draft.saved() {
-            let word = SCOPES.iter().find(|(scope, _)| *scope == self.draft.scope).map_or("Unknown", |(_, word)| word);
-            let words = div_text(word, cx);
-            FormField::new("Scope", words).help("Set when the connection was created.")
+        v_flex().w_full().gap_3().child(label).children(warn).child(self.scope_field(cx)).into_any_element()
+    }
+
+    /// A choice only for a new connection made with a workspace open.
+    fn scope_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let fixed = if self.draft.saved() {
+            Some("Set when the connection was created.")
         } else {
-            let pick = |this: &mut Self, scope, _: &mut gpui::Window, cx: &mut Context<Self>| this.edit(Edit::Scope(scope), cx);
-            let control = self.segmented(Field::Scope, SCOPES, self.draft.scope, pick, cx);
-            let help = match self.workspace.1.is_empty() {
-                true => "No workspace is open, so the connection is global.".to_owned(),
-                false => format!("Global: every workspace. Workspace: only {}.", ui_kit::shown_file_name(&self.workspace.1)),
-            };
-            FormField::new("Scope", control).help(help).error(self.error(Field::Scope, cx))
+            self.workspace.1.is_empty().then_some("No workspace is open, so the connection is global.")
         };
-        v_flex().w_full().gap_3().child(label).children(warn).child(scope).into_any_element()
+        if let Some(help) = fixed {
+            let word = SCOPES.iter().find(|(scope, _)| *scope == self.draft.scope).map_or("Unknown", |(_, word)| word);
+            return FormField::new("Scope", div_text(word, cx)).help(help).into_any_element();
+        }
+        let pick = |this: &mut Self, scope, _: &mut gpui::Window, cx: &mut Context<Self>| this.edit(Edit::Scope(scope), cx);
+        let control = self.segmented(Field::Scope, SCOPES, self.draft.scope, pick, cx);
+        let help = format!("Global: every workspace. Workspace: only {}.", ui_kit::shown_file_name(&self.workspace.1));
+        FormField::new("Scope", control).help(help).error(self.error(Field::Scope, cx)).into_any_element()
     }
 }
 

@@ -222,3 +222,22 @@ fn a_key_password_goes_only_with_a_key() {
     let keyed = apply(new(), [Edit::KeyPath("/etc/client.key".into())]);
     assert!(keyed.secrets(SecretText::new(String::new()), typed()).key_password.is_some());
 }
+
+#[test]
+fn a_stored_password_stays_behind_when_the_server_or_the_way_to_it_changes() {
+    let mut saved = apply(new(), [Edit::Host("db.example.internal".into()), Edit::User("app_reader".into())]);
+    saved.id = "db-1".into();
+    let keeps = |edit: Edit| apply(saved.clone(), [edit]).keeps_stored(&saved);
+    assert!(keeps(Edit::Name("Orders".into())));
+    assert!(keeps(Edit::Database("orders".into())));
+    assert!(keeps(Edit::SslMode(DbSslMode::VerifyFull)));
+    assert!(!keeps(Edit::SslMode(DbSslMode::Disable)));
+    assert!(!keeps(Edit::Host("other.example.internal".into())));
+    assert!(!keeps(Edit::Port("6432".into())));
+    assert!(!keeps(Edit::User("someone".into())));
+    assert!(!keeps(Edit::SshConfig("ssh-1".into())));
+    assert!(!keeps(Edit::CaPath("/tmp/ca.pem".into())));
+    assert!(!keeps(Edit::CertPath("/tmp/client.pem".into())));
+    assert!(!keeps(Edit::KeyPath("/tmp/client.key".into())));
+    assert!(!keeps(Edit::Engine(DbEngine::MySql)));
+}

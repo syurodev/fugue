@@ -12,8 +12,7 @@ use crate::steps::{label, lines};
 
 impl Form {
     pub(super) fn footer(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = Tokens::of(cx);
-        let (muted, line) = (t.fg_muted, t.border_subtle);
+        let muted = Tokens::of(cx).fg_muted;
         let running = self.testing(cx);
         let action = if running {
             button("database-test-cancel", "Cancel Test", ButtonKind::Secondary, ControlSize::Default).on_click(cx.listener(
@@ -36,8 +35,6 @@ impl Form {
             .items_center()
             .px_3()
             .py_2()
-            .border_t_1()
-            .border_color(line)
             .child(action)
             .child(div().min_w_0().text_size(px(TEXT_SM)).text_color(muted).child("Tests what the form shows. Nothing is saved."))
             .into_any_element()

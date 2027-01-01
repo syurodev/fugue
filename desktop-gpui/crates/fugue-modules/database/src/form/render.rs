@@ -5,7 +5,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, SegmentedTabs, TabItem};
+use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, SegmentedTabs, TabItem, Tokens};
 
 use super::Form;
 use crate::fields::Tab;
@@ -13,7 +13,7 @@ use crate::validate::{errors, warnings};
 
 /// Under this width, in design pixels, fields stand one under the other.
 const STACK_BELOW: f32 = 480.0;
-/// The widest the fields are drawn.
+/// The widest the form is drawn, in the middle of a wider slot.
 const FORM_MAX_W: f32 = 640.0;
 
 const TABS: [(Tab, &str, &str); 4] = [
@@ -22,6 +22,11 @@ const TABS: [(Tab, &str, &str); 4] = [
     (Tab::Schemas, "database-tab-schemas", "Schemas"),
     (Tab::Advanced, "database-tab-advanced", "Advanced"),
 ];
+
+/// A fixed part of the form, as wide as the fields under it.
+fn centred(part: AnyElement) -> impl IntoElement {
+    div().w_full().flex_shrink_0().child(div().w_full().max_w(px(FORM_MAX_W)).mx_auto().child(part))
+}
 
 fn keep_width(form: Entity<Form>) -> impl IntoElement {
     watch_width(move |width, cx| {
@@ -43,7 +48,7 @@ impl Form {
         let choices = self.store.read(cx).state().ssh_choices(&self.workspace.0).and_then(|read| read.value());
         let wrong: Vec<Tab> = errors(&self.draft, choices.map_or(&[], Vec::as_slice))
             .into_iter()
-            .filter(|(field, _)| self.tried || self.touched.contains(field))
+            .filter(|(field, _)| self.says(*field))
             .map(|(field, _)| field.tab())
             .collect();
         let items = TABS.map(|(tab, id, label)| {
@@ -70,7 +75,7 @@ impl Form {
 }
 
 impl Render for Form {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stacked = self.width > 0.0 && self.width < STACK_BELOW;
         let header = self.header(cx);
         let tabs = self.tabs(cx);
@@ -81,10 +86,10 @@ impl Render for Form {
             Tab::Schemas => self.schemas(cx),
             Tab::Advanced => self.advanced(cx),
         };
-        let column =
-            v_flex().w_full().max_w(px(FORM_MAX_W)).gap_3().px_3().pt_3().pb_4().children(notices).child(tab).children(self.test_panel(cx));
+        let line = Tokens::of(cx).border_subtle;
+        let column = v_flex().w_full().max_w(px(FORM_MAX_W)).mx_auto().gap_3().px_3().pt_3().pb_4();
+        let column = column.children(notices).child(tab).children(self.test_panel(cx));
         let body = div().id("database-form-body").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(column);
-        let _ = window;
         v_flex()
             .size_full()
             .min_h_0()
@@ -97,10 +102,10 @@ impl Render for Form {
                 }
             }))
             .child(keep_width(cx.entity()))
-            .child(header)
-            .child(tabs)
+            .child(centred(header))
+            .child(centred(tabs))
             .child(div().flex_1().min_h_0().child(scrollbar_for(body, &self.scroll).h_full()))
-            .child(self.footer(cx))
+            .child(div().w_full().flex_shrink_0().border_t_1().border_color(line).child(centred(self.footer(cx))))
             .child(self.menu.clone())
     }
 }

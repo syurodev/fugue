@@ -5,7 +5,7 @@ use gpui::{Context, SharedString, Task, Window};
 use ui_kit::{open_dialog, shown_file_name, BannerTone, DialogSpec};
 
 use super::inputs::{is_blank, secret_of, set_text};
-use super::{Form, FormEvent, Saving, Test};
+use super::{Asked, Form, FormEvent, Saving, Test};
 use crate::fields::{Edit, Field};
 use crate::steps::expected;
 use crate::validate::{errors, stops_test, Errors};
@@ -32,10 +32,21 @@ impl Form {
         if let Some(input) = input {
             input.clone().update(cx, |input, cx| input.focus(window, cx));
         }
+        // These stand at the foot of the General tab, out of sight from its top.
+        if matches!(field, Field::EnvLabel | Field::Comment) {
+            self.inputs.env.clone().update(cx, |select, cx| select.focus(window, cx));
+            self.scroll.scroll_to_bottom();
+        }
     }
 
     fn fail(&mut self, failure: &DbFailure, cx: &mut Context<Self>) {
-        self.message = Some((BannerTone::Danger, failure.message.into()));
+        self.say(BannerTone::Danger, failure.message.into(), cx);
+    }
+
+    /// The word on a whole action. It stands at the top of the tab, so the form goes there.
+    fn say(&mut self, tone: BannerTone, text: SharedString, cx: &mut Context<Self>) {
+        self.message = Some((tone, text));
+        self.scroll.set_offset(Default::default());
         cx.notify();
     }
 
@@ -48,7 +59,7 @@ impl Form {
         if !self.can_save(cx) {
             return;
         }
-        self.tried = true;
+        self.asked = Asked::Save;
         if let Some((field, _)) = self.errors(cx).first() {
             return self.show_error(*field, window, cx);
         }
@@ -73,8 +84,7 @@ impl Form {
         // The host gives the password of a URL to one save only, also to one that then fails.
         self.draft.apply(Edit::UrlPasswordLost);
         let again = if sent_secret { format!("{} {PASSWORD_AGAIN}", failure.message) } else { failure.message.to_owned() };
-        self.message = Some((BannerTone::Danger, again.into()));
-        cx.notify();
+        self.say(BannerTone::Danger, again.into(), cx);
     }
 
     pub(super) fn told(&mut self, event: &DatabaseEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -125,13 +135,9 @@ impl Form {
         if let Some(record) = state.connection(&self.workspace.0, &id).and_then(|read| read.value()).cloned() {
             self.load(record, window, cx);
         }
-        self.message = Some(if password_missing {
-            (BannerTone::Warning, SAVED_WITHOUT_PASSWORD.into())
-        } else {
-            (BannerTone::Success, "Saved.".into())
-        });
+        let (tone, text) = if password_missing { (BannerTone::Warning, SAVED_WITHOUT_PASSWORD) } else { (BannerTone::Success, "Saved.") };
+        self.say(tone, text.into(), cx);
         self.ensure_reads(cx);
-        cx.notify();
     }
 
     /// The fields a read URL fills.
@@ -175,7 +181,10 @@ impl Form {
 
     /// Runs one test of what the form shows. Nothing is saved.
     pub(super) fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.tried = true;
+        // A save that was asked for before keeps every error in view.
+        if self.asked == Asked::Nothing {
+            self.asked = Asked::Test;
+        }
         if let Some((field, _)) = self.errors(cx).into_iter().find(|(field, _)| stops_test(*field)) {
             return self.show_error(field, window, cx);
         }
@@ -187,7 +196,7 @@ impl Form {
         self.message = None;
         match self.store.update(cx, |store, cx| store.test(&workspace, connection, secrets, cx)) {
             Ok(ticket) => {
-                self.test = Some(Test { ticket, steps });
+                self.test = Some(Test { ticket, steps, shown: false });
                 self.scroll.scroll_to_bottom();
             }
             Err(failure) => self.fail(&failure, cx),
