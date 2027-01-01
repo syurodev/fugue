@@ -128,6 +128,8 @@ impl GridModel {
         self.numeric = shape.numeric;
         self.rows = shape.rows;
         let sample = self.rows.min(SAMPLE_ROWS);
+        // Rows that went may be followed by others in their place, which no width has seen.
+        self.seen = self.seen.min(sample);
         if replaced || (sample > self.seen && !shape.held) {
             let from = if replaced { 0 } else { self.seen };
             for (col, width) in self.widths.iter_mut().enumerate() {

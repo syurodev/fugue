@@ -92,10 +92,16 @@ impl<S: GridSource> DataGrid<S> {
 
     /// Scrolls the least that shows what the keyboard stands on.
     pub(crate) fn reveal_cursor(&mut self) {
-        let Some(selection) = self.model.selection() else { return };
+        if let Some((row, col)) = self.cursor_place() {
+            self.bring(row, col);
+        }
+    }
+
+    /// The row, column or both that the keyboard stands on.
+    pub(crate) fn cursor_place(&self) -> Option<(Option<usize>, Option<usize>)> {
+        let selection = self.model.selection()?;
         let Pos { row, col } = selection.focus;
         let row = (selection.mode != SelectionKind::Columns).then_some(row);
-        let col = (selection.mode != SelectionKind::Rows).then_some(col);
-        self.bring(row, col);
+        Some((row, (selection.mode != SelectionKind::Rows).then_some(col)))
     }
 }

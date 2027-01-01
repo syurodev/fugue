@@ -93,8 +93,10 @@ enum Prev {
     Nothing,
     /// A visible character of plain ASCII, or the space.
     Ascii(char),
-    /// A visible character that is not ASCII and none of the below.
+    /// A visible character that is not ASCII and none of the others here.
     Other,
+    /// A letter or mark of a script that joiners shape, or an emoji.
+    Joins,
     /// A Chinese character, which an ideographic selector gives one of its forms.
     Han,
     /// A Mongolian letter, which its own selectors give one of its forms.
@@ -109,9 +111,26 @@ enum Prev {
     Tag(u8),
 }
 
-/// A visible letter of a script that is not ASCII.
-fn foreign_letter(c: char) -> bool {
-    !c.is_ascii() && c.is_alphabetic() && !hidden(c) && !reorders(c)
+/// What a joiner or non-joiner may follow: the letters and marks of the scripts whose letters they join or hold apart
+/// (Arabic and its relatives, Syriac, N'Ko, the Indic scripts, Tibetan, Myanmar, Khmer, Mongolian and their like), and
+/// what emoji are made of. After any other, Latin, Greek or Han alike, one only hides.
+fn takes_joiners(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0600}'..='\u{109F}'
+            | '\u{1700}'..='\u{1C4F}'
+            | '\u{1CD0}'..='\u{1CFF}'
+            | '\u{A800}'..='\u{AAFF}'
+            | '\u{ABC0}'..='\u{ABFF}'
+            | '\u{FB50}'..='\u{FDFF}'
+            | '\u{FE70}'..='\u{FEFC}'
+            | '\u{10A00}'..='\u{11FFF}'
+            | '\u{1E900}'..='\u{1E95F}'
+            | '\u{2300}'..='\u{23FF}'
+            | '\u{2600}'..='\u{27BF}'
+            | '\u{2B00}'..='\u{2BFF}'
+            | '\u{1F000}'..='\u{1FAFF}'
+    )
 }
 
 impl Run {
@@ -123,7 +142,8 @@ impl Run {
     }
 
     fn judge(&self, c: char, next: Option<char>) -> (Written, Prev) {
-        let other = matches!(self.prev, Prev::Other | Prev::Han | Prev::Mongolian | Prev::Flag);
+        let joins = matches!(self.prev, Prev::Joins | Prev::Mongolian | Prev::Flag);
+        let other = joins || matches!(self.prev, Prev::Other | Prev::Han);
         // One that picks a form: written where `after` stood just before, and then no more.
         let form = |after: bool| match after {
             true => (Written::Itself, Prev::Selector { emoji: false }),
@@ -136,16 +156,19 @@ impl Run {
             '\u{00A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{205F}' => (Written::Space, Prev::Nothing),
             // The spaces of French and of Japanese text, which are ordinary there.
             '\u{202F}' | '\u{3000}' => (Written::Itself, Prev::Nothing),
-            '\u{200C}' | '\u{200D}' if other || self.prev == (Prev::Selector { emoji: true }) => (Written::Itself, Prev::Joiner),
+            '\u{200C}' | '\u{200D}' if joins || self.prev == (Prev::Selector { emoji: true }) => (Written::Itself, Prev::Joiner),
             // An ASCII word taking the ending of another script: the non-joiner stands between the two.
-            '\u{200C}' if matches!(self.prev, Prev::Ascii(p) if p != ' ') && next.is_some_and(foreign_letter) => {
+            '\u{200C}'
+                if matches!(self.prev, Prev::Ascii(p) if p != ' ') && next.is_some_and(|c| takes_joiners(c) && c.is_alphabetic()) =>
+            {
                 (Written::Itself, Prev::Joiner)
             }
             '\u{FE00}'..='\u{FE0F}' => {
                 // A digit with the emoji selector is a key cap.
                 let key_cap = c == '\u{FE0F}' && matches!(self.prev, Prev::Ascii('0'..='9' | '#' | '*'));
                 if other || key_cap {
-                    (Written::Itself, Prev::Selector { emoji: c == '\u{FE0F}' })
+                    // Only an emoji or a key cap with its selector is joined to what follows.
+                    (Written::Itself, Prev::Selector { emoji: c == '\u{FE0F}' && (joins || key_cap) })
                 } else {
                     (Written::Code, Prev::Nothing)
                 }
@@ -171,6 +194,7 @@ impl Run {
                 (Written::Itself, Prev::Han)
             }
             '\u{1820}'..='\u{1878}' | '\u{1880}'..='\u{18AA}' => (Written::Itself, Prev::Mongolian),
+            c if takes_joiners(c) => (Written::Itself, Prev::Joins),
             _ => (Written::Itself, Prev::Other),
         }
     }

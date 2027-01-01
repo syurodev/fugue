@@ -11,6 +11,8 @@ use crate::{scale, screen_px};
 
 /// How far one key widens or narrows a column, in design pixels.
 pub(crate) const WIDTH_STEP: f32 = 16.0;
+/// How far one arrow moves the headers sideways when there are no rows, in design pixels.
+const SIDE_STEP: f32 = 64.0;
 
 impl<S: GridSource> DataGrid<S> {
     pub(crate) fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -34,6 +36,15 @@ impl<S: GridSource> DataGrid<S> {
             return;
         }
         let (jump, extend) = (mods.secondary(cx), mods.shift);
+        // With no rows there is nothing to move between: the arrows move the headers.
+        if self.model.rows() == 0 && !jump && !extend && matches!(stroke.key.as_str(), "left" | "right") {
+            cx.stop_propagation();
+            let step = if stroke.key == "left" { -SIDE_STEP } else { SIDE_STEP };
+            if self.scroll.by(step * scale(), 0.0) {
+                cx.notify();
+            }
+            return;
+        }
         let by = match (stroke.key.as_str(), jump) {
             ("up", false) => Move::Up,
             ("down", false) => Move::Down,
@@ -90,7 +101,8 @@ impl<S: GridSource> DataGrid<S> {
             }
             cx.notify();
         }
-        self.reveal_cursor();
+        // The frame that knows the new widths shows it: this one still ends where the content did.
+        self.reveal_next = self.cursor_place();
     }
 
     pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {

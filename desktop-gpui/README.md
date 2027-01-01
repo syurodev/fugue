@@ -1108,13 +1108,14 @@ and the API key-value tables. It names no module. A module keeps its rows in an 
   menu, near the end (once per number of rows, again after a failed load), sort, selection changed.
 - A cell is one line of untrusted text (`data_grid_text.rs`): line breaks and tabs as marks, a space of another width
   as an open box, control, bidi and invisible characters as their code points (joiners, selectors and tags only where
-  they build an emoji, join letters, or pick the form of a Han or Mongolian letter). At most 300 characters are read and
-  300 written. NULL and empty are words in a
-  bordered pill, so the text "NULL" is not mistaken for them, and are said as "null value" and "empty value". Tones are
+  they build an emoji, join or part letters of a script that does so, or pick the form of a Han or Mongolian letter;
+  after Latin, Greek, Cyrillic, Han, Kana or Hangul a joiner is a code). At most 300 characters are read and 300
+  written. NULL and empty are words in a bordered pill, so the text "NULL" is not mistaken for them, and are said as "null value" and "empty value". Tones are
   the roles of `Tokens::cell`; their contrast is tested in both themes.
 - States: loading and failed without rows, empty, and with rows on show: a line that stays in view (`Loading`,
   `Failed`), or a line after the last row for a further page (`LoadingMore`, `FailedMore`). A failure has the module's
   retry control from `retry_slot`, and its message is written as a cell's text. Each has a role and a label.
+  With no rows the sideways scrollbar (and Left and Right) still reaches every header.
 - A grid made exactly as tall as its header and rows must add the strip where the sideways scrollbar lies.
 - A screen reader gets a grid with rows, row and column headers and cells, the counts of the whole result, and the
   focused cell as the active descendant. Nothing moves on scroll, resize or selection.

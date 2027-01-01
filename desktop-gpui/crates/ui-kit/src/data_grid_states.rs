@@ -6,6 +6,7 @@ use gpui::{div, AnyElement, App, Role, SharedString, Window};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::data_grid::DataGrid;
+use crate::data_grid_api::bar_room;
 use crate::data_grid_source::{CellTone, GridSource, GridStatus};
 use crate::data_grid_text::shown;
 use crate::section::EmptyState;
@@ -74,7 +75,9 @@ impl<S: GridSource> DataGrid<S> {
             }
         };
         let place = div().id("state").role(role).aria_label(label);
-        let place = place.absolute().left_0().right_0().bottom_0().top(screen_px(self.header_h())).overflow_hidden();
+        // Clear of the strip where the sideways bar lies.
+        let strip = if self.model.cols() > 0 { bar_room() } else { 0.0 };
+        let place = place.absolute().left_0().right_0().bottom(screen_px(strip)).top(screen_px(self.header_h())).overflow_hidden();
         Some(place.child(body).into_any_element())
     }
 }

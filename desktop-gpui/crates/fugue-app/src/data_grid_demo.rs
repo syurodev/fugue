@@ -178,7 +178,7 @@ fn tsv(page: &Page, rect: &GridRect) -> String {
             if n > 0 {
                 out.push('\t');
             }
-            out.push_str(&page.held(row, col).replace('\t', "\\t").replace('\n', "\\n"));
+            out.push_str(&page.cell(row, col).text.replace('\t', "\\t").replace('\n', "\\n"));
         }
         out.push('\n');
     }

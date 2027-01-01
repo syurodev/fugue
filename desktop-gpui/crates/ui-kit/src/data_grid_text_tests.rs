@@ -60,11 +60,11 @@ fn nothing_hides_behind_a_letter_that_is_not_ascii() {
     assert!(flag.starts_with(&format!("\u{1F3F4}{}<U+E0061>", "\u{E0061}".repeat(6))), "{flag}");
     assert!(written("\u{1F3F4}\u{E007F}\u{E0061}").ends_with("<U+E0061>"), "nothing after the end of a flag");
     // One joiner or selector does its work; another after it only hides.
-    assert_eq!(written("ế\u{200D}\u{200D}\u{200D}"), "ế\u{200D}<U+200D><U+200D>");
-    assert_eq!(written("ế\u{200C}\u{200D}"), "ế\u{200C}<U+200D>");
+    assert_eq!(written("ب\u{200D}\u{200D}\u{200D}"), "ب\u{200D}<U+200D><U+200D>");
+    assert_eq!(written("ب\u{200C}\u{200D}"), "ب\u{200C}<U+200D>");
     assert_eq!(written("ế\u{FE0F}\u{FE0F}"), "ế\u{FE0F}<U+FE0F>");
     assert_eq!(written("ế\u{FE00}\u{200D}"), "ế\u{FE00}<U+200D>", "only the emoji selector is followed by a joiner");
-    assert_eq!(written("ế\u{200D}\u{FE0F}"), "ế\u{200D}<U+FE0F>");
+    assert_eq!(written("ب\u{200D}\u{FE0F}"), "ب\u{200D}<U+FE0F>");
     // A selector that was itself written out opens nothing.
     assert_eq!(written("a\u{FE0F}\u{200D}"), "a<U+FE0F><U+200D>");
 }
@@ -83,9 +83,43 @@ fn a_non_joiner_may_end_an_ascii_word_before_another_script() {
         ("a\u{200C}\u{3164}", "a<U+200C><U+3164>"),
         (" \u{200C}\u{0628}", " <U+200C>\u{0628}"),
         ("a\u{200D}\u{0628}", "a<U+200D>\u{0628}"),
+        // A letter of a script that no joiner shapes does not take the ending either.
+        ("ab\u{200C}é", "ab<U+200C>é"),
     ] {
         assert_eq!(written(bad), want);
     }
+}
+
+#[test]
+fn a_joiner_stands_only_after_a_letter_of_a_script_that_uses_it() {
+    for real in [
+        // Persian, a trailing one too, Syriac, N'Ko, Adlam.
+        "می\u{200C}خواهم",
+        "ه\u{200C}",
+        "\u{0710}\u{200D}",
+        "\u{07CA}\u{200D}",
+        "\u{1E922}\u{200D}",
+        // Devanagari, Sinhala, Bengali, Myanmar, Khmer, Mongolian.
+        "क\u{94D}\u{200D}ष",
+        "ශ\u{DCA}\u{200D}රී",
+        "র\u{200D}\u{9CD}য",
+        "က\u{200C}",
+        "ក\u{200C}",
+        "\u{1820}\u{200D}",
+        // A person with a skin tone and a job.
+        "\u{1F468}\u{1F3FD}\u{200D}\u{2695}\u{FE0F}",
+    ] {
+        assert_eq!(written(real), real);
+    }
+    // Latin, Greek, Cyrillic, Han, Kana, Hangul.
+    for letter in ['é', 'α', 'я', '漢', 'か', '한'] {
+        for joiner in ['\u{200C}', '\u{200D}'] {
+            let code = format!("<U+{:04X}>", u32::from(joiner));
+            assert_eq!(written(&format!("caf{letter}{joiner}")), format!("caf{letter}{code}"));
+        }
+    }
+    // Nor by way of an emoji selector after such a letter.
+    assert_eq!(written("é\u{FE0F}\u{200D}"), "é\u{FE0F}<U+200D>");
 }
 
 #[test]

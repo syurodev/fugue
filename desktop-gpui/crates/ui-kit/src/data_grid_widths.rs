@@ -185,7 +185,9 @@ impl Measure {
     fn read(&mut self, s: &str, size: f32, style: Style, cap: f32) -> (Guess, Option<usize>) {
         let face = &mut self.faces[style as usize];
         let (text, id) = (&self.text, face.id);
-        let (mut known, mut wide, mut other, mut missing) = (0.0_f32, 0.0_f32, 0.0_f32, 0_u16);
+        let (mut known, mut wide, mut other) = (0.0_f32, 0.0_f32, 0.0_f32);
+        // The characters the font lacks, and those of them that add a width.
+        let (mut missing, mut sized) = (0_u16, 0_u16);
         let (mut end, mut joined) = (s.len(), false);
         for (at, c) in s.char_indices() {
             let after_joiner = std::mem::replace(&mut joined, c == '\u{200D}');
@@ -207,7 +209,9 @@ impl Measure {
                     Some(advance) => known += advance,
                     None => {
                         missing += 1;
-                        match lacked(c, after_joiner) {
+                        let kind = lacked(c, after_joiner);
+                        sized += u16::from(kind != Lacked::Nothing);
+                        match kind {
                             Lacked::Nothing => {}
                             Lacked::Wide(em) => wide += em,
                             Lacked::Other => other += 1.0,
@@ -215,7 +219,7 @@ impl Measure {
                     }
                 }
             }
-            if (known + f32::from(missing) * LACKED_LEAST) * size > cap {
+            if (known + f32::from(sized) * LACKED_LEAST) * size > cap {
                 end = at + c.len_utf8();
                 break;
             }

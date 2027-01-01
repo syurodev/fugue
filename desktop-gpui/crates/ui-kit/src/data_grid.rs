@@ -18,7 +18,8 @@
 //! Keys, while the grid has the focus: arrows, Shift to extend, Ctrl/Cmd to jump to the edge; Home/End, with Ctrl/Cmd
 //! to the first and last cell; PageUp/PageDown; Ctrl/Cmd+A and +C; Escape; Enter; Shift+F10 or Menu; Ctrl+Space and
 //! Shift+Space for the column and the row; with columns selected, Alt+Left and Alt+Right to narrow and widen them,
-//! Alt+Enter to fit them, Enter to sort. Nothing moves on scroll, resize or selection.
+//! Alt+Enter to fit them, Enter to sort. With no rows, Left and Right move the headers. Nothing moves on scroll, resize
+//! or selection.
 //!
 //! Besides the events, a module may `set_selection`, `reveal` and `fit` (`data_grid_api.rs`).
 //!
@@ -306,7 +307,8 @@ impl<S: GridSource> Render for DataGrid<S> {
             .on_mouse_down(MouseButton::Right, cx.listener(Self::mouse_down))
             .on_scroll(cx.listener(Self::wheel))
             .child(div().absolute().inset_0().child(GridBody(cx.entity())))
-            .when(rows > 0, |el| el.child(div().absolute().inset_0().child(Scrollbar::new(&self.scroll))))
+            // With no rows too: the headers beyond the edge are still to be reached.
+            .when(cols > 0, |el| el.child(div().absolute().inset_0().child(Scrollbar::new(&self.scroll))))
             .children(without)
     }
 }

@@ -185,3 +185,17 @@ fn the_wheel_moves_one_axis_and_shift_turns_it_sideways(cx: &mut TestAppContext)
     bench.frame();
     assert_eq!(bench.scroll(), (350.0, 200.0));
 }
+
+#[gpui::test]
+fn with_no_rows_the_headers_are_scrolled_by_their_bar(cx: &mut TestAppContext) {
+    for status in [GridStatus::Ready, GridStatus::Loading, GridStatus::Failed("no".into())] {
+        let mut cx = cx.clone();
+        let mut bench = open(&mut cx, Page { rows: 0, status, ..Page::default() });
+        let g = bench.geometry();
+        let across = bench.point(g.number_w + 10.0, g.height - 5.0);
+        let along = bench.point(g.number_w + 200.0, g.height - 5.0);
+        bench.drag(across, along);
+        bench.release(along);
+        assert!(bench.scroll().0 > 300.0, "{:?}", bench.scroll());
+    }
+}

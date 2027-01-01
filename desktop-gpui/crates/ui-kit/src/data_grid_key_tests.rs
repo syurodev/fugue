@@ -97,3 +97,36 @@ fn keys_the_grid_does_not_use_pass_through_it(cx: &mut TestAppContext) {
     bench.keys("escape");
     assert_eq!(heard.borrow().len(), 6);
 }
+
+#[gpui::test]
+fn the_last_column_widened_at_the_right_end_stays_wholly_in_view(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page::default());
+    let number_w = bench.geometry().number_w;
+    let head = bench.point(number_w + 10.0, 10.0);
+    bench.click(head, Modifiers::default());
+    // To the last column, and the whole of it.
+    bench.keys("end ctrl-space");
+    assert_eq!(bench.rect().unwrap().1, 99..100);
+    for keys in ["alt-right", "alt-enter"] {
+        // Narrow first, so that fitting widens too.
+        bench.keys("alt-left alt-left alt-left");
+        let narrow = bench.column(99).1;
+        bench.keys(keys);
+        bench.frame();
+        let (g, (left, width)) = (bench.geometry(), bench.column(99));
+        assert!(width > narrow, "{keys}");
+        assert!(left + width <= g.width - 16.0 + 0.01, "{keys}: {left} + {width} of {}", g.width);
+    }
+}
+
+#[gpui::test]
+fn with_no_rows_the_arrows_move_the_headers(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page { rows: 0, ..Page::default() });
+    let number_w = bench.geometry().number_w;
+    let head = bench.point(number_w + 10.0, 10.0);
+    bench.click(head, Modifiers::default());
+    bench.keys("right right");
+    assert_eq!(bench.scroll().0, 128.0);
+    bench.keys("left");
+    assert_eq!(bench.scroll().0, 64.0);
+}

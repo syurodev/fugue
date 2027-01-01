@@ -138,3 +138,16 @@ fn a_failed_load_and_rows_that_went_are_asked_for_again() {
     model.sync(shape(1, 500, 3), |_, _| 100.0);
     assert!(model.near_end(500), "the rows went and came back");
 }
+
+#[test]
+fn rows_appended_where_others_went_are_seen_by_the_widths() {
+    let mut model = synced(30);
+    model.sync(shape(1, 20, 3), |_, _| unreachable!("nothing new"));
+    let mut asked = Vec::new();
+    model.sync(shape(1, 25, 3), |_, rows| {
+        asked.push(rows);
+        150.0
+    });
+    assert_eq!(asked, [20..25, 20..25, 20..25]);
+    assert_eq!(model.widths(), [150.0; 3]);
+}
