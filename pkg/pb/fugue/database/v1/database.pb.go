@@ -2162,7 +2162,7 @@ type DbColumn struct {
 	Nullable          bool                   `protobuf:"varint,4,opt,name=nullable,proto3" json:"nullable,omitempty"`
 	DefaultExpression string                 `protobuf:"bytes,5,opt,name=default_expression,json=defaultExpression,proto3" json:"default_expression,omitempty"`
 	HasDefault        bool                   `protobuf:"varint,6,opt,name=has_default,json=hasDefault,proto3" json:"has_default,omitempty"`
-	// generated is empty, stored, identity_always or identity_default.
+	// generated is empty, stored, virtual, identity_always or identity_default.
 	Generated string `protobuf:"bytes,7,opt,name=generated,proto3" json:"generated,omitempty"`
 	Comment   string `protobuf:"bytes,8,opt,name=comment,proto3" json:"comment,omitempty"`
 	// sensitive is true when the connection marks the column sensitive.

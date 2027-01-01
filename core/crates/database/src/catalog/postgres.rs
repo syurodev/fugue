@@ -298,6 +298,7 @@ pub(crate) async fn read_table(tx: &mut PgTx<'_>, schema: &str, table: &str) -> 
         unique_keys: Vec::new(),
         indexes: Vec::new(),
         foreign_keys: Vec::new(),
+        foreign_keys_truncated: false,
         referenced_by: Vec::new(),
         referenced_by_truncated: false,
         estimated_rows: target.estimated_rows,
@@ -324,7 +325,10 @@ pub(crate) async fn read_table(tx: &mut PgTx<'_>, schema: &str, table: &str) -> 
         None => denied = true,
     }
     match read_fks(tx, PG_FK_OUTGOING_SQL, &target.oid, FkDirection::Outgoing, &key_cap, &idx_cap, &mut raw.warnings).await? {
-        Some((fks, _)) => raw.foreign_keys = fks,
+        Some((fks, truncated)) => {
+            raw.foreign_keys = fks;
+            raw.foreign_keys_truncated = truncated;
+        }
         None => denied = true,
     }
     match read_fks(tx, PG_FK_INCOMING_SQL, &target.oid, FkDirection::Incoming, &key_cap, &idx_cap, &mut raw.warnings).await? {

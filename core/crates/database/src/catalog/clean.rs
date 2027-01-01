@@ -239,7 +239,10 @@ pub(crate) fn clean_table(raw: RawTableDescription, conn: &Connection) -> TableD
     let unique_keys = raw.unique_keys.into_iter().take(MAX_TABLE_INDEXES).filter_map(|k| clean_key(k, &mut cut, &mut budget)).collect();
     cut |= raw.indexes.len() > MAX_TABLE_INDEXES;
     let indexes = raw.indexes.into_iter().take(MAX_TABLE_INDEXES).filter_map(|ix| clean_index(ix, &mut cut, &mut budget)).collect();
-    cut |= raw.foreign_keys.len() > MAX_TABLE_INDEXES || raw.referenced_by.len() > MAX_TABLE_INDEXES || raw.referenced_by_truncated;
+    cut |= raw.foreign_keys.len() > MAX_TABLE_INDEXES
+        || raw.foreign_keys_truncated
+        || raw.referenced_by.len() > MAX_TABLE_INDEXES
+        || raw.referenced_by_truncated;
     let foreign_keys = raw
         .foreign_keys
         .into_iter()

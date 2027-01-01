@@ -14,7 +14,7 @@ use tokio::task::JoinHandle;
 
 use super::{draft, Fixture};
 use crate::catalog::cache::{CatalogCache, CatalogKey, StoreStamp};
-use crate::catalog::model::{Ident, Object, ObjectKind, ObjectList, SchemaList, TableDescription};
+use crate::catalog::model::{Ident, Object, ObjectKind, ObjectList, SchemaList, TableDescription, MAX_TABLE_INDEXES, WARN_TRUNCATED};
 use crate::{Auth, SslChoice, SslMode};
 
 fn dummy_table(name: &str, pad: usize) -> Arc<TableDescription> {
@@ -234,6 +234,26 @@ impl FakeCatalogPg {
                                         write_row(&mut s, &[Some(b"shop")]).await;
                                     } else if sql.contains("c.reltuples") && !mt.load(Ordering::SeqCst) {
                                         write_row(&mut s, &[Some(b"42"), Some(b"r"), Some(b"10"), Some(b""), Some(b"t")]).await;
+                                    } else if sql.contains("AND con.conrelid = $1::bigint::oid") {
+                                        for i in 0..=MAX_TABLE_INDEXES {
+                                            let name = format!("fk_{i}");
+                                            write_row(
+                                                &mut s,
+                                                &[
+                                                    Some(name.as_bytes()),
+                                                    Some(b"public"),
+                                                    Some(b"items"),
+                                                    Some(b"{ref_id}"),
+                                                    Some(b"public"),
+                                                    Some(b"other"),
+                                                    Some(b"{id}"),
+                                                    Some(b"a"),
+                                                    Some(b"a"),
+                                                    Some(b"t"),
+                                                ],
+                                            )
+                                            .await;
+                                        }
                                     } else if sql.contains("a.attgenerated::text") {
                                         write_row(
                                             &mut s,
@@ -290,6 +310,8 @@ async fn describe_round_trips_refusal_reuse_and_invalidation() {
     assert_eq!(desc.columns.len(), 1);
     assert_eq!(desc.columns[0].generated, "virtual");
     assert!(!desc.columns[0].has_default);
+    assert_eq!(desc.foreign_keys.len(), MAX_TABLE_INDEXES);
+    assert!(desc.warnings.iter().any(|w| w.code == WARN_TRUNCATED), "outgoing FK overflow must emit truncated warning");
     let trips = pg.round_trips.load(Ordering::SeqCst);
     assert!(trips <= 8, "DescribeTable took {trips} round trips (limit 8)");
     assert_eq!(pg.conns.load(Ordering::SeqCst), 1);
