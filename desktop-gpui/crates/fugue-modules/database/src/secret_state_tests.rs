@@ -237,3 +237,13 @@ fn a_newer_record_for_another_server_drops_both_typed_secrets() {
     assert!(draft.follow(&mut base, DbConnection { host: "other.example.internal".into(), ..record() }));
     assert!(draft.password_typed && draft.host == "db.example.internal");
 }
+
+#[test]
+fn a_password_typed_before_any_host_was_named_stays() {
+    for (tunnel, brings) in [("", false), ("ssh-1", false), ("ssh-1", true)] {
+        let edits = [Edit::SshConfig(tunnel.into()), Edit::Password(true), Edit::KeyPassword(true)];
+        let draft = with(with(Draft::new("ws"), edits), [url("db.example.internal", brings)]);
+        assert!(draft.password_typed && draft.key_password_typed, "{tunnel} {brings}");
+        assert_eq!((draft.password_lost, draft.key_password_lost), (None, None), "{tunnel} {brings}");
+    }
+}

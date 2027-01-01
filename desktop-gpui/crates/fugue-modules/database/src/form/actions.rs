@@ -66,6 +66,8 @@ impl Form {
     fn save_failed(&mut self, failure: &DbFailure, saving: &Saving, window: &mut Window, cx: &mut Context<Self>) {
         // The host gives the password of a URL to one save only, also to one that then fails.
         self.draft.apply(Edit::NotKept { password: saving.password, key_password: saving.key_password, why: Lost::SaveFailed });
+        // Sending emptied the URL's input. The read URL has no password, so it comes back.
+        self.show_url(window, cx);
         // A name that is taken is said under its field, until the name changes.
         if failure.code == "database.name_taken" {
             self.draft.apply(Edit::NameRefused(failure.message));

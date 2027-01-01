@@ -7,7 +7,7 @@ use crate::engines::engine;
 
 impl Draft {
     /// What the host read in a URL. A URL with no password keeps the handle of an earlier one, unless it names
-    /// another server or a weaker mode: the host would refuse it.
+    /// another server or user, or a weaker mode.
     pub(crate) fn read_url(&mut self, parsed: DbParsedUrl) {
         let held = self.held.take();
         let server = (self.route(), self.engine);
@@ -44,10 +44,10 @@ impl Draft {
                 DbSslMode::Default => default_ssl(&self.host, tunnel),
                 mode => mode,
             };
-            self.held = Some(Held { id: parsed.pending_id, floor });
+            self.held = Some(Held { id: parsed.pending_id, floor, user: self.user.clone() });
             (self.held_lost, self.password_typed) = (false, false);
         } else if let Some(held) = held {
-            let same = server == (self.route(), self.engine);
+            let same = server == (self.route(), self.engine) && held.user == self.user;
             if same && rank(self.ssl_mode) >= rank(held.floor) {
                 self.held = Some(held);
             } else {

@@ -19,6 +19,8 @@ pub struct Held {
     pub id: String,
     /// The host refuses it for a weaker SSL mode than this.
     pub(crate) floor: DbSslMode,
+    /// Whose password it is. The host does not check this, so another URL's user must not get it.
+    pub(crate) user: String,
 }
 
 #[derive(Clone)]
@@ -195,7 +197,10 @@ impl Draft {
             Edit::EnvLabel(text) => self.env_label = text,
             Edit::Warn(warn) => self.warn = warn,
             // A saved connection keeps its scope.
-            Edit::Scope(scope) if !self.saved() => self.scope = scope,
+            // The host checks a name within its scope, so a refusal is over with another one.
+            Edit::Scope(scope) if !self.saved() => {
+                (self.name_refused, self.scope) = (self.name_refused.filter(|_| scope == self.scope), scope);
+            }
             Edit::Scope(_) => {}
             Edit::SshConfig(id) => (self.ssh_config_id, moved_server) = (id, true),
             Edit::SslMode(mode) => (self.ssl_mode, self.ssl_chosen, chose_ssl) = (mode, true, true),

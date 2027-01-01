@@ -280,3 +280,28 @@ fn only_text_that_was_not_read_counts_as_an_unread_url() {
     assert!(draft.holds_unread_url("postgres://x"));
     assert!(!new().holds_unread_url(""));
 }
+
+#[test]
+fn a_held_password_is_not_given_to_the_user_of_another_url() {
+    let url = |user: &str| {
+        let read = DbParsedUrl { host: "db.example.internal".into(), user: user.into(), ..Default::default() };
+        Edit::Url(Box::new(read))
+    };
+    let other = apply(pasted(), [Edit::Password(true), url("other")]);
+    assert_eq!((held(&other), other.held_lost), (None, true));
+    assert!(!other.password_typed);
+    assert_eq!(held(&apply(pasted(), [url("app")])), Some("pending-1"));
+    // A user typed over the URL's does not make the password that user's own.
+    let typed_over = apply(pasted(), [Edit::User("other".into()), url("other")]);
+    assert_eq!((held(&typed_over), typed_over.held_lost), (None, true));
+}
+
+#[test]
+fn a_refused_name_is_over_in_another_scope() {
+    let refused = apply(new(), [Edit::NameRefused("taken")]);
+    assert_eq!(apply(refused.clone(), [Edit::Scope(DbScope::Workspace)]).name_refused, Some("taken"));
+    assert_eq!(apply(refused, [Edit::Scope(DbScope::Global)]).name_refused, None);
+    // A saved connection keeps its scope, and so its refusal.
+    let saved = apply(Draft::of(&saved()), [Edit::NameRefused("taken"), Edit::Scope(DbScope::Workspace)]);
+    assert_eq!(saved.name_refused, Some("taken"));
+}

@@ -40,10 +40,10 @@ impl Lost {
             (Self::Closed, SecretKind::Password) => "The password was cleared when the slot was closed. Enter it again.",
             (Self::Closed, SecretKind::KeyPassword) => "The key password was cleared when the slot was closed. Enter it again.",
             (Self::Moved, SecretKind::Password) => {
-                "The server changed, so the typed password was cleared. Check the server before you type it again."
+                "The server or user changed, so the typed password was cleared. Check them before you type it again."
             }
             (Self::Moved, SecretKind::KeyPassword) => {
-                "The server changed, so the typed key password was cleared. Check the server before you type it again."
+                "The server or user changed, so the typed key password was cleared. Check them before you type it again."
             }
             (Self::UrlNotKept, _) => "Saved without a password: the one from the URL was not kept. Enter it, then save.",
         }
@@ -63,8 +63,8 @@ const MOVED: &str = "The stored password is not used after a change of server, u
 const KEPT_ELSEWHERE: &str = "Changing where it is kept drops the stored password. Type it again to keep it.";
 const KEY_MOVED: &str = "The stored key password is not used after a change of server, user, tunnel or SSL. Type it.";
 const KEY_KEPT_ELSEWHERE: &str = "Changing where it is kept drops the stored key password. Type it again to keep it.";
-const URL_LOST: &str = "The password of a URL is not used through an SSH tunnel, or after a change of type, server or SSL. Type it.";
-const MOVED_URL_LOST: &str = "The server changed, so the typed password was cleared, and the URL's own is not used here. Type it.";
+const URL_LOST: &str = "The password of a URL is not used through an SSH tunnel, or after a change of type, server, user or SSL. Type it.";
+const MOVED_URL_LOST: &str = "The server or user changed, so the typed password was cleared, and the URL's own is not used here. Type it.";
 const NEVER_REMOVES: &str = "The stored password is removed when you save.";
 const NEVER_REMOVES_KEY: &str = "The stored key password is removed when you save.";
 
@@ -99,10 +99,13 @@ impl Draft {
     /// A typed secret belongs to the server it was typed for. When something other than the user's own typing
     /// moves the draft to another one (a URL that was read, a newer record taken over), the typed secrets go and
     /// their fields say why. The form empties the input of a secret that is not typed any more.
+    /// With no host before, no server was named yet, so what was typed stays.
+    ///
+    /// Fields filled by an agent are not the user's own hand either: those edits must go through here too (FUG-515).
     pub(crate) fn moved_by(&mut self, change: impl FnOnce(&mut Self)) {
         let before = self.clone();
         change(self);
-        if self.same_endpoint(&before) {
+        if before.host.trim().is_empty() || self.same_endpoint(&before) {
             return;
         }
         if before.password_typed {
