@@ -135,6 +135,21 @@ impl DatabaseStore {
         self.run_if_changed(cx, |s| s.cancel_test(ticket));
     }
 
+    /// Reads the SSH configurations the form of a connection offers.
+    pub fn read_ssh_choices(&mut self, workspace_id: &str, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.read_ssh_choices(workspace_id));
+    }
+
+    /// Reads the databases of a saved connection's server, for its form.
+    pub fn read_databases(&mut self, workspace_id: &str, id: &str, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.read_databases(workspace_id, id));
+    }
+
+    /// Reads every schema of a saved connection's server, hidden ones too.
+    pub fn read_all_schemas(&mut self, workspace_id: &str, id: &str, database: &str, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.read_all_schemas(workspace_id, id, database));
+    }
+
     /// Folds in what the link reported.
     pub(crate) fn apply(&mut self, update: DatabaseUpdate, cx: &mut Context<Self>) {
         self.run_if_changed(cx, |s| s.apply(update));

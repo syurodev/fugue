@@ -8,6 +8,7 @@
 
 use super::database_settings::{DbAuth, DbEngine, DbSaveMode, DbScope, DbSslMode};
 use super::pb::database as pb;
+use super::pb::ssh as ssh_pb;
 use super::redacted::redacted_debug;
 
 /// A stored connection as the host gave it, or a form's draft of one. It never holds a password. While the
@@ -120,6 +121,29 @@ impl From<DbConnection> for pb::DbConnection {
             workspace_id: c.workspace_id,
             ..Default::default()
         }
+    }
+}
+
+/// An SSH configuration a connection may tunnel through: what is needed to choose one, and nothing of how it
+/// signs in.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct DbSshChoice {
+    pub id: String,
+    pub name: String,
+    /// A global connection may use only a global one.
+    pub scope: DbScope,
+}
+
+redacted_debug!(DbSshChoice, "DbSshChoice", id);
+
+impl From<ssh_pb::SshConfig> for DbSshChoice {
+    fn from(c: ssh_pb::SshConfig) -> Self {
+        let scope = match ssh_pb::SshScopeKind::try_from(c.scope_kind) {
+            Ok(ssh_pb::SshScopeKind::Global) => DbScope::Global,
+            Ok(ssh_pb::SshScopeKind::Workspace) => DbScope::Workspace,
+            _ => DbScope::Unknown,
+        };
+        Self { id: c.id, name: c.name, scope }
     }
 }
 

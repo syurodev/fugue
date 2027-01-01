@@ -9,7 +9,7 @@ use tokio::sync::oneshot;
 
 use super::accounts::RpcFailure;
 use super::client::HostClient;
-use super::database::{DbConnection, DbListing, DbParsedUrl};
+use super::database::{DbConnection, DbListing, DbParsedUrl, DbSshChoice};
 use super::database_calls::{DbNodeRead, DbSave, DbSecrets};
 use super::database_catalog::{DbNodeContent, DbTestResult, DbTestStep};
 use super::error::LinkError;
@@ -64,6 +64,10 @@ pub enum DatabaseCommand {
         workspace_id: String,
         read: DbNodeRead,
     },
+    SshChoices {
+        ticket: u64,
+        workspace_id: String,
+    },
     Refresh {
         ticket: u64,
         workspace_id: String,
@@ -103,6 +107,10 @@ pub enum DatabaseUpdate {
     Node {
         ticket: u64,
         result: Result<DbNodeContent, RpcFailure>,
+    },
+    SshChoices {
+        ticket: u64,
+        result: Result<Vec<DbSshChoice>, RpcFailure>,
     },
     Refreshed {
         ticket: u64,
@@ -164,6 +172,9 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: DatabaseCommand
             C::Node { ticket, workspace_id, read } => {
                 U::Node { ticket, result: client.read_db_node(workspace_id, read).await.map_err(RpcFailure::from) }
             }
+            C::SshChoices { ticket, workspace_id } => {
+                U::SshChoices { ticket, result: client.list_db_ssh_choices(workspace_id).await.map_err(RpcFailure::from) }
+            }
             C::Refresh { ticket, workspace_id, id, database, schema } => {
                 let result = client.refresh_db_schema(workspace_id, id, database, schema).await;
                 U::Refreshed { ticket, result: result.map_err(RpcFailure::from) }
@@ -188,6 +199,7 @@ pub fn refuse(updates: &Updates, command: DatabaseCommand) {
         C::ParseUrl { ticket, .. } => U::UrlParsed { ticket, result: Err(failure()) },
         C::Test { ticket, .. } => U::TestDone { ticket, result: Err(failure()) },
         C::Node { ticket, .. } => U::Node { ticket, result: Err(failure()) },
+        C::SshChoices { ticket, .. } => U::SshChoices { ticket, result: Err(failure()) },
         C::Refresh { ticket, .. } => U::Refreshed { ticket, result: Err(failure()) },
     };
     reply(updates, update);

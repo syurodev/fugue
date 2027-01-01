@@ -15,7 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use fugue_hostlink::{DatabaseCommand, DatabaseUpdate, DbConnection, DbListing, DbNodeContent, RpcFailure};
+use fugue_hostlink::{DatabaseCommand, DatabaseUpdate, DbConnection, DbListing, DbNodeContent, DbNodeRead, DbSshChoice, RpcFailure};
 
 use crate::database::DatabaseEvent;
 use crate::database_actions::{DbTestRun, DbWrite};
@@ -34,6 +34,9 @@ pub(crate) struct DbWorkspace {
     pub(crate) connections: HashMap<String, DbRead<DbConnection>>,
     pub(crate) nodes: HashMap<DbNodeKey, DbRead<DbNodeContent>>,
     pub(crate) open: HashSet<DbNodeKey>,
+    /// What the form reads besides a record (`database_form.rs`).
+    pub(crate) ssh: DbRead<Vec<DbSshChoice>>,
+    pub(crate) form: HashMap<DbNodeRead, DbRead<DbNodeContent>>,
     /// The records are names only: from a lock, or a list the host gave while locked, until a list with the
     /// details comes. Only `listed` clears it.
     pub(crate) withheld: bool,
@@ -48,6 +51,7 @@ impl DbWorkspace {
         self.withheld = self.list.status != DbStatus::NotRead;
         self.nodes.clear();
         self.open.clear();
+        self.drop_form();
         let listed = self.list.value.as_deref().unwrap_or_default();
         self.connections.retain(|id, _| listed.contains(id));
         for slot in self.connections.values_mut() {
@@ -182,6 +186,7 @@ impl DatabaseState {
         self.drop_test_of(id);
         let workspace = self.workspace(workspace_id);
         workspace.nodes.retain(|key, _| key.id() != id);
+        workspace.drop_form_of(id);
         let open: Vec<DbNodeKey> = workspace.open.iter().filter(|key| key.id() == id).cloned().collect();
         for key in open {
             self.read_node(workspace_id, &key);
@@ -195,6 +200,7 @@ impl DatabaseState {
         let workspace = self.workspace(workspace_id);
         workspace.nodes.retain(|key, _| key.id() != id);
         workspace.open.retain(|key| key.id() != id);
+        workspace.drop_form_of(id);
         if let Some(ids) = &mut workspace.list.value {
             ids.retain(|listed| listed != id);
         }
@@ -318,11 +324,13 @@ impl DatabaseState {
         let reading = |w: &DbWorkspace| {
             w.list.is_loading() || w.connections.values().any(DbRead::is_loading) || w.nodes.values().any(DbRead::is_loading)
         };
+        let reading_form = self.workspaces.values().any(DbWorkspace::is_reading_form);
         self.busy.is_some()
             || !self.parsing.is_empty()
             || !self.refreshes.is_empty()
             || self.test.as_ref().is_some_and(|run| *run.status() == DbStatus::Loading)
             || self.workspaces.values().any(reading)
+            || reading_form
     }
 
     /// The host is gone: what was being waited for has failed, so that nothing spins for ever. False when
@@ -342,6 +350,7 @@ impl DatabaseState {
             for slot in workspace.nodes.values_mut().filter(|s| s.is_loading()) {
                 slot.fail(lost.clone());
             }
+            workspace.fail_form();
         }
         self.refreshes.clear();
         self.end_writes_and_test();
@@ -359,7 +368,9 @@ impl DatabaseState {
         match update {
             DatabaseUpdate::Listed { ticket, result } => self.listed(ticket, result),
             DatabaseUpdate::Got { ticket, result } => self.got(ticket, result),
+            DatabaseUpdate::Node { ticket, result } if self.form_waits_for(ticket) => self.form_answered(ticket, result),
             DatabaseUpdate::Node { ticket, result } => self.node_answered(ticket, result),
+            DatabaseUpdate::SshChoices { ticket, result } => self.ssh_answered(ticket, result),
             DatabaseUpdate::Refreshed { ticket, result } => self.refreshed(ticket, result),
             DatabaseUpdate::Written { ticket, result } => self.written(ticket, result),
             DatabaseUpdate::UrlParsed { ticket, result } => self.url_parsed(ticket, result),
