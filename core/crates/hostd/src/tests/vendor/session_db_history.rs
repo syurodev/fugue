@@ -1,12 +1,16 @@
 //! End-to-end `fugue_db_history` tests through the real `SessionTools::call_tool` path:
-//! - `scope: "own"` runs without asking and excludes other sessions' entries.
+//! - `scope: "own"` runs without asking and excludes other sessions' entries (even without patterns).
 //! - `scope: "all"` asks every time in `full` and `plan` modes, offers `AllowedOnce` and `Denied`
 //!   only (never `AllowedSession`), holds no run place while waiting, escapes control/bidi chars,
 //!   and warns on Global connections.
-//! - Denied does not read history; 3 denials in a row stop asking until `user_spoke()` resets.
-//! - One pending history card per run.
-//! - Session end, vault lock, and connection save while the card waits never read history.
+//! - Denied does not read history; 3 denials in a row stop asking until `user_spoke()` resets;
+//!   allowing a memory write does not reset history denials.
+//! - One pending history card per run; a memory card blocking a history card reports a clear message;
+//!   dropping a call clears the pending ticket.
+//! - Role check runs before history (`own` and `all`); session end, vault lock, and connection save
+//!   while the card waits never read history.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -18,8 +22,6 @@ use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
 use fugue_secretstore::SecretStore;
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
 use super::approvals::reply;
@@ -28,6 +30,10 @@ use super::session_tools::{started, Served, PID};
 use super::*;
 use crate::services::database::agent::{DbAgentTools, DB_HISTORY_TOOL};
 use crate::services::sessiontools::{DbTools, RUNNING};
+
+#[path = "session_db_history_pg.rs"]
+mod role_pg;
+use role_pg::start_role_pg;
 
 struct NoDbHost;
 impl DbHost for NoDbHost {
@@ -40,94 +46,6 @@ impl DbHost for NoDbHost {
     fn warn(&self, _: &'static str, _: Code) {}
 }
 
-async fn pg_frame(s: &mut TcpStream, tag: u8, body: &[u8]) -> std::io::Result<()> {
-    s.write_u8(tag).await?;
-    s.write_all(&i32::try_from(body.len() + 4).unwrap().to_be_bytes()).await?;
-    s.write_all(body).await?;
-    s.flush().await
-}
-
-async fn start_role_pg() -> (u16, JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let task = tokio::spawn(async move {
-        while let Ok((mut s, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                let mut hdr = [0u8; 8];
-                if s.read_exact(&mut hdr).await.is_err() {
-                    return;
-                }
-                let len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
-                let mut rest = vec![0u8; len.saturating_sub(8)];
-                let _ = s.read_exact(&mut rest).await;
-                let _ = pg_frame(&mut s, b'R', &0i32.to_be_bytes()).await;
-                let _ = pg_frame(&mut s, b'S', b"client_encoding\0UTF8\0").await;
-                let _ = pg_frame(&mut s, b'S', b"standard_conforming_strings\0on\0").await;
-                let _ = pg_frame(&mut s, b'K', &[0, 0, 0, 1, 0, 0, 0, 2]).await;
-                let _ = pg_frame(&mut s, b'Z', b"I").await;
-                let mut cur_sql = String::new();
-                let mut tx = b'I';
-                while let Ok(tag) = s.read_u8().await {
-                    let Ok(mlen) = s.read_i32().await else { break };
-                    let mut body = vec![0u8; (mlen as usize).saturating_sub(4)];
-                    if !body.is_empty() && s.read_exact(&mut body).await.is_err() {
-                        break;
-                    }
-                    match tag {
-                        b'X' => break,
-                        b'Q' => {
-                            let q = String::from_utf8_lossy(body.split(|&b| b == 0).next().unwrap_or(&[]));
-                            tx = if q.starts_with("BEGIN") { b'T' } else { b'I' };
-                            let _ = pg_frame(&mut s, b'C', b"OK\0").await;
-                            let _ = pg_frame(&mut s, b'Z', &[tx]).await;
-                        }
-                        b'P' => {
-                            let i = body.iter().position(|&b| b == 0).unwrap_or(0);
-                            let after = &body[i + 1..];
-                            let e = after.iter().position(|&b| b == 0).unwrap_or(after.len());
-                            cur_sql = String::from_utf8_lossy(&after[..e]).into_owned();
-                            let _ = pg_frame(&mut s, b'1', &[]).await;
-                        }
-                        b'B' => {
-                            let _ = pg_frame(&mut s, b'2', &[]).await;
-                        }
-                        b'D' => {
-                            let mut t = Vec::new();
-                            t.extend_from_slice(&1i16.to_be_bytes());
-                            t.extend_from_slice(b"bool\0");
-                            t.extend_from_slice(&0u32.to_be_bytes());
-                            t.extend_from_slice(&0i16.to_be_bytes());
-                            t.extend_from_slice(&16u32.to_be_bytes());
-                            t.extend_from_slice(&(-1i16).to_be_bytes());
-                            t.extend_from_slice(&(-1i32).to_be_bytes());
-                            t.extend_from_slice(&0i16.to_be_bytes());
-                            let _ = pg_frame(&mut s, b'T', &t).await;
-                        }
-                        b'C' => {
-                            let _ = pg_frame(&mut s, b'3', &[]).await;
-                        }
-                        b'E' => {
-                            if cur_sql.contains("pg_has_role") {
-                                let mut d = Vec::new();
-                                d.extend_from_slice(&1i16.to_be_bytes());
-                                d.extend_from_slice(&1i32.to_be_bytes());
-                                d.push(b'f');
-                                let _ = pg_frame(&mut s, b'D', &d).await;
-                            }
-                            let _ = pg_frame(&mut s, b'C', b"SELECT 1\0").await;
-                        }
-                        b'S' => {
-                            let _ = pg_frame(&mut s, b'Z', &[tx]).await;
-                        }
-                        _ => {}
-                    }
-                }
-            });
-        }
-    });
-    (port, task)
-}
-
 struct HistRig {
     host: Host,
     served: Served,
@@ -135,12 +53,18 @@ struct HistRig {
     conn: fugue_database::Connection,
     session_id: String,
     token: Secret<String>,
+    powerful: Arc<AtomicBool>,
     pg_task: JoinHandle<()>,
 }
 
 impl HistRig {
     async fn start(mode: &str, global: bool) -> Self {
-        let (port, pg_task) = start_role_pg().await;
+        Self::start_with_patterns(mode, global, "dev", vec!["public.u.pin".to_owned()]).await
+    }
+
+    async fn start_with_patterns(mode: &str, global: bool, env_label: &str, patterns: Vec<String>) -> Self {
+        let powerful = Arc::new(AtomicBool::new(false));
+        let (port, pg_task) = start_role_pg(Arc::clone(&powerful)).await;
         let host = Host::start().await;
         let secrets =
             SecretStore::new(Arc::clone(&host.data.store), host.data.vault.clone(), Arc::new(SystemClock), Arc::new(Sequence::new("dsec")));
@@ -180,8 +104,8 @@ impl HistRig {
                 name: "hist-db".to_owned(),
                 host: "127.0.0.1".to_owned(),
                 user: "app".to_owned(),
-                env_label: "dev".to_owned(),
-                sensitive_columns: vec!["public.u.pin".to_owned()],
+                env_label: env_label.to_owned(),
+                sensitive_columns: patterns,
                 ..Settings::default()
             },
             engine: Some(fugue_database::Engine::Postgres),
@@ -220,12 +144,21 @@ impl HistRig {
             },
         )
         .await;
-        Self { host, served, db, conn, session_id, token, pg_task }
+        Self { host, served, db, conn, session_id, token, powerful, pg_task }
     }
 
     async fn wait_card(&self) -> Ticket {
-        until("history card appears", || self.served.approvals.pending().iter().any(|t| t.request.binding.session_id == self.session_id))
-            .await;
+        assert!(
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                until("history card appears", || {
+                    self.served.approvals.pending().iter().any(|t| t.request.binding.session_id == self.session_id)
+                }),
+            )
+            .await
+            .is_ok(),
+            "timed out waiting for history card"
+        );
         self.served.approvals.pending().into_iter().find(|t| t.request.binding.session_id == self.session_id).unwrap()
     }
 
@@ -266,9 +199,11 @@ async fn history_all_asks_in_full_and_plan_offers_once_only_and_holds_no_slot() 
         let binding = rig.host.service.tokens().verify(&rig.token).unwrap();
         let limits = rig.host.service.tokens().limits(&binding).unwrap();
 
-        // own runs without asking and hides other session's entry.
+        // own runs without asking, returns exactly 1 entry, and hides other session's entry.
         let own = rig.served.tools.call_tool(ctx, rig.call_req("own")).await.unwrap();
         assert!(!own.is_error && own.text.contains("own-val") && !own.text.contains("other-secret"), "{}", own.text);
+        let own_json: Value = serde_json::from_str(&own.text).unwrap();
+        assert_eq!(own_json["data"]["entries"].as_array().unwrap().len(), 1);
 
         // all asks every time, holds no run place, offers AllowedOnce only, shows bidi & Global note.
         let call = tokio::spawn({
@@ -324,8 +259,13 @@ async fn three_denials_stop_asking_and_lock_or_session_end_withdraw_without_read
     let closed = rig.served.tools.call_tool(ctx, rig.call_req("all")).await.unwrap();
     assert!(closed.is_error && closed.text.contains("last full history reads"), "{}", closed.text);
 
-    // User sending a message resets the denial counter.
+    // Item 9: allowing a memory write does NOT reset the history denial counter.
     let binding = rig.host.service.tokens().verify(&rig.token).unwrap();
+    rig.host.service.tokens().limits(&binding).unwrap().write_allowed();
+    let still_closed = rig.served.tools.call_tool(ctx, rig.call_req("all")).await.unwrap();
+    assert!(still_closed.is_error && still_closed.text.contains("last full history reads"), "{}", still_closed.text);
+
+    // User sending a message resets the denial counter.
     rig.host.service.tokens().limits(&binding).unwrap().user_spoke();
 
     // Vault lock while card waits stops without reading.
@@ -339,6 +279,30 @@ async fn three_denials_stop_asking_and_lock_or_session_end_withdraw_without_read
     assert!(locked_res.is_err(), "vault lock while waiting must fail");
     rig.host.data.vault.unlock(Secret::new(PASSWORD.as_bytes().to_vec())).await.unwrap();
 
+    // Connection save while card waits stops without reading.
+    let call_sv = tokio::spawn({
+        let (tools, req) = (Arc::clone(&rig.served.tools), rig.call_req("all"));
+        async move { tools.call_tool(ctx, req).await }
+    });
+    let tsv = rig.wait_card().await;
+    let mut upd = rig.conn.settings.clone();
+    upd.comment = "saved-mid-wait".to_owned();
+    let d_upd = Draft {
+        id: rig.conn.id.clone(),
+        settings: upd,
+        engine: Some(rig.conn.engine),
+        port: u32::from(rig.conn.port),
+        auth: Some(rig.conn.auth),
+        save_mode: Some(rig.conn.save_mode),
+        ssl_mode: SslChoice::Mode(rig.conn.ssl_mode),
+        scope_kind: Some(rig.conn.scope.kind),
+        workspace_id: rig.conn.scope.workspace_id.clone(),
+    };
+    rig.db.save(SaveInput { draft: d_upd, ..Default::default() }).await.unwrap();
+    rig.answer(&tsv, IxOutcome::AllowedOnce).await;
+    let saved_out = call_sv.await.unwrap().unwrap();
+    assert!(saved_out.is_error && saved_out.text.contains("connection changed"), "{}", saved_out.text);
+
     // Session end while card waits stops without reading.
     let call_e = tokio::spawn({
         let (tools, req) = (Arc::clone(&rig.served.tools), rig.call_req("all"));
@@ -349,4 +313,76 @@ async fn three_denials_stop_asking_and_lock_or_session_end_withdraw_without_read
     let ended_res = call_e.await.unwrap();
     assert!(ended_res.is_err(), "session end while waiting must fail");
     rig.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn own_without_patterns_role_check_memory_card_conflict_and_dropped_call_ticket() {
+    // Item 6: on a connection WITHOUT sensitive patterns, scope=own must exclude other-secret.
+    let rig_no = HistRig::start_with_patterns("full", false, "prod", vec![]).await;
+    let ctx_no = rig_no.served.connection(1, Some(PID));
+    let own_no = rig_no.served.tools.call_tool(ctx_no, rig_no.call_req("own")).await.unwrap();
+    assert!(!own_no.is_error && own_no.text.contains("own-val") && !own_no.text.contains("other-secret"), "{}", own_no.text);
+    let own_no_json: Value = serde_json::from_str(&own_no.text).unwrap();
+    assert_eq!(own_no_json["data"]["entries"].as_array().unwrap().len(), 1);
+
+    // Role check runs before history on both own and all.
+    rig_no.powerful.store(true, Ordering::SeqCst);
+    let own_refused = rig_no.served.tools.call_tool(ctx_no, rig_no.call_req("own")).await.unwrap();
+    assert!(own_refused.is_error && !own_refused.text.contains("own-val"), "{}", own_refused.text);
+    let call_all_r = tokio::spawn({
+        let (tools, req) = (Arc::clone(&rig_no.served.tools), rig_no.call_req("all"));
+        async move { tools.call_tool(ctx_no, req).await }
+    });
+    let t_r = rig_no.wait_card().await;
+    rig_no.answer(&t_r, IxOutcome::AllowedOnce).await;
+    let all_refused = call_all_r.await.unwrap().unwrap();
+    assert!(all_refused.is_error && !all_refused.text.contains("own-val"), "{}", all_refused.text);
+    rig_no.powerful.store(false, Ordering::SeqCst);
+
+    // Item 2: dropping a call while waiting clears the pending ticket so a subsequent call succeeds.
+    let call_drop = tokio::spawn({
+        let (tools, req) = (Arc::clone(&rig_no.served.tools), rig_no.call_req("all"));
+        async move { tools.call_tool(ctx_no, req).await }
+    });
+    let _td = rig_no.wait_card().await;
+    call_drop.abort();
+    let _ = call_drop.await;
+    let call_after = tokio::spawn({
+        let (tools, req) = (Arc::clone(&rig_no.served.tools), rig_no.call_req("all"));
+        async move { tools.call_tool(ctx_no, req).await }
+    });
+    let ta = rig_no.wait_card().await;
+    rig_no.answer(&ta, IxOutcome::Denied).await;
+    let after = call_after.await.unwrap().unwrap();
+    assert!(after.is_error && after.text.contains("denied"), "{}", after.text);
+
+    // Item 9: a memory card waiting on the same session gives a true "another approval card" message.
+    let spec = fugue_interaction::Spec {
+        operation_id: fugue_interaction::native_operation_key("mem-1", "mem-1", 1).unwrap(),
+        kind: fugue_interaction::Kind::Confirm,
+        summary: "Memory write".to_owned(),
+        detail: "memory card".to_owned(),
+        risk: "write".to_owned(),
+        offers: vec![IxOutcome::AllowedOnce],
+        binding: fugue_interaction::Binding {
+            session_id: rig_no.session_id.clone(),
+            workspace_id: rig_no.conn.scope.workspace_id.clone(),
+            invocation_id: "mem-1".to_owned(),
+            attempt_id: "mem-1".to_owned(),
+            check_generation: 1,
+            tool_name: "fugue_memory_write".to_owned(),
+            args_digest: "d".to_owned(),
+            ..fugue_interaction::Binding::default()
+        },
+        ..fugue_interaction::Spec::default()
+    };
+    let mem_wait = tokio::spawn({
+        let approvals = Arc::clone(&rig_no.served.approvals);
+        async move { approvals.confirm(spec, Duration::from_secs(30)).await }
+    });
+    let _tm = rig_no.wait_card().await;
+    let blocked = rig_no.served.tools.call_tool(ctx_no, rig_no.call_req("all")).await.unwrap();
+    assert!(blocked.is_error && blocked.text.contains("another approval card is already waiting"), "{}", blocked.text);
+    mem_wait.abort();
+    rig_no.stop().await;
 }

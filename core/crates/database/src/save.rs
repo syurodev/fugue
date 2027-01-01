@@ -217,6 +217,7 @@ impl Database {
                 self.apply(&c.id, plans, &epoch).await;
                 if !is_new {
                     self.sessions.close_conn(&c.id);
+                    self.running_tests.cancel_conn(&c.id);
                     self.catalog.invalidate(&c.id, "", "", true);
                     self.pools.close_conn(&c.id).await;
                 }
@@ -250,6 +251,7 @@ impl Database {
         .await?;
         self.memory.forget_connection(&c.id);
         self.sessions.close_conn(&c.id);
+        self.running_tests.cancel_conn(&c.id);
         self.catalog.invalidate(&c.id, "", "", true);
         self.pools.close_conn(&c.id).await;
         for reference in &references {

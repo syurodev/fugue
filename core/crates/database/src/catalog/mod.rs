@@ -1,6 +1,7 @@
 //! Host API functions for PostgreSQL schema introspection (`ListSchemas`, `ListObjects`,
 //! `DescribeTable`, and `RefreshSchema`). Caller-agnostic: agent tools reuse these functions.
 
+pub(crate) mod agent_api;
 pub(crate) mod cache;
 pub(crate) mod clean;
 pub(crate) mod completion;
@@ -143,10 +144,21 @@ impl CatalogOp<'_> {
 /// Returns a healthy connection to the pool on both `COMMIT` and clean `ROLLBACK` after a
 /// server-side refusal (such as `NotFound`).
 pub(super) async fn run_pg_tx(handle: &Arc<PoolHandle>, lease: &Lease, op: CatalogOp<'_>) -> Result<CatalogVal, Error> {
+    let never = tokio_util::sync::CancellationToken::new();
+    run_pg_tx_cancel(handle, lease, op, &never).await
+}
+
+/// Like [`run_pg_tx`], also cancelling the server backend via `CancelRequest` when `cancel` fires.
+pub(super) async fn run_pg_tx_cancel(
+    handle: &Arc<PoolHandle>,
+    lease: &Lease,
+    op: CatalogOp<'_>,
+    cancel: &tokio_util::sync::CancellationToken,
+) -> Result<CatalogVal, Error> {
     let active_key = Arc::new(BackendKeySlot::new());
     let key_for_cancel = Arc::clone(&active_key);
     let cancel_spec = handle.cancel_spec();
-    let cancel = lease.cancelled();
+    let lease_cancel = lease.cancelled();
 
     let work = async {
         let mut attempt = 0;
@@ -181,9 +193,13 @@ pub(super) async fn run_pg_tx(handle: &Arc<PoolHandle>, lease: &Lease, op: Catal
                 Err(catalog_error(Code::DatabaseTimeout, "reading the database catalog timed out"))
             }
         },
-        () = cancel => {
+        () = lease_cancel => {
             cancel_active(&key_for_cancel, &cancel_spec).await;
             Err(lease.closed_err())
+        }
+        () = cancel.cancelled() => {
+            cancel_active(&key_for_cancel, &cancel_spec).await;
+            Err(catalog_error(Code::Canceled, "reading the database catalog was cancelled"))
         }
     }
 }

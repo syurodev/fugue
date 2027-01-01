@@ -1,6 +1,16 @@
 //! Unit tests for `redact_literals`.
 
-use crate::{redact_literals, Dialect};
+use crate::{redact_literals, redact_literals_with, Dialect};
+
+#[test]
+fn double_quoted_items_are_replaced_when_requested() {
+    let (kept, _) = redact_literals("SELECT \"secret_val\" FROM \"users\" WHERE id = 7", Dialect::Postgres);
+    assert!(kept.contains("\"secret_val\"") && !kept.contains('7'), "{kept}");
+
+    let (replaced, changed) = redact_literals_with("SELECT \"secret_val\" FROM \"users\" WHERE id = 7", Dialect::Postgres, true);
+    assert!(changed);
+    assert!(!replaced.contains("secret_val") && !replaced.contains("users") && !replaced.contains('7'), "{replaced}");
+}
 
 #[test]
 fn replaces_strings_numbers_and_comments_without_touching_identifiers() {

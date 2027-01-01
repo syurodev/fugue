@@ -110,6 +110,7 @@ pub struct SchemaInfo {
     pub name: Ident,
     pub comment: String,
     pub accessible: bool,
+    pub(crate) comment_truncated: bool,
 }
 
 impl fmt::Debug for SchemaInfo {
@@ -186,6 +187,8 @@ pub struct Column {
     pub generated: String,
     pub comment: String,
     pub sensitive: bool,
+    pub(crate) default_truncated: bool,
+    pub(crate) comment_truncated: bool,
 }
 
 impl fmt::Debug for Column {
@@ -221,6 +224,8 @@ pub struct Index {
     pub constraint: bool,
     pub columns: Vec<String>,
     pub definition: String,
+    pub(crate) columns_truncated: Vec<bool>,
+    pub(crate) definition_truncated: bool,
 }
 
 impl fmt::Debug for Index {
@@ -277,6 +282,27 @@ pub struct TableDescription {
     pub referenced_by: Vec<ForeignKey>,
     pub estimated_rows: i64,
     pub warnings: Vec<Warning>,
+    pub(crate) comment_truncated: bool,
+}
+
+impl Default for TableDescription {
+    fn default() -> Self {
+        Self {
+            schema: Ident::default(),
+            name: Ident::default(),
+            kind: ObjectKind::Table,
+            comment: String::new(),
+            columns: Vec::new(),
+            primary_key: None,
+            unique_keys: Vec::new(),
+            indexes: Vec::new(),
+            foreign_keys: Vec::new(),
+            referenced_by: Vec::new(),
+            estimated_rows: 0,
+            warnings: Vec::new(),
+            comment_truncated: false,
+        }
+    }
 }
 
 impl fmt::Debug for TableDescription {

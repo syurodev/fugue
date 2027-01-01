@@ -103,6 +103,9 @@ impl DbTools {
                 return Outcome { text, is_error: res.is_error, later: None, sent: None };
             }
         };
+        // Create the drop guard immediately with the ticket so dropping before `ready` is polled
+        // still releases the run's pending-card slot.
+        let guard = PendingTicketGuard { tools: Arc::clone(&self.tools), ticket_id: ticket_id.clone(), done: false };
         let approvals = Arc::clone(&self.approvals);
         let tools = Arc::clone(&self.tools);
         let mut vault_sub = self.vault.observe();
@@ -115,7 +118,7 @@ impl DbTools {
             }
         };
         let ready = async move {
-            let mut guard = PendingTicketGuard { tools: Arc::clone(&tools), ticket_id: tid_wait.clone(), done: false };
+            let mut guard = guard;
             let state = tokio::select! {
                 biased;
                 ans = approvals.confirm(spec, HISTORY_CARD_LIFETIME) => match ans {
@@ -129,6 +132,12 @@ impl DbTools {
                     }
                     Ok(Answer::Withdrawn) => TicketState::Withdrawn,
                     Ok(Answer::Expired) => TicketState::Expired,
+                    Err(err)
+                        if err.code() == Code::FailedPrecondition
+                            && err.message().contains("already has a pending native interaction request") =>
+                    {
+                        TicketState::Blocked
+                    }
                     Ok(Answer::Unusable) | Err(_) => TicketState::Unusable,
                 },
                 _ = rev.changed() => TicketState::Withdrawn,
@@ -163,6 +172,16 @@ impl ToolGroup for DbTools {
         async move {
             let agent_caller = self.caller_for(caller).await;
             self.tools.record_refusal(&agent_caller, tool, code);
+        }
+        .boxed()
+    }
+
+    fn on_later_dropped<'a>(&'a self, _caller: &'a SessionBinding, tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, ()> {
+        async move {
+            if tool == DB_HISTORY_TOOL {
+                let ticket_id = String::from_utf8_lossy(&arguments);
+                self.tools.tickets().drop_ticket(&ticket_id);
+            }
         }
         .boxed()
     }

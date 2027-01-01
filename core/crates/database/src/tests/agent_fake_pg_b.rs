@@ -4,15 +4,16 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use fugue_platform::errcode::Code;
+use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use super::super::{draft_of, Fixture};
-use super::{conn_draft, start_fake, FakeCfg, StallAt, WS};
-use crate::agent::{AgentLimits, AgentSchemaData, AgentSchemaReq, AgentTextMask};
+use super::{call_of, conn_draft, start_fake, FakeCfg, StallAt, WS};
+use crate::agent::{mask_agent_text, AgentLimits, AgentSchemaData, AgentSchemaReq, AgentTextMask};
 use crate::{Auth, SaveInput};
 
 #[tokio::test]
@@ -165,4 +166,144 @@ async fn agent_test_checks_role_masks_version_fails_closed_without_password_and_
     started.notified().await;
     tok.cancel();
     assert_eq!(tokio::time::timeout(Duration::from_secs(2), h).await.unwrap().unwrap().unwrap_err().code(), Code::DatabaseAgentRefused);
+}
+
+#[tokio::test]
+async fn agent_test_reports_closed_port_refused_login_single_conn_save_cancel_and_hidden_version_secret() {
+    let f = Fixture::new().await;
+
+    // Item 1: closed port reports ok=false with tcp step failed (no bare error).
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed_port = l.local_addr().unwrap().port();
+    drop(l);
+    let closed = f.save(conn_draft("test-closed", closed_port, "dev", vec![]), "").await.unwrap();
+    let cr = f.db.agent_test(&closed.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
+    assert!(!cr.ok && cr.steps.iter().any(|s| s.name == "tcp" && s.status == "failed"), "{cr:?}");
+
+    // Item 1: refused login reports ok=false with auth step failed.
+    let srv_auth = start_fake(FakeCfg { auth_fail: true, ..FakeCfg::default() }).await;
+    let auth_c = f.save(conn_draft("test-auth-fail", srv_auth.addr.port(), "dev", vec![]), "").await.unwrap();
+    let ar = f.db.agent_test(&auth_c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
+    assert!(!ar.ok && ar.steps.iter().any(|s| s.name == "auth" && s.status == "failed"), "{ar:?}");
+
+    // Item 1: successful test opens exactly ONE connection (no pool warmup + second dial).
+    // Item 12: zero-width bidi chars inside a secret in server_version are stripped before masking.
+    let secret = "VER_BIDI_SECRET_77";
+    let mask: AgentTextMask = Arc::new(move |s: &str| s.replace(secret, "[VER]"));
+    let srv_ok = start_fake(FakeCfg { server_version: "17.2 VER_BIDI_\u{200B}SECRET_77".to_owned(), ..FakeCfg::default() }).await;
+    let ok_c = f.save(conn_draft("test-once", srv_ok.addr.port(), "dev", vec![]), "").await.unwrap();
+    let ok_r = f.db.agent_test(&ok_c.id, WS, AgentLimits::default(), Some(mask), CancellationToken::new()).await.unwrap();
+    assert!(ok_r.ok, "{ok_r:?}");
+    assert_eq!(srv_ok.obs.lock().unwrap().conns, 1, "agent_test must connect exactly once");
+    assert!(!ok_r.server_version.contains("VER_BIDI") && ok_r.server_version.contains("[VER]"), "{}", ok_r.server_version);
+
+    // Item 1: saving the connection mid-test cancels it with "connection changed".
+    let save_started = Arc::new(Notify::new());
+    let srv_sv = start_fake(FakeCfg { stall: StallAt::Role, started: Arc::clone(&save_started), ..FakeCfg::default() }).await;
+    let csv = f.save(conn_draft("test-save", srv_sv.addr.port(), "dev", vec![]), "").await.unwrap();
+    let (db, csv2) = (Arc::clone(&f.db), csv.clone());
+    let hsv = tokio::spawn(async move { db.agent_test(&csv2.id, WS, AgentLimits::default(), None, CancellationToken::new()).await });
+    save_started.notified().await;
+    let mut upd = draft_of(&csv);
+    upd.settings.comment = "changed".to_owned();
+    f.db.save(SaveInput { draft: upd, ..Default::default() }).await.unwrap();
+    let err = tokio::time::timeout(Duration::from_secs(2), hsv).await.unwrap().unwrap().unwrap_err();
+    assert!(err.message().contains("connection changed"), "{err:?}");
+}
+
+#[tokio::test]
+async fn agent_schema_withholds_truncated_comments_cancels_catalog_and_masks_url_creds() {
+    // Item 5: mask_agent_text catches URL credentials in comments/text.
+    let masked = mask_agent_text("see postgres://admin:s3cr3t@db.local/app for details", None);
+    assert!(!masked.contains("s3cr3t") && masked.contains("postgres://"), "{masked}");
+
+    // Item 4: a 4,100-byte comment with a secret straddling byte 4096 is withheld, never cut before mask.
+    let secret = "CMT_STRADDLE_SECRET_4096";
+    let comment = format!("{}{secret}tail", "x".repeat(4085));
+    let mask: AgentTextMask = Arc::new(move |s: &str| s.replace(secret, "[M]"));
+    let srv = start_fake(FakeCfg { schema_comment: Some(comment), ..FakeCfg::default() }).await;
+    let f = Fixture::new().await;
+    let c = f.save(conn_draft("schema-trunc", srv.addr.port(), "dev", vec![]), "").await.unwrap();
+    let res =
+        f.db.agent_schema(AgentSchemaReq {
+            conn_id: &c.id,
+            workspace_id: WS,
+            schema: None,
+            table: None,
+            ddl: false,
+            refresh: false,
+            limits: AgentLimits::default(),
+            mask: Some(mask),
+            cancel: CancellationToken::new(),
+        })
+        .await
+        .unwrap();
+    let AgentSchemaData::Schemas(list) = res.data else { panic!("expected schemas") };
+    assert!(
+        list.schemas[0].comment.contains("withheld: truncated before masking") && !list.schemas[0].comment.contains("CMT_STRADDLE"),
+        "{:?}",
+        list.schemas[0].comment
+    );
+
+    // Item 10: cancelled catalog read sends CancelRequest to the server.
+    let started = Arc::new(Notify::new());
+    let srv_c = start_fake(FakeCfg { stall: StallAt::Catalog, started: Arc::clone(&started), ..FakeCfg::default() }).await;
+    let cc = f.save(conn_draft("schema-cat-cancel", srv_c.addr.port(), "dev", vec![]), "").await.unwrap();
+    let tok = CancellationToken::new();
+    let (db, cc2, tok2) = (Arc::clone(&f.db), cc.clone(), tok.clone());
+    let h = tokio::spawn(async move {
+        db.agent_schema(AgentSchemaReq {
+            conn_id: &cc2.id,
+            workspace_id: WS,
+            schema: None,
+            table: None,
+            ddl: false,
+            refresh: false,
+            limits: AgentLimits::default(),
+            mask: None,
+            cancel: tok2,
+        })
+        .await
+    });
+    started.notified().await;
+    tok.cancel();
+    let err = tokio::time::timeout(Duration::from_secs(2), h).await.unwrap().unwrap().unwrap_err();
+    assert_eq!(err.code(), Code::DatabaseAgentRefused);
+    assert!(srv_c.obs.lock().unwrap().cancels >= 1, "cancelled schema read must send CancelRequest");
+}
+
+#[tokio::test]
+async fn agent_role_check_cancel_lock_and_query_saves_session_id() {
+    let f = Fixture::new().await;
+
+    // agent_role_check respects caller cancel and vault lock.
+    let started = Arc::new(Notify::new());
+    let srv_r = start_fake(FakeCfg { stall: StallAt::Role, started: Arc::clone(&started), ..FakeCfg::default() }).await;
+    let cr = f.save(conn_draft("role-cancel", srv_r.addr.port(), "dev", vec![]), "").await.unwrap();
+    let tok = CancellationToken::new();
+    let (db, cr2, tok2) = (Arc::clone(&f.db), cr.clone(), tok.clone());
+    let h = tokio::spawn(async move { db.agent_role_check(&cr2.id, WS, AgentLimits::default(), tok2).await });
+    started.notified().await;
+    tok.cancel();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(2), h).await.unwrap().unwrap().unwrap_err().code(), Code::DatabaseAgentRefused);
+
+    let started_l = Arc::new(Notify::new());
+    let srv_l = start_fake(FakeCfg { stall: StallAt::Role, started: Arc::clone(&started_l), ..FakeCfg::default() }).await;
+    let cl = f.save(conn_draft("role-lock", srv_l.addr.port(), "dev", vec![]), "").await.unwrap();
+    let (db, cl2) = (Arc::clone(&f.db), cl.clone());
+    let hl = tokio::spawn(async move { db.agent_role_check(&cl2.id, WS, AgentLimits::default(), CancellationToken::new()).await });
+    started_l.notified().await;
+    f.vault.lock();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(2), hl).await.unwrap().unwrap().unwrap_err().code(), Code::DatabaseAgentRefused);
+    f.vault.unlock(fugue_platform::redact::Secret::new(b"master-pw".to_vec())).await.unwrap();
+
+    // Successful fake-PG agent_query stores session_id in history.
+    let srv_q = start_fake(FakeCfg::default()).await;
+    let cq = f.save(conn_draft("query-sess", srv_q.addr.port(), "dev", vec![]), "").await.unwrap();
+    let res = f.db.agent_query(call_of(&cq, "SELECT 1", AgentLimits::default(), CancellationToken::new(), None)).await.unwrap();
+    assert_eq!(res.rows.len(), 1);
+    let own = f.db.list_history_own(&cq.id, WS, "sess-fake", "", 10).await.unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].session_id, "sess-fake");
+    let _ = UNIX_EPOCH;
 }

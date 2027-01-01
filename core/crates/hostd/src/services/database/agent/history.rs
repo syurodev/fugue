@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use fugue_database::{mask_agent_text, redact_agent_literals, AgentTextMask, Connection, Engine, HistoryEntry, AGENT_MAX_CELL_BYTES};
+use fugue_database::{Connection, HistoryEntry};
 use fugue_interaction::{native_operation_key, Binding, Kind, Outcome, Spec};
 use fugue_platform::errcode::Code;
 use fugue_platform::ids::{OsRandom, Random};
@@ -25,6 +25,8 @@ pub(crate) const MSG_HISTORY_DENIED: &str = "the user denied reading the full qu
 pub(crate) const MSG_HISTORY_WITHDRAWN: &str = "the history approval was withdrawn before the user answered";
 pub(crate) const MSG_HISTORY_EXPIRED: &str = "the history approval expired before the user answered";
 pub(crate) const MSG_HISTORY_UNUSABLE: &str = "the history approval could not be used for this call";
+pub(crate) const MSG_HISTORY_BLOCKED: &str =
+    "another approval card is already waiting for this session; try again after the user answers it";
 pub(crate) const MSG_HISTORY_ALREADY_WAITING: &str = "a full history approval card is already waiting for this run";
 pub(crate) const MSG_HISTORY_CONN_CHANGED: &str = "the connection changed while waiting for approval; ask again";
 
@@ -62,6 +64,7 @@ pub(crate) enum TicketState {
     Denied,
     Withdrawn,
     Expired,
+    Blocked,
     Unusable,
 }
 
@@ -169,19 +172,26 @@ impl HistoryTicketStore {
         }
     }
 
-    /// Consumes a ticket exactly once. Returns `None` if unknown, still pending, or bound to a
-    /// different session.
-    pub(crate) fn consume(&self, ticket_id: &str, session_id: &str, args_digest: Option<&str>) -> Option<HistoryTicket> {
+    /// Unconditionally removes a ticket and releases its run slot (used when a call is dropped
+    /// before or after the card completes).
+    pub(crate) fn drop_ticket(&self, ticket_id: &str) {
+        let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(t) = guard.tickets.remove(ticket_id) {
+            guard.pending_runs.remove(&t.run_key);
+        }
+    }
+
+    /// Consumes a ticket exactly once. Returns `None` if unknown, still pending, bound to a
+    /// different session, or if its canonical arguments digest no longer matches.
+    pub(crate) fn consume(&self, ticket_id: &str, session_id: &str) -> Option<HistoryTicket> {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let t = guard.tickets.remove(ticket_id)?;
         guard.pending_runs.remove(&t.run_key);
         if t.state == TicketState::Pending || t.session_id != session_id {
             return None;
         }
-        if let Some(expected) = args_digest {
-            if t.args_digest != expected {
-                return None;
-            }
+        if t.args.canonical_digest() != t.args_digest {
+            return None;
         }
         Some(t)
     }
@@ -266,50 +276,24 @@ pub(crate) fn build_history_card(
     })
 }
 
-fn cut_utf8(s: &str, limit: usize) -> (&str, bool) {
-    if s.len() <= limit {
-        return (s, false);
-    }
-    let mut end = limit;
-    while end > 0 && !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    (&s[..end], true)
-}
-
 fn started_ms(at: SystemTime) -> i64 {
     at.duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_millis()).ok()).unwrap_or(0)
 }
 
-/// Formats history entries under the DB-18 envelope, replacing string/number literals in other
-/// sessions' entries on connections with sensitive patterns, masking before the 4 KiB cut, and
-/// bounding the whole response to `max_bytes`.
-pub(crate) fn format_history(
-    entries: Vec<HistoryEntry>,
-    conn: &Connection,
-    caller_session_id: &str,
-    text_mask: &AgentTextMask,
-    role_note: Option<String>,
-    max_bytes: usize,
-) -> (String, Value) {
-    let has_patterns = !conn.settings.sensitive_columns.is_empty();
+/// Formats already-redacted and masked history entries from `Database::list_history_agent` under
+/// the DB-18 envelope, bounding the whole response to `max_bytes`.
+pub(crate) fn format_history(entries: Vec<HistoryEntry>, role_note: Option<String>, max_bytes: usize) -> (String, Value) {
     let mut items = Vec::with_capacity(entries.len());
     for entry in entries {
-        let is_own = !caller_session_id.is_empty() && entry.session_id == caller_session_id;
-        let (lit_text, lit_changed) =
-            if has_patterns && !is_own { redact_agent_literals(&entry.sql, Engine::Postgres) } else { (entry.sql, false) };
-        let masked = mask_agent_text(&lit_text, Some(text_mask));
-        let mask_changed = masked != lit_text;
-        let (statement, cut) = cut_utf8(&masked, AGENT_MAX_CELL_BYTES);
         items.push(json!({
             "started_at_ms": started_ms(entry.started_at),
             "duration_ms": entry.duration_ms,
             "rows": entry.rows,
             "error_code": entry.error_code,
             "source": entry.source,
-            "statement": statement,
-            "truncated": entry.sql_truncated || cut,
-            "redacted": entry.redacted || lit_changed || mask_changed,
+            "statement": entry.sql,
+            "truncated": entry.sql_truncated,
+            "redacted": entry.redacted,
         }));
     }
     let base = envelope(json!({

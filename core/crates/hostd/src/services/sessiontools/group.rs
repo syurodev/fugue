@@ -70,6 +70,11 @@ pub(crate) trait ToolGroup: Send + Sync {
     fn on_refused<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, _code: Code) -> BoxFuture<'a, ()> {
         Box::pin(async {})
     }
+    /// Called when a deferred call cannot proceed to [`Self::resume`] after [`Later::ready`] ends
+    /// (for example, the session ended or a slot could not be acquired).
+    fn on_later_dropped<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, _arguments: Vec<u8>) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 #[derive(Default)]
@@ -140,14 +145,22 @@ impl SessionTools {
         let mut outcome = held(&slot, async move { work.call(&caller, tool, arguments, tok).await }).await?;
         drop(slot);
         if let Some(later) = outcome.later.take() {
+            let saved_args = later.arguments.clone();
             later.ready.await;
             // The session may have ended meanwhile.
             if let Err(err) = self.tool_caller(ctx) {
+                group.on_later_dropped(&binding, tool, saved_args).await;
                 group.on_refused(&binding, tool, Code::PermissionDenied).await;
                 return Err(err);
             }
             // As after a card: never refused for want of room in the queue.
-            let slot = limits.slot_after_card().await?;
+            let slot = match limits.slot_after_card().await {
+                Ok(slot) => slot,
+                Err(err) => {
+                    group.on_later_dropped(&binding, tool, saved_args).await;
+                    return Err(err);
+                }
+            };
             let tok = cancel.clone();
             outcome = held(&slot, async move { group.resume(&binding, tool, later.arguments, tok).await }).await?;
         }

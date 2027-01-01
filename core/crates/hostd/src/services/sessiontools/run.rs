@@ -130,7 +130,12 @@ impl RunLimits {
         self.denials.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// An allowed write or a message of the user starts the count of denials anew.
+    /// An allowed write resets the memory-write denial counter without clearing history denials.
+    pub(crate) fn write_allowed(&self) {
+        self.denials.store(0, Ordering::SeqCst);
+    }
+
+    /// A message of the user starts both denial counters anew.
     pub(crate) fn user_spoke(&self) {
         self.denials.store(0, Ordering::SeqCst);
         self.history_denials.store(0, Ordering::SeqCst);

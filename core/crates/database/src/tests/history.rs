@@ -221,3 +221,80 @@ async fn session_id_separates_own_from_legacy_and_pages_past_500_others() {
     assert_eq!(all[0].session_id, "");
     assert!(f.db.list_history_own(&c.id, "", "sess-own", "legacy", 10).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn agent_history_searches_shown_text_withholds_wrong_engine_and_stops_on_cancel() {
+    let f = Fixture::new().await;
+    let mut d = draft("sens-hist");
+    d.settings.sensitive_columns = vec!["public.users.pin".to_owned()];
+    let c = f.save(d, "").await.unwrap();
+    let at = f.clock_now();
+    // Another session's Postgres entry (literal & double-quoted token in failed statement).
+    let failed = crate::Run {
+        sql: "SELECT \"badcol\" FROM users WHERE email = 'hidden@ex.com' AND pin = 4321",
+        started_at: at,
+        duration: Duration::ZERO,
+        rows: 0,
+        error_code: "database.query_failed",
+        by_agent: true,
+        session_id: "sess-other",
+    };
+    f.db.record(&c, failed).await;
+    // Legacy/mismatched engine entry sealed directly with engine = "mysql".
+    let mysql_body = serde_json::json!({
+        "sql": "SELECT secret_mysql FROM users",
+        "duration_ms": 0,
+        "rows": 1,
+        "source": "user",
+        "engine": "mysql",
+    });
+    let rt = format!("database_history:{}:{}", c.id.len(), c.id);
+    let binding = fugue_vault::RecordBinding { record_type: &rt, record_id: "h-mysql", key_id: "v1" };
+    let sealed = f.vault.seal_record(binding, &serde_json::to_vec(&mysql_body).unwrap()).unwrap();
+    let (cid, ms) = (c.id.clone(), crate::time::millis(at + Duration::from_secs(1)));
+    f.db.db(move |sqlite| {
+        sqlite
+            .execute(
+                "INSERT INTO database_history (history_id, connection_id, started_at, key_id, sealed_body) VALUES ('h-mysql', ?1, ?2, 'v1', ?3)",
+                fugue_storage::rusqlite::params![cid, ms, sealed],
+            )
+            .unwrap();
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let req = |search: &'static str, cancel: tokio_util::sync::CancellationToken| crate::AgentHistoryReq {
+        connection_id: &c.id,
+        workspace_id: "",
+        caller_session_id: "sess-me",
+        scope_all: true,
+        has_sensitive_patterns: true,
+        search,
+        limit: 10,
+        mask: None,
+        cancel,
+    };
+    let live = tokio_util::sync::CancellationToken::new;
+    // Searching hidden literal, number, or double-quoted token returns nothing.
+    for hidden in ["hidden@ex.com", "4321", "badcol", "secret_mysql"] {
+        assert!(f.db.list_history_agent(req(hidden, live())).await.err().is_none());
+        let hits = f.db.list_history_agent(req(hidden, live())).await.unwrap();
+        assert!(hits.is_empty(), "search for hidden {hidden} must return 0 entries");
+    }
+    // Searching visible keyword finds the Postgres entry with literals and double-quotes replaced.
+    let found = f.db.list_history_agent(req("users", live())).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].redacted && !found[0].sql.contains("badcol") && !found[0].sql.contains("hidden@ex.com"));
+    // Mismatched engine entry is withheld whole.
+    let withheld = f.db.list_history_agent(req("engine mismatch", live())).await.unwrap();
+    assert_eq!(withheld.len(), 1);
+    assert!(withheld[0].redacted && withheld[0].sql.contains("withheld"));
+    // Pre-cancelled token stops immediately.
+    let cancelled = live();
+    cancelled.cancel();
+    assert_eq!(
+        f.db.list_history_agent(req("", cancelled)).await.err().unwrap().code(),
+        fugue_platform::errcode::Code::DatabaseAgentRefused
+    );
+}

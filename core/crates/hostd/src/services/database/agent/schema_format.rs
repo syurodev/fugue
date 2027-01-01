@@ -6,11 +6,13 @@ use serde_json::{json, Value};
 
 use super::agent_format::envelope;
 
-const NOTE_NARROW_SCHEMAS: &str = "Some schemas were omitted to fit the 32 KiB limit. Narrow the result with \"filter\".";
-const NOTE_NARROW_OBJECTS: &str =
+const NOTE_SCHEMAS_BYTES: &str = "Some schemas were omitted to fit the 32 KiB limit. Narrow the result with \"filter\".";
+const NOTE_SCHEMAS_CATALOG: &str =
+    "The 2,000-schema catalog limit was reached before \"filter\" ran, so only the first subset was searched.";
+const NOTE_OBJECTS_BYTES: &str =
     "Some objects were omitted to fit the 32 KiB limit. Narrow the result with \"filter\" or pass \"table\" to describe one object.";
-const NOTE_NARROW_TABLE: &str =
-    "Some table details were omitted to fit the 32 KiB limit. Narrow the result with \"filter\" or set \"ddl\": false.";
+const NOTE_OBJECTS_CATALOG: &str =
+    "The 20,000-object catalog limit was reached before \"filter\" ran, so \"filter\" only searches the returned subset; pass \"table\" directly if known.";
 
 fn kind_word(k: ObjectKind) -> &'static str {
     match k {
@@ -79,12 +81,18 @@ fn format_schemas(list: fugue_database::SchemaList, role_note: Option<String>, n
         "warnings": warnings,
         "truncated": warn_trunc,
         "role_note": role_note.as_deref().unwrap_or(""),
-        "note": NOTE_NARROW_SCHEMAS,
+        "note": NOTE_SCHEMAS_CATALOG,
     });
     let base = envelope(base_val).0.len();
     let (kept, _, cut) = take_fitting(items, base, max_bytes);
     let truncated = warn_trunc || cut;
-    let note = if truncated { NOTE_NARROW_SCHEMAS } else { "" };
+    let note = if warn_trunc {
+        NOTE_SCHEMAS_CATALOG
+    } else if cut {
+        NOTE_SCHEMAS_BYTES
+    } else {
+        ""
+    };
     let data = json!({
         "kind": "schemas",
         "database": list.database,
@@ -112,12 +120,18 @@ fn format_objects(list: fugue_database::ObjectList, role_note: Option<String>, n
         "warnings": warnings,
         "truncated": warn_trunc,
         "role_note": role_note.as_deref().unwrap_or(""),
-        "note": NOTE_NARROW_OBJECTS,
+        "note": NOTE_OBJECTS_CATALOG,
     });
     let base = envelope(base_val).0.len();
     let (kept, _, cut) = take_fitting(items, base, max_bytes);
     let truncated = warn_trunc || cut;
-    let note = if truncated { NOTE_NARROW_OBJECTS } else { "" };
+    let note = if warn_trunc {
+        NOTE_OBJECTS_CATALOG
+    } else if cut {
+        NOTE_OBJECTS_BYTES
+    } else {
+        ""
+    };
     let data = json!({
         "kind": "objects",
         "schema": list.schema.name,
@@ -231,6 +245,27 @@ fn table_data(
     obj
 }
 
+fn table_truncation_note(ddl_cut: bool, cols_cut: bool, other_cut: bool, catalog_cut: bool) -> String {
+    let mut parts = Vec::new();
+    if ddl_cut {
+        parts.push("DDL was cut; set \"ddl\": false to omit it");
+    }
+    if cols_cut {
+        parts.push("columns were cut; narrow them with \"filter\"");
+    }
+    if other_cut {
+        parts.push("indexes, keys, or foreign keys were cut to fit 32 KiB (\"filter\" only filters columns)");
+    }
+    if parts.is_empty() && catalog_cut {
+        parts.push("catalog limits were reached before filtering");
+    }
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("{}.", parts.join("; "))
+    }
+}
+
 fn format_table(
     desc: fugue_database::TableDescription,
     ddl: Option<fugue_database::Ddl>,
@@ -242,22 +277,22 @@ fn format_table(
     let ddl_trunc = ddl.as_ref().is_some_and(|d| d.warnings.iter().any(|w| w.code == fugue_database::WARN_TRUNCATED));
     let rn = role_note.unwrap_or_default();
     let mut val = table_data(&desc, ddl.as_ref(), needle, &rn, &warnings);
-    let mut trunc = warn_trunc || ddl_trunc;
-    if trunc {
+    let (mut ddl_cut, mut cols_cut, mut other_cut) = (ddl_trunc, false, false);
+    if warn_trunc || ddl_trunc {
         val["truncated"] = json!(true);
-        val["note"] = json!(NOTE_NARROW_TABLE);
+        val["note"] = json!(table_truncation_note(ddl_cut, cols_cut, other_cut, warn_trunc));
     }
     let encoded = envelope(val.clone());
     if encoded.0.len() <= max_bytes {
         return encoded;
     }
-    // Linearly trim oversized sections until the whole envelope fits.
-    trunc = true;
     val["truncated"] = json!(true);
-    val["note"] = json!(NOTE_NARROW_TABLE);
+    // Reserve space for the final accurate note while trimming sections linearly.
+    val["note"] = json!(table_truncation_note(true, true, true, warn_trunc));
     if let Some(text) = val.pointer("/ddl/text").and_then(Value::as_str).map(str::to_owned) {
         let cur = envelope(val.clone()).0.len();
         if cur > max_bytes {
+            ddl_cut = true;
             let over = cur - max_bytes;
             if over >= text.len() {
                 val["ddl"]["text"] = json!("");
@@ -272,20 +307,28 @@ fn format_table(
         }
         if let Some(arr) = val.get_mut(key).and_then(Value::as_array_mut) {
             let items = std::mem::take(arr);
+            let before = items.len();
             let base = envelope(val.clone()).0.len();
             let (kept, _, _) = take_fitting(items, base, max_bytes);
+            if kept.len() < before {
+                if key == "columns" {
+                    cols_cut = true;
+                } else {
+                    other_cut = true;
+                }
+            }
             if let Some(slot) = val.get_mut(key) {
                 *slot = Value::Array(kept);
             }
         }
     }
+    val["note"] = json!(table_truncation_note(ddl_cut, cols_cut, other_cut, warn_trunc));
     let mut out = envelope(val.clone());
     if out.0.len() > max_bytes {
         val["comment"] = json!("");
         val["role_note"] = json!("");
         out = envelope(val);
     }
-    let _ = trunc;
     out
 }
 

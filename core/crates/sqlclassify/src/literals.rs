@@ -12,6 +12,7 @@ use crate::reading::scan;
 use crate::Dialect;
 
 const STR_REDACTED: &str = "'«redacted»'";
+const DQ_REDACTED: &str = "\"«redacted»\"";
 const NUM_REDACTED: &str = "«redacted»";
 const COMMENT_REDACTED: &str = "/* «redacted» */";
 const WITHHELD: &str = "-- statement withheld: could not be tokenized";
@@ -21,6 +22,12 @@ const WITHHELD: &str = "-- statement withheld: could not be tokenized";
 ///
 /// Withholds the whole statement when it contains a NUL byte or cannot be tokenized cleanly.
 pub fn redact_literals(sql: &str, dialect: Dialect) -> (String, bool) {
+    redact_literals_with(sql, dialect, false)
+}
+
+/// Like [`redact_literals`], optionally also replacing double-quoted tokens with `"«redacted»"`
+/// (used for another session's failed statement on a sensitive connection).
+pub fn redact_literals_with(sql: &str, dialect: Dialect, redact_double_quoted: bool) -> (String, bool) {
     let src = sql.as_bytes();
     if src.contains(&0) {
         return (WITHHELD.to_owned(), true);
@@ -34,6 +41,9 @@ pub fn redact_literals(sql: &str, dialect: Dialect) -> (String, bool) {
             match tok.kind {
                 TokenKind::Str => hidden.push((tok.from, tok.to, STR_REDACTED)),
                 TokenKind::Num => hidden.push((tok.from, tok.to, NUM_REDACTED)),
+                TokenKind::Other if redact_double_quoted && tok.text(src).first() == Some(&b'"') => {
+                    hidden.push((tok.from, tok.to, DQ_REDACTED));
+                }
                 TokenKind::Word | TokenKind::Open | TokenKind::Close | TokenKind::Other => {}
             }
         }

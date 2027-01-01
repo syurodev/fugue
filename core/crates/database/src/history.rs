@@ -59,6 +59,8 @@ pub struct HistoryEntry {
     pub source: String,
     /// Session that ran the statement; empty for user runs and legacy entries.
     pub session_id: String,
+    /// Engine name recorded when the entry ran (`"postgres"`, `"mysql"`, or `""` for legacy entries).
+    pub engine: String,
 }
 
 /// The sealed part of an entry.
@@ -76,13 +78,15 @@ struct Body {
     source: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     session_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    engine: String,
 }
 
 /// The entries a page reads.
 pub(crate) const HISTORY_PAGE: usize = 200;
 
 /// Where a page ended: the time and id of its last row.
-type Cursor = (i64, String);
+pub(crate) type Cursor = (i64, String);
 
 struct Page {
     found: Vec<HistoryEntry>,
@@ -169,7 +173,7 @@ fn cutoff(now: SystemTime) -> i64 {
     millis(now.checked_sub(HISTORY_MAX_AGE).unwrap_or(SystemTime::UNIX_EPOCH))
 }
 
-fn open_entry(vault: &Vault, connection_id: &str, id: String, started_ms: i64, sealed: &[u8]) -> Result<HistoryEntry, Error> {
+pub(crate) fn open_entry(vault: &Vault, connection_id: &str, id: String, started_ms: i64, sealed: &[u8]) -> Result<HistoryEntry, Error> {
     let record_type = record_type(connection_id);
     let binding = RecordBinding { record_type: &record_type, record_id: &id, key_id: KEY_ID };
     let plain = vault.open_record(binding, sealed).map_err(|e| Error::wrap(e.code(), "open database history", e))?;
@@ -187,6 +191,7 @@ fn open_entry(vault: &Vault, connection_id: &str, id: String, started_ms: i64, s
         error_code: body.error_code,
         source: body.source,
         session_id: body.session_id,
+        engine: body.engine,
     })
 }
 
@@ -195,6 +200,10 @@ impl Database {
     /// logged by its code only: it does not fail the statement. It runs to its end also when the
     /// caller stops waiting.
     pub async fn record(self: &Arc<Self>, c: &Connection, run: Run<'_>) {
+        let engine_name = match c.engine {
+            Engine::Postgres => "postgres",
+            Engine::MySql => "mysql",
+        };
         let body = Body {
             sql: String::new(),
             truncated: false,
@@ -204,6 +213,7 @@ impl Database {
             error_code: run.error_code.to_owned(),
             source: if run.by_agent { "agent" } else { "user" }.to_owned(),
             session_id: run.session_id.to_owned(),
+            engine: engine_name.to_owned(),
         };
         let this = Arc::clone(self);
         // The entry is written under the unlock of this call or not at all.

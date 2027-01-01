@@ -31,6 +31,7 @@ fn dummy_table(name: &str, pad: usize) -> Arc<TableDescription> {
         referenced_by: Vec::new(),
         estimated_rows: 0,
         warnings: Vec::new(),
+        comment_truncated: false,
     })
 }
 

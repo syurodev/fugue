@@ -40,12 +40,14 @@ enum StallAt {
     Begin,
     Explain,
     Stmt,
+    Catalog,
 }
 
 #[derive(Default)]
 struct Obs {
     cancels: usize,
     closes: usize,
+    conns: usize,
     simple_queries: Vec<String>,
     jit_attempts: usize,
     jit_rollbacks: usize,
@@ -53,10 +55,12 @@ struct Obs {
 
 struct FakeCfg {
     stall: StallAt,
+    auth_fail: bool,
     role_powerful: bool,
     role_powerful_flag: Option<Arc<AtomicBool>>,
     jit_unsupported: bool,
     server_version: String,
+    schema_comment: Option<String>,
     stmt_err: Option<String>,
     stmt_notice: Option<String>,
     col_name: String,
@@ -76,10 +80,12 @@ impl Default for FakeCfg {
     fn default() -> Self {
         Self {
             stall: StallAt::None,
+            auth_fail: false,
             role_powerful: false,
             role_powerful_flag: None,
             jit_unsupported: false,
             server_version: "17.2 fake".to_owned(),
+            schema_comment: None,
             stmt_err: None,
             stmt_notice: None,
             col_name: "secret_col".to_owned(),
@@ -123,6 +129,11 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
     if len > 8 {
         let mut rest = vec![0u8; len - 8];
         s.read_exact(&mut rest).await?;
+    }
+    cfg.obs.lock().unwrap().conns += 1;
+    if cfg.auth_fail {
+        send_err_code(&mut s, "28P01", "password authentication failed").await?;
+        return Ok(());
     }
     write_frame(&mut s, b'R', &0i32.to_be_bytes()).await?;
     send_param(&mut s, "client_encoding", "UTF8").await?;
@@ -252,11 +263,12 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                 } else if cur_sql == "SAVEPOINT fugue_cat" || cur_sql == "RELEASE SAVEPOINT fugue_cat" {
                     write_frame(&mut s, b'C', b"SAVEPOINT\0").await?;
                 } else if cur_sql.contains("obj_description(n.oid, 'pg_namespace')") {
-                    send_data_row(
-                        &mut s,
-                        &[Some("public".to_owned()), Some("pw=postgres://u:s3cr3t@h/db".to_owned()), Some("t".to_owned())],
-                    )
-                    .await?;
+                    if cfg.stall == StallAt::Catalog {
+                        cfg.started.notify_waiters();
+                        cfg.release.notified().await;
+                    }
+                    let cmt = cfg.schema_comment.clone().unwrap_or_else(|| "pw=postgres://u:s3cr3t@h/db".to_owned());
+                    send_data_row(&mut s, &[Some("public".to_owned()), Some(cmt), Some("t".to_owned())]).await?;
                     write_frame(&mut s, b'C', b"SELECT 1\0").await?;
                 } else if cur_sql.contains("pg_has_role") {
                     if cfg.stall == StallAt::Role {

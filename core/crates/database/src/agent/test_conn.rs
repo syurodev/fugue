@@ -1,9 +1,9 @@
 //! Host-level `fugue_db_test` API for agents.
 //!
-//! Tests the saved connection strictly as stored: no endpoint, secret, or pending id comes from
-//! the caller. Never prompts (missing credentials fail closed), never exposes `server_message`,
-//! host, port, user, SSH data, or certificate text, masks `server_version` before cutting, and
-//! runs the DBA-09 role check after a successful connection.
+//! Tests the saved connection strictly as stored without opening a pool: no endpoint, secret, or
+//! pending id comes from the caller. Never prompts (missing credentials fail closed), never
+//! exposes `server_message`, host, port, user, SSH data, or certificate text, strips hidden
+//! characters from `server_version` before masking and cutting, and runs the DBA-09 role check.
 
 use std::fmt;
 use std::sync::Arc;
@@ -17,10 +17,11 @@ use super::policy::{refuse, AgentLimits, REFUSE_CONN_CHANGED, REFUSE_LOCKED_OR_E
 use super::redact::{mask_text, AgentTextMask};
 use super::role::check_pg_role;
 use crate::connect::{connect_once, RawConn};
+use crate::memory::Slot;
 use crate::model::{Auth, Connection, Engine};
 use crate::pg;
 use crate::save::check_ssh;
-use crate::scrub::clean_version;
+use crate::scrub::{strip_hidden, MAX_VERSION_BYTES};
 use crate::service::Database;
 use crate::testconn::{StepEvent, TestStep, TestStepStatus};
 
@@ -76,11 +77,22 @@ fn to_agent_step(ev: StepEvent) -> AgentTestStep {
     }
 }
 
+fn cut_utf8(s: &str, limit: usize) -> &str {
+    if s.len() <= limit {
+        return s;
+    }
+    let mut end = limit;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 fn failed_result(steps: Vec<AgentTestStep>) -> AgentTestResult {
     AgentTestResult { ok: false, steps, server_version: String::new(), role_note: None }
 }
 
-async fn run_test_on_lease(
+async fn run_test_on_conn(
     db: &Arc<Database>,
     conn: &Connection,
     workspace_id: &str,
@@ -137,14 +149,16 @@ async fn run_test_on_lease(
         }
     };
     finish_conn(stream, state.tx_status != b'I', forward).await;
-    let masked = mask_text(&version, mask);
-    let cleaned = clean_version(&masked);
-    Ok(AgentTestResult { ok: true, steps, server_version: cleaned, role_note })
+    // Strip hidden/format characters BEFORE masking so embedded bidi chars cannot split a secret.
+    let stripped = strip_hidden(&version);
+    let masked = mask_text(&stripped, mask);
+    Ok(AgentTestResult { ok: true, steps, server_version: cut_utf8(&masked, MAX_VERSION_BYTES).to_owned(), role_note })
 }
 
 impl Database {
-    /// Tests a saved connection as stored for an agent: never prompts, never returns server text
-    /// or endpoint details, masks `server_version` before cutting, and runs the DBA-09 role check.
+    /// Tests a saved connection as stored without opening a pool: reports step failures directly,
+    /// cancels on save/delete/lock/caller cancel, never prompts, strips hidden chars before
+    /// masking `server_version`, and runs the DBA-09 role check after connecting.
     pub async fn agent_test(
         self: &Arc<Self>,
         conn_id: &str,
@@ -156,37 +170,38 @@ impl Database {
         let _permit = Arc::clone(&self.agent_slots)
             .try_acquire_owned()
             .map_err(|_| Error::new(Code::Unavailable, "too many agent database calls are running"))?;
+        self.require_unlocked()?;
         let epoch_cancel = self.pools.epoch_cancel();
         let deadline = Instant::now() + limits.timeout.saturating_add(limits.host_grace);
+        let save_cancel = CancellationToken::new();
+        let _guard = self.running_tests.register_for_conn(conn_id, save_cancel.clone());
+
         let work = async {
-            let lease = match self.acquire(conn_id, workspace_id).await {
-                Ok(l) => l,
-                Err(err) if err.code() == Code::DatabasePasswordRequired => {
-                    let step = to_agent_step(StepEvent::failed(TestStep::Auth, Code::DatabasePasswordRequired));
-                    return Ok((failed_result(vec![step]), false));
-                }
+            let (conn, _) = self.load(conn_id, workspace_id).await?;
+            if conn.engine != Engine::Postgres {
+                return Err(refuse(REFUSE_MYSQL));
+            }
+            let password = match self.secret(&conn, Slot::Password).await {
+                Ok(Some(pw)) => pw,
+                Ok(None) => zeroize::Zeroizing::new(Vec::new()),
+                Err(err) if err.code() == Code::FailedPrecondition => return Err(refuse(REFUSE_CONN_CHANGED)),
                 Err(err) => return Err(err),
             };
-            let conn = lease.handle().conn().clone();
-            let password = lease.handle().password().unwrap_or_default();
-            let res = tokio::select! {
-                inner = run_test_on_lease(self, &conn, workspace_id, &password, mask.as_ref()) => inner,
-                () = lease.cancelled() => Err(refuse(REFUSE_CONN_CHANGED)),
-            };
-            let lease_cancelled = lease.handle().is_cancelled();
-            res.map(|r| (r, lease_cancelled))
+            run_test_on_conn(self, &conn, workspace_id, &password, mask.as_ref()).await
         };
+
         let wait_res = tokio::select! {
             res = tokio::time::timeout_at(deadline, work) => match res {
                 Ok(inner) => inner,
                 Err(_) => Err(Error::new(Code::DatabaseTimeout, "testing the database connection timed out")),
             },
+            () = save_cancel.cancelled() => Err(refuse(REFUSE_CONN_CHANGED)),
             () = epoch_cancel.cancelled() => Err(refuse(REFUSE_LOCKED_OR_ENDED)),
             () = cancel.cancelled() => Err(refuse(REFUSE_LOCKED_OR_ENDED)),
         };
         match wait_res {
-            Ok((res, lease_cancelled)) => {
-                refuse_if_cancelled(lease_cancelled, &epoch_cancel, &cancel)?;
+            Ok(res) => {
+                refuse_if_cancelled(save_cancel.is_cancelled(), &epoch_cancel, &cancel)?;
                 Ok(res)
             }
             Err(err) => {

@@ -1,7 +1,6 @@
 //! Real PostgreSQL 17 tests for FUG-731 part B: `agent_schema`, `agent_test`, and history
 //! (`list_history_own` vs `list_history` with literal replacement on sensitive connections).
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
@@ -9,7 +8,7 @@ use fugue_sqlclassify::{redact_literals, Dialect};
 use tokio_util::sync::CancellationToken;
 
 use super::super::Fixture;
-use super::{call_of, exec_ok, pg_draft, WS};
+use super::{exec_ok, pg_draft, WS};
 use crate::agent::{AgentCall, AgentLimits, AgentSchemaData, AgentSchemaReq};
 use crate::catalog::WARN_DDL_UNSUPPORTED;
 
@@ -170,7 +169,77 @@ pub(super) async fn run_part_b_tests(f: &Fixture, port: u16, pw: &str, admin_sid
     let (lit_red, changed) = redact_literals(&all[0].sql, Dialect::Postgres);
     assert!(changed && !lit_red.contains("beta-secret") && !lit_red.contains("67890"), "{lit_red}");
 
-    // Ensure jit=off path runs on a real PG17 query with sensitive patterns.
-    let _ = Arc::clone(&f.db);
-    let _ = call_of(&su_dev, "SELECT 1", AgentLimits { timeout: Duration::from_secs(5), ..AgentLimits::default() });
+    // 4. Sensitive schema defaults, CHECK, partial index, and view definitions replace literals.
+    exec_ok(
+        f,
+        admin_sid,
+        "CREATE TABLE IF NOT EXISTS fugue_ag.b_lit (id int PRIMARY KEY, tag text DEFAULT 'lit_default_val' CHECK (tag <> 'lit_check_val')); \
+         CREATE INDEX IF NOT EXISTS b_lit_idx ON fugue_ag.b_lit (id) WHERE tag = 'lit_idx_val'; \
+         CREATE OR REPLACE VIEW fugue_ag.b_lit_v AS SELECT id FROM fugue_ag.b_lit WHERE tag = 'lit_view_val';",
+    )
+    .await;
+    let sens_lit = f.save(pg_draft("b-sens-lit", port, "postgres", "dev", vec!["fugue_ag.b_secret.pin"]), pw).await.unwrap();
+    let lt =
+        f.db.agent_schema(AgentSchemaReq {
+            conn_id: &sens_lit.id,
+            workspace_id: WS,
+            schema: Some("fugue_ag"),
+            table: Some("b_lit"),
+            ddl: true,
+            refresh: false,
+            limits: AgentLimits { timeout: Duration::from_secs(10), ..AgentLimits::default() },
+            mask: None,
+            cancel: CancellationToken::new(),
+        })
+        .await
+        .unwrap();
+    let AgentSchemaData::Table { description, ddl } = lt.data else { panic!("expected table") };
+    let ddl_text = ddl.unwrap().text;
+    for leak in ["lit_default_val", "lit_check_val", "lit_idx_val"] {
+        assert!(!ddl_text.contains(leak), "DDL leaked literal {leak}: {ddl_text}");
+    }
+    let tag_col = description.columns.iter().find(|c| c.name.name == "tag").unwrap();
+    assert!(!tag_col.default_expression.contains("lit_default_val"), "{}", tag_col.default_expression);
+    let lv =
+        f.db.agent_schema(AgentSchemaReq {
+            conn_id: &sens_lit.id,
+            workspace_id: WS,
+            schema: Some("fugue_ag"),
+            table: Some("b_lit_v"),
+            ddl: true,
+            refresh: false,
+            limits: AgentLimits { timeout: Duration::from_secs(10), ..AgentLimits::default() },
+            mask: None,
+            cancel: CancellationToken::new(),
+        })
+        .await
+        .unwrap();
+    let AgentSchemaData::Table { ddl: vddl, .. } = lv.data else { panic!("expected view") };
+    assert!(!vddl.unwrap().text.contains("lit_view_val"));
+
+    // 5. Expression index columns use mask_sql (hides URL credentials even without sensitive patterns).
+    exec_ok(
+        f,
+        admin_sid,
+        "CREATE TABLE IF NOT EXISTS fugue_ag.b_expr (id int PRIMARY KEY, tag text); \
+         CREATE INDEX IF NOT EXISTS b_expr_url_idx ON fugue_ag.b_expr ((tag || 'postgres://u:idx_expr_pw@db.local/app'));",
+    )
+    .await;
+    let ex =
+        f.db.agent_schema(AgentSchemaReq {
+            conn_id: &modest_dev.id,
+            workspace_id: WS,
+            schema: Some("fugue_ag"),
+            table: Some("b_expr"),
+            ddl: false,
+            refresh: false,
+            limits: AgentLimits::default(),
+            mask: None,
+            cancel: CancellationToken::new(),
+        })
+        .await
+        .unwrap();
+    let AgentSchemaData::Table { description: ex_desc, .. } = ex.data else { panic!("expected b_expr") };
+    let url_ix = ex_desc.indexes.iter().find(|i| i.name == "b_expr_url_idx").unwrap();
+    assert!(!url_ix.columns.join(" ").contains("idx_expr_pw"), "index columns leaked URL secret: {:?}", url_ix.columns);
 }

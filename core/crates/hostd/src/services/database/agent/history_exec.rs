@@ -1,16 +1,17 @@
 //! Phase 1 (card preparation) and phase 2 (single-use ticket consumption and read) for
 //! `fugue_db_history`. Kept separate from `mod.rs` so each file stays under 400 lines.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_database::Connection;
+use fugue_database::{AgentHistoryReq, Connection};
 use fugue_interaction::Spec;
 use fugue_platform::errcode::Code;
 use tokio_util::sync::CancellationToken;
 
 use super::history::{
-    build_history_card, connection_unchanged, format_history, HistoryArgs, TicketState, DB_HISTORY_TOOL, MSG_HISTORY_CONN_CHANGED,
-    MSG_HISTORY_DENIED, MSG_HISTORY_EXPIRED, MSG_HISTORY_UNUSABLE, MSG_HISTORY_WITHDRAWN,
+    build_history_card, connection_unchanged, format_history, HistoryArgs, TicketState, DB_HISTORY_TOOL, MSG_HISTORY_BLOCKED,
+    MSG_HISTORY_CONN_CHANGED, MSG_HISTORY_DENIED, MSG_HISTORY_EXPIRED, MSG_HISTORY_UNUSABLE, MSG_HISTORY_WITHDRAWN,
 };
 use super::{err_result, refusal_of, refusal_result, AgentCaller, AgentToolResult, DbAgentTools, PreparedCall};
 
@@ -23,15 +24,26 @@ impl DbAgentTools {
         text_mask: &fugue_database::AgentTextMask,
         cancel: CancellationToken,
     ) -> AgentToolResult {
-        let role_note = match self.db.agent_role_check(&conn.id, &caller.workspace_id, self.limits, cancel).await {
+        let role_note = match self.db.agent_role_check(&conn.id, &caller.workspace_id, self.limits, cancel.clone()).await {
             Ok(note) => note,
             Err(e) => return refusal_result(refusal_of(e)),
         };
-        let entries = match self.db.list_history_own(&conn.id, &caller.workspace_id, &caller.session_id, &args.search, args.limit).await {
+        let req = AgentHistoryReq {
+            connection_id: &conn.id,
+            workspace_id: &caller.workspace_id,
+            caller_session_id: &caller.session_id,
+            scope_all: false,
+            has_sensitive_patterns: !conn.settings.sensitive_columns.is_empty(),
+            search: &args.search,
+            limit: args.limit,
+            mask: Some(Arc::clone(text_mask)),
+            cancel,
+        };
+        let entries = match self.db.list_history_agent(req).await {
             Ok(list) => list,
             Err(e) => return refusal_result(refusal_of(e)),
         };
-        let (content, structured) = format_history(entries, conn, &caller.session_id, text_mask, role_note, self.limits.bytes);
+        let (content, structured) = format_history(entries, role_note, self.limits.bytes);
         AgentToolResult { content, structured, is_error: false, result_code: "ok" }
     }
 
@@ -97,13 +109,14 @@ impl DbAgentTools {
     }
 
     async fn execute_history_ticket_inner(&self, caller: &AgentCaller, ticket_id: &str, cancel: CancellationToken) -> AgentToolResult {
-        let Some(ticket) = self.tickets.consume(ticket_id, &caller.session_id, None) else {
+        let Some(ticket) = self.tickets.consume(ticket_id, &caller.session_id) else {
             return err_result(Code::PermissionDenied, MSG_HISTORY_UNUSABLE, None);
         };
         match ticket.state {
             TicketState::Denied => return err_result(Code::PermissionDenied, MSG_HISTORY_DENIED, None),
             TicketState::Withdrawn => return err_result(Code::FailedPrecondition, MSG_HISTORY_WITHDRAWN, None),
             TicketState::Expired => return err_result(Code::DeadlineExceeded, MSG_HISTORY_EXPIRED, None),
+            TicketState::Blocked => return err_result(Code::FailedPrecondition, MSG_HISTORY_BLOCKED, None),
             TicketState::Unusable | TicketState::Pending => return err_result(Code::PermissionDenied, MSG_HISTORY_UNUSABLE, None),
             TicketState::Approved => {}
         }
@@ -125,18 +138,29 @@ impl DbAgentTools {
         if let Err(refusal) = Self::refuse_mysql(&current) {
             return refusal_result(refusal);
         }
-        let role_note = match self.db.agent_role_check(&current.id, &caller.workspace_id, self.limits, cancel).await {
+        let role_note = match self.db.agent_role_check(&current.id, &caller.workspace_id, self.limits, cancel.clone()).await {
             Ok(note) => note,
             Err(e) => return refusal_result(refusal_of(e)),
         };
-        let entries = match self.db.list_history(&current.id, &caller.workspace_id, &ticket.args.search, ticket.args.limit).await {
+        let req = AgentHistoryReq {
+            connection_id: &current.id,
+            workspace_id: &caller.workspace_id,
+            caller_session_id: &caller.session_id,
+            scope_all: true,
+            has_sensitive_patterns: !current.settings.sensitive_columns.is_empty(),
+            search: &ticket.args.search,
+            limit: ticket.args.limit,
+            mask: Some(text_mask),
+            cancel,
+        };
+        let entries = match self.db.list_history_agent(req).await {
             Ok(list) => list,
             Err(e) => return refusal_result(refusal_of(e)),
         };
         if self.vault.snapshot() != admitted {
             return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
         }
-        let (content, structured) = format_history(entries, &current, &caller.session_id, &text_mask, role_note, self.limits.bytes);
+        let (content, structured) = format_history(entries, role_note, self.limits.bytes);
         AgentToolResult { content, structured, is_error: false, result_code: "ok" }
     }
 }
