@@ -1,6 +1,8 @@
 //! The settings of the form by name, and the changes it takes.
 
-use fugue_store::{DbAuth, DbEngine, DbParsedUrl, DbSaveMode, DbScope, DbSslMode};
+use fugue_store::{DbAuth, DbConnection, DbEngine, DbParsedUrl, DbSaveMode, DbScope, DbSslMode};
+
+use crate::secret_state::{Lost, SecretKind};
 
 /// The tabs of the form.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -13,7 +15,6 @@ pub enum Tab {
 }
 
 /// A setting of the form. Some are only ever named: the agent UI layer (FUG-514) fills the form by these names.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Field {
     Name,
@@ -111,6 +112,31 @@ pub enum Edit {
     Sensitive(String),
     /// What the host read in a pasted URL.
     Url(Box<DbParsedUrl>),
-    /// The host no longer holds the password of the pasted URL.
-    UrlPasswordLost,
+    /// The secret fields were emptied under the user: by a lock, or the slot going away.
+    Gone(Lost),
+    /// Secrets that were sent and are not kept.
+    NotKept {
+        password: bool,
+        key_password: bool,
+        why: Lost,
+    },
+    /// The user read what was said of a lost secret and wants it gone.
+    Dismiss(SecretKind),
+    /// A save left, or answered.
+    Saving(bool),
+    /// The new connection was saved under this id, and its record is not here yet.
+    Stored(String),
+    /// A newer saved record under a form with changes; see `Draft::follow`.
+    Record {
+        record: Box<DbConnection>,
+        untouched: bool,
+    },
+}
+
+impl Edit {
+    /// What the app tells the form, as opposed to what a person (or an agent) fills in: these also apply while a
+    /// save is on its way.
+    pub(crate) fn is_of_the_app(&self) -> bool {
+        matches!(self, Self::Gone(_) | Self::NotKept { .. } | Self::Saving(_) | Self::Record { .. } | Self::Stored(_))
+    }
 }

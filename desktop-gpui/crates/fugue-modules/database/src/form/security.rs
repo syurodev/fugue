@@ -1,19 +1,16 @@
 //! The SSH & SSL tab: the tunnel the connection goes through and how it is encrypted.
 
-use fugue_store::{DbRead, DbScope, DbSshChoice, DbStatus};
+use fugue_store::{DbRead, DbScope, DbSshChoice, DbSslMode, DbStatus};
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Entity, SharedString, Window};
-use gpui_component::v_flex;
-use ui_kit::{
-    button, checkbox, field_error, field_row, select, shown_file_name, text_input, Banner, BannerTone, ButtonKind, ControlSize, FormField,
-    PathField,
-};
+use gpui::{AnyElement, Context, SharedString, Window};
+use gpui_component::{v_flex, Disableable as _};
+use ui_kit::{button, checkbox, field_row, select, shown_file_name, text_input, Banner, BannerTone, ButtonKind, ControlSize, FormField};
 
 use super::inputs::Choice;
-use super::sign_in::STORED_LEFT;
 use super::Form;
 use crate::engines::engine;
 use crate::fields::{Edit, Field};
+use crate::secret_state::SecretKind;
 use crate::words::ssl_help;
 
 /// The rows of the SSH drop-down: none first, then the host's, and the saved one when the host no longer has it.
@@ -52,45 +49,57 @@ impl Form {
         if !row.ssl {
             return column.into_any_element();
         }
-        let mode = select(&self.inputs.ssl, ControlSize::Default).accessibility_label("SSL Mode");
-        let column = column.child(FormField::new("SSL Mode", mode).help(ssl_help(self.draft.ssl_mode))).child(self.path_row(
-            &self.inputs.ca,
-            Field::CaPath,
-            cx,
-        ));
+        let (busy, off) = (self.draft.saving, self.draft.ssl_mode == DbSslMode::Disable);
+        let mode = select(&self.inputs.ssl, ControlSize::Default).accessibility_label("SSL Mode").disabled(busy);
+        // What saving with SSL off would take away is said before it does.
+        let takes = off && (!self.base.cert_path.is_empty() || !self.base.ca_path.is_empty() || self.base.has_key_password);
+        let help =
+            if takes { "No encryption. Saving removes the certificate files and the key password." } else { ssl_help(self.draft.ssl_mode) };
+        let column = column.child(self.at(Field::SslMode, FormField::new("SSL Mode", mode).help(help)));
+        if off {
+            return column.into_any_element();
+        }
+        let column = column.child(self.at(Field::CaPath, self.inputs.ca.clone()));
         if !row.client_cert {
             return column.into_any_element();
         }
-        let key_password = text_input(&self.inputs.key_password, ControlSize::Default)
+        let cert = self.at(Field::CertPath, self.inputs.cert.clone());
+        let key = self.at(Field::KeyPath, self.inputs.key.clone());
+        column.child(field_row(stacked, [(0.5, cert), (0.5, key)])).children(self.key_password(cx)).into_any_element()
+    }
+
+    /// The key's password, where the connection takes one.
+    fn key_password(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.draft.takes_key_password() {
+            return None;
+        }
+        let busy = self.draft.saving;
+        let input = text_input(&self.inputs.key_password, ControlSize::Default)
             .aria_label("Client Key Password")
-            .disabled(self.draft.clear_key_password);
+            .disabled(busy || self.draft.clear_key_password);
+        let words = self.draft.key_password_words(&self.base);
+        let field = FormField::new("Client Key Password", input).error(words.error);
+        let field = match words.help {
+            Some(help) => field.help(help),
+            None => field,
+        };
+        let field = self.dismissable(field, words.dismiss, SecretKind::KeyPassword, cx);
         let remove = (self.draft.saved() && self.draft.has_key_password).then(|| {
             let form = cx.entity().downgrade();
             let change = move |on: bool, window: &mut Window, cx: &mut gpui::App| {
                 form.update(cx, |form, cx| {
                     if on {
-                        form.empty_secrets(window, cx);
+                        form.empty_secret(SecretKind::KeyPassword, window, cx);
                     }
-                    form.edit(Edit::ClearKeyPassword(on), cx);
-                    form.sync_selects(window, cx);
+                    form.edit(Edit::ClearKeyPassword(on), window, cx);
                 })
                 .ok();
             };
             let label = "Remove the Stored Key Password";
-            checkbox("database-clear-key-password", label, self.draft.clear_key_password, ControlSize::Compact, change)
+            checkbox("database-clear-key-password", label, self.draft.clear_key_password, ControlSize::Compact, change).disabled(busy)
         });
-        let cert = self.path_row(&self.inputs.cert, Field::CertPath, cx);
-        let key = self.path_row(&self.inputs.key, Field::KeyPath, cx);
-        column
-            .child(field_row(stacked, [(0.5, cert), (0.5, key)]))
-            .child(self.key_password_field(key_password))
-            .children(remove)
-            .into_any_element()
-    }
-
-    /// A path field with the error of its setting under it.
-    fn path_row(&self, path: &Entity<PathField>, field: Field, cx: &gpui::App) -> AnyElement {
-        v_flex().w_full().gap_1().child(path.clone()).children(self.error(field, cx).map(|text| field_error(text, cx))).into_any_element()
+        let field = self.at(Field::KeyPassword, field);
+        Some(v_flex().w_full().gap_3().child(field).children(remove).into_any_element())
     }
 
     fn tunnel(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -100,7 +109,7 @@ impl Form {
             _ => None,
         });
         let none_yet = read.and_then(DbRead::value).is_some_and(Vec::is_empty);
-        let drop_down = select(&self.inputs.ssh, ControlSize::Default).accessibility_label("SSH Tunnel");
+        let drop_down = select(&self.inputs.ssh, ControlSize::Default).accessibility_label("SSH Tunnel").disabled(self.draft.saving);
         let help = if none_yet {
             "There is no SSH configuration yet."
         } else if self.draft.ssh_config_id.is_empty() {
@@ -108,24 +117,10 @@ impl Form {
         } else {
             "The connection goes through this SSH server to reach the database."
         };
-        let field = FormField::new("SSH Tunnel", drop_down).help(help).error(self.error(Field::SshConfig, cx));
+        let field = self.at(Field::SshConfig, FormField::new("SSH Tunnel", drop_down).help(help).error(self.error(Field::SshConfig)));
         let retry = button("database-ssh-retry", "Retry", ButtonKind::Secondary, ControlSize::Compact)
             .on_click(cx.listener(|this, _, _, cx| this.retry_reads(cx)));
         let banner = failed.map(|message| Banner::new(BannerTone::Danger, message).title("SSH configurations").trailing(retry));
         v_flex().w_full().gap_2().child(field).children(banner).into_any_element()
-    }
-
-    /// Says what becomes of a stored key password, when there is one.
-    fn key_password_field(&self, input: impl IntoElement) -> FormField {
-        let field = FormField::new("Client Key Password", input);
-        let stored = self.draft.has_key_password && !self.draft.clear_key_password && !self.draft.key_password_typed;
-        if !stored {
-            return field.help("Only for a key that is encrypted.");
-        }
-        if self.draft.keeps_stored(&self.base) {
-            field.help("Leave empty to keep the stored password.")
-        } else {
-            field.help(STORED_LEFT)
-        }
     }
 }

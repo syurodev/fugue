@@ -4,6 +4,14 @@ fn list(entries: &[&str]) -> Vec<String> {
     entries.iter().map(|e| (*e).to_owned()).collect()
 }
 
+fn shown(filter: &[String], name: &str, database: &str) -> bool {
+    marks(filter, [name], database)[0].shown
+}
+
+fn held_by_pattern<'a>(filter: &'a [String], name: &str, database: &str) -> Option<&'a str> {
+    marks(filter, [name], database)[0].pattern
+}
+
 fn toggle(filter: &[&str], name: &str, on: bool) -> Vec<String> {
     toggled(&list(filter), &list(&["public", "audit", "tmp"]), "", name, on)
 }
@@ -44,4 +52,23 @@ fn patterns_match_as_the_host_matches_them() {
     let filter = list(&["public", "pub*", "x*"]);
     assert_eq!(held_by_pattern(&filter, "public", ""), Some("pub*"));
     assert_eq!(held_by_pattern(&list(&["public"]), "public", ""), None);
+}
+
+#[test]
+fn a_name_written_with_its_database_is_that_schemas_box_and_not_an_entry_of_its_own() {
+    let filter = list(&["orders.public", "shop.audit", "gone", "tmp_*"]);
+    assert!(shown(&filter, "public", "orders"));
+    assert!(!shown(&filter, "public", "shop"));
+    assert_eq!(own_entries(&filter, ["public", "audit"], "orders"), [1, 2, 3]);
+    assert_eq!(toggled(&filter, &list(&["public", "audit"]), "orders", "public", false), ["shop.audit", "gone", "tmp_*"]);
+}
+
+#[test]
+fn hiding_one_of_many_writes_every_other_name() {
+    let all: Vec<String> = (0..2_000).map(|n| format!("app_{n}")).collect();
+    let hidden = toggled(&[], &all, "", "app_7", false);
+    assert_eq!(hidden.len(), 1_999);
+    let shown = marks(&hidden, all.iter().map(String::as_str), "").into_iter().filter(|mark| mark.shown).count();
+    assert_eq!(shown, 1_999);
+    assert_eq!(toggled(&hidden, &all, "", "app_7", true), Vec::<String>::new());
 }

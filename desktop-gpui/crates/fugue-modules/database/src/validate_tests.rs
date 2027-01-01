@@ -39,7 +39,8 @@ fn name_host_port_user_and_label_are_required() {
         assert!(wrong(&draft, field), "{field:?}");
     }
     assert!(wrong(&with([Edit::Host("user@host/db".into())]), Field::Host));
-    assert!(!wrong(&with([Edit::SignIn(DbAuth::NoAuth), Edit::User(String::new())]), Field::User));
+    // The host wants a user with no sign-in too.
+    assert!(wrong(&with([Edit::SignIn(DbAuth::NoAuth), Edit::User(String::new())]), Field::User));
 }
 
 #[test]
@@ -83,9 +84,91 @@ fn a_test_needs_no_name_and_no_label() {
     let mut draft = Draft::new("");
     draft.apply(Edit::Host("db.example.internal".into()));
     draft.apply(Edit::User("app".into()));
-    let stopping: Errors = errors(&draft, &[]).into_iter().filter(|(field, _)| stops_test(*field)).collect();
-    assert_eq!(stopping, Errors::new());
-    assert!(stops_test(Field::Host) && stops_test(Field::KeyPath));
+    assert_eq!(test_errors(&draft, &[]), Errors::new());
+}
+
+#[test]
+fn a_test_stops_for_what_the_host_would_refuse_of_a_name_a_label_a_comment_or_a_filter() {
+    let stops = |edit: Edit, field: Field| error_of(&test_errors(&with([edit]), &[]), field).is_some();
+    assert!(stops(Edit::Name("a\u{202e}b".into()), Field::Name));
+    assert!(stops(Edit::EnvLabel("perf lab".into()), Field::EnvLabel));
+    assert!(stops(Edit::Comment("x".repeat(1001)), Field::Comment));
+    assert!(stops(Edit::Schemas(vec!["a".into(); MAX_FILTER_ENTRIES + 1]), Field::Schemas));
+    // The shape of a sensitive column is the form's rule: the host takes it.
+    assert!(!stops(Edit::Sensitive("users.email".into()), Field::Sensitive));
+    assert!(stops(Edit::Sensitive("x".repeat(513)), Field::Sensitive));
+}
+
+#[test]
+fn a_test_with_the_stored_password_to_be_removed_asks_for_one() {
+    let removing = with([Edit::ClearPassword(true)]);
+    assert_eq!(error_of(&test_errors(&removing, &[]), Field::Password), Some(PASSWORD_TO_TEST));
+    assert_eq!(error_of(&errors(&removing, &[]), Field::Password), None, "a save may remove it");
+    let typed = with([Edit::ClearPassword(true), Edit::Password(true)]);
+    assert_eq!(error_of(&test_errors(&typed, &[]), Field::Password), None);
+}
+
+#[test]
+fn a_comment_is_counted_in_characters_and_keeps_line_breaks() {
+    assert!(!wrong(&with([Edit::Comment("\u{e9}".repeat(1000))]), Field::Comment));
+    assert!(wrong(&with([Edit::Comment("\u{e9}".repeat(1001))]), Field::Comment));
+    assert!(!wrong(&with([Edit::Comment("one\r\ntwo\n\tthree".into())]), Field::Comment));
+    assert!(wrong(&with([Edit::Comment("a\u{200b}b".into())]), Field::Comment));
+}
+
+#[test]
+fn a_label_uses_the_hosts_alphabet_after_lower_casing() {
+    assert!(!wrong(&with([Edit::EnvLabel(" Perf_2.Lab-A ".into())]), Field::EnvLabel));
+    for label in ["perf lab", "d\u{e9}v", "a/b"] {
+        assert!(wrong(&with([Edit::EnvLabel(label.into())]), Field::EnvLabel), "{label}");
+    }
+}
+
+#[test]
+fn a_host_uses_the_hosts_characters() {
+    for host in ["db.example.internal", "db_1", "::1", "fe80::1", "10.0.0.1"] {
+        assert!(!wrong(&with([Edit::Host(host.into())]), Field::Host), "{host}");
+    }
+    for host in ["-db", "d b", "[::1]", "db.example.internal:5432", "d\u{e9}", "a%b"] {
+        assert!(wrong(&with([Edit::Host(host.into())]), Field::Host), "{host}");
+    }
+    assert!(wrong(&with([Edit::Host("a".repeat(254))]), Field::Host));
+}
+
+#[test]
+fn a_certificate_path_is_absolute_or_under_home_while_ssl_is_on() {
+    for path in ["/etc/ssl/ca.pem", "~/certs/ca.pem"] {
+        assert!(!wrong(&with([Edit::CaPath(path.into())]), Field::CaPath), "{path}");
+    }
+    for path in ["ca.pem", "~ca.pem", "./ca.pem", "/tmp/a\nb"] {
+        assert!(wrong(&with([Edit::CaPath(path.into())]), Field::CaPath), "{path:?}");
+    }
+    // With SSL off the host keeps no path, so none is wrong.
+    assert!(!wrong(&with([Edit::CaPath("ca.pem".into()), Edit::SslMode(DbSslMode::Disable)]), Field::CaPath));
+}
+
+#[test]
+fn a_user_and_a_database_are_at_most_128_bytes_with_nothing_hidden() {
+    assert!(!wrong(&with([Edit::User("u".repeat(128)), Edit::Database("d".repeat(128))]), Field::User));
+    assert!(wrong(&with([Edit::User("u".repeat(129))]), Field::User));
+    assert!(wrong(&with([Edit::Database("\u{e9}".repeat(65))]), Field::Database));
+    assert!(wrong(&with([Edit::User("a\u{feff}".into())]), Field::User));
+    assert!(wrong(&with([Edit::Database("a\u{7}".into())]), Field::Database));
+}
+
+#[test]
+fn a_name_has_nothing_hidden_and_a_schema_entry_is_bounded() {
+    assert!(wrong(&with([Edit::Name("Or\u{ad}ders".into())]), Field::Name));
+    assert!(!wrong(&with([Edit::Name("Orders \u{1F600}".into())]), Field::Name));
+    assert!(wrong(&with([Edit::Schemas(vec!["s".repeat(513)])]), Field::Schemas));
+}
+
+#[test]
+fn too_many_schema_names_are_said_at_once() {
+    let over = with([Edit::Schemas(vec!["a".into(); MAX_FILTER_ENTRIES + 1])]);
+    assert!(said_at_once(&over, Field::Schemas));
+    assert!(!said_at_once(&with([Edit::Schemas(vec!["a".into(); MAX_FILTER_ENTRIES])]), Field::Schemas));
+    assert!(!said_at_once(&over, Field::Host));
 }
 
 #[test]

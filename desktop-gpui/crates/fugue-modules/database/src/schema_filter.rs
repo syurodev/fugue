@@ -1,7 +1,9 @@
 //! Which schemas show under a connection's filter, as the host matches them. An empty filter shows everything; an
 //! entry is a name, `database.name`, or a pattern with `*`.
 
-pub fn is_pattern(entry: &str) -> bool {
+use std::collections::HashSet;
+
+fn is_pattern(entry: &str) -> bool {
     entry.contains('*')
 }
 
@@ -18,18 +20,58 @@ fn matches(pattern: &str, text: &str) -> bool {
     rest.ends_with(last)
 }
 
+/// The names a filter writes out, looked up and not searched, and its patterns: 2,000 schemas under a long
+/// filter stay cheap.
+struct Split<'a> {
+    names: HashSet<&'a str>,
+    patterns: Vec<&'a str>,
+}
+
+impl<'a> Split<'a> {
+    fn of(filter: &'a [String]) -> Self {
+        let (patterns, names): (Vec<&str>, Vec<&str>) = filter.iter().map(String::as_str).partition(|entry| is_pattern(entry));
+        Self { names: names.into_iter().collect(), patterns }
+    }
+
+    fn named(&self, name: &str, database: &str) -> bool {
+        self.names.contains(name) || self.names.contains(format!("{database}.{name}").as_str())
+    }
+
+    fn held(&self, name: &str, database: &str) -> Option<&'a str> {
+        self.patterns.iter().copied().find(|pattern| covers(pattern, name, database))
+    }
+}
+
+/// How one schema of the server stands under a filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark<'a> {
+    pub shown: bool,
+    /// The pattern that shows it: its box cannot turn it off, the pattern has to change.
+    pub pattern: Option<&'a str>,
+}
+
+/// The mark of each of `names`, the schemas of `database`.
+pub fn marks<'a, 'n>(filter: &'a [String], names: impl IntoIterator<Item = &'n str>, database: &str) -> Vec<Mark<'a>> {
+    let split = Split::of(filter);
+    let mark = |name: &str| {
+        let pattern = split.held(name, database);
+        Mark { shown: filter.is_empty() || pattern.is_some() || split.named(name, database), pattern }
+    };
+    names.into_iter().map(mark).collect()
+}
+
+/// The entries of the filter that no box of the server's list stands for: patterns, and names it did not list.
+pub fn own_entries<'a>(filter: &[String], names: impl IntoIterator<Item = &'a str>, database: &str) -> Vec<usize> {
+    let listed: HashSet<&str> = names.into_iter().collect();
+    let prefix = format!("{database}.");
+    let boxed = |entry: &str| listed.contains(entry) || entry.strip_prefix(&prefix).is_some_and(|name| listed.contains(name));
+    let own = filter.iter().enumerate().filter(|(_, entry)| is_pattern(entry) || !boxed(entry));
+    own.map(|(at, _)| at).collect()
+}
+
 fn covers(entry: &str, name: &str, database: &str) -> bool {
     let qualified = entry.contains('.') && (matches(entry, &format!("{database}.{name}")) || entry == name);
     qualified || matches(entry, name)
-}
-
-pub fn shown(filter: &[String], name: &str, database: &str) -> bool {
-    filter.is_empty() || filter.iter().any(|entry| covers(entry, name, database))
-}
-
-/// Whether a pattern shows this schema: its box cannot turn it off, the pattern has to change.
-pub fn held_by_pattern<'a>(filter: &'a [String], name: &str, database: &str) -> Option<&'a str> {
-    filter.iter().find(|entry| is_pattern(entry) && covers(entry, name, database)).map(String::as_str)
 }
 
 /// The filter after one schema of the unfiltered list `all` is ticked or unticked. It goes back to empty only
@@ -43,8 +85,8 @@ pub fn toggled(filter: &[String], all: &[String], database: &str, name: &str, on
     } else if !next.iter().any(|entry| entry == name) {
         next.push(name.to_owned());
     }
-    let pattern_shows = |schema: &str| patterns.iter().any(|p| covers(p, schema, database));
-    if patterns.is_empty() && all.iter().all(|schema| next.contains(schema) || pattern_shows(schema)) {
+    let written: HashSet<&str> = next.iter().map(String::as_str).collect();
+    if patterns.is_empty() && all.iter().all(|schema| written.contains(schema.as_str())) {
         return Vec::new();
     }
     next.extend(patterns.into_iter().cloned());

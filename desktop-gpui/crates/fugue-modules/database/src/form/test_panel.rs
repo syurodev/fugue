@@ -62,7 +62,8 @@ impl Form {
                 let words = if version.is_empty() { "Connected.".to_owned() } else { format!("Connected. Server {version}.") };
                 Some(Banner::new(BannerTone::Success, words))
             }
-            Some(_) => Some(Banner::new(BannerTone::Danger, "The test failed. See the step above.")),
+            // The failed step says it, in red with what to do.
+            Some(_) => None,
             None => call_failed.map(|message| Banner::new(BannerTone::Danger, message)),
         };
         let said = result.filter(|result| !result.ok && !result.server_message.is_empty()).map(|result| plain(&result.server_message));

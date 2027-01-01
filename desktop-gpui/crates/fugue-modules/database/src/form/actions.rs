@@ -2,57 +2,33 @@
 
 use fugue_store::{DatabaseEvent, DbFailure, DbOp, DbSave, DbStatus};
 use gpui::{Context, SharedString, Task, Window};
-use ui_kit::{open_dialog, shown_file_name, BannerTone, DialogSpec};
+use ui_kit::{open_dialog, shown_file_name, DialogSpec};
 
 use super::inputs::{is_blank, secret_of, set_text};
 use super::{Asked, Form, FormEvent, Saving, Test};
 use crate::fields::{Edit, Field};
+use crate::secret_state::{Lost, SecretKind};
 use crate::steps::expected;
-use crate::validate::{errors, stops_test, Errors};
-
-const PASSWORD_AGAIN: &str = "Enter the password again.";
-const SAVED_WITHOUT_PASSWORD: &str = "Saved without a password: the one from the URL was not kept. Enter it again, then save.";
 
 impl Form {
-    fn errors(&self, cx: &gpui::App) -> Errors {
-        let choices = self.store.read(cx).state().ssh_choices(&self.workspace.0).and_then(|read| read.value());
-        errors(&self.draft, choices.map_or(&[], Vec::as_slice))
-    }
-
-    /// Goes to the first setting that stops the action.
-    fn show_error(&mut self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_tab(field.tab(), cx);
-        let input = match field {
-            Field::Name => Some(&self.inputs.name),
-            Field::Host => Some(&self.inputs.host),
-            Field::Port => Some(&self.inputs.port),
-            Field::User => Some(&self.inputs.user),
-            _ => None,
-        };
-        if let Some(input) = input {
-            input.clone().update(cx, |input, cx| input.focus(window, cx));
-        }
-        // These stand at the foot of the General tab, out of sight from its top.
-        if matches!(field, Field::EnvLabel | Field::Comment) {
-            self.inputs.env.clone().update(cx, |select, cx| select.focus(window, cx));
-            self.scroll.scroll_to_bottom();
-        }
-    }
-
     fn fail(&mut self, failure: &DbFailure, cx: &mut Context<Self>) {
-        self.say(BannerTone::Danger, failure.message.into(), cx);
+        self.say_failed(failure.message, cx);
     }
 
-    /// The word on a whole action. It stands at the top of the tab, so the form goes there.
-    fn say(&mut self, tone: BannerTone, text: SharedString, cx: &mut Context<Self>) {
-        self.message = Some((tone, text));
+    /// How an action went wrong. It stands at the top of the tab, so the form goes there.
+    fn say_failed(&mut self, message: &'static str, cx: &mut Context<Self>) {
+        self.failure = Some(message.into());
         self.scroll.set_offset(Default::default());
         cx.notify();
     }
 
+    /// A saved connection with nothing changed has nothing to save; a new one can always be tried, which shows
+    /// what is missing.
     pub(super) fn can_save(&self, cx: &gpui::App) -> bool {
         let state = self.store.read(cx).state();
-        !self.gone && self.saving.is_none() && state.busy().is_none() && !state.is_withheld(&self.workspace.0)
+        let free = self.saving.is_none() && self.reading_url.is_none() && state.busy().is_none();
+        let changed = !self.draft.saved() || self.draft.is_dirty(&self.base);
+        free && changed && !self.gone && !state.is_withheld(&self.workspace.0)
     }
 
     pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -60,31 +36,47 @@ impl Form {
             return;
         }
         self.asked = Asked::Save;
-        if let Some((field, _)) = self.errors(cx).first() {
+        self.refresh(cx);
+        cx.notify();
+        if let Some((field, _)) = self.found.first() {
             return self.show_error(*field, window, cx);
         }
         let Some(connection) = self.draft.connection() else { return };
         let secrets = self.draft.secrets(secret_of(&self.inputs.password, cx), secret_of(&self.inputs.key_password, cx));
-        let sent_secret = secrets.password.is_some() || secrets.key_password.is_some() || !secrets.pending_id.is_empty();
+        let password = secrets.password.is_some() || !secrets.pending_id.is_empty();
+        let key_password = secrets.key_password.is_some();
         let save =
             DbSave { connection, secrets, clear_password: self.draft.clear_password, clear_key_password: self.draft.clear_key_password };
-        // Sent: the fields do not keep it, whatever comes of the save.
-        self.empty_secrets(window, cx);
-        self.sync_selects(window, cx);
-        self.message = None;
+        (self.failure, self.saved_note) = (None, false);
         let workspace = self.workspace.0.clone();
         match self.store.update(cx, |store, cx| store.save(&workspace, save, cx)) {
-            Ok(ticket) => self.saving = Some(Saving { ticket, sent_secret }),
-            Err(failure) => self.save_failed(&failure, sent_secret, cx),
+            Ok(ticket) => {
+                // Sent: the fields do not keep it, whatever comes of the save.
+                self.empty_secrets(window, cx);
+                self.draft.apply(Edit::Saving(true));
+                self.saving = Some(Saving { ticket, password, key_password });
+                self.sync_selects(window, cx);
+                self.sync_paths(cx);
+            }
+            // Nothing was sent, so the fields keep what they hold.
+            Err(failure) => self.fail(&failure, cx),
         }
-        cx.notify();
     }
 
-    fn save_failed(&mut self, failure: &DbFailure, sent_secret: bool, cx: &mut Context<Self>) {
+    fn save_failed(&mut self, failure: &DbFailure, saving: &Saving, window: &mut Window, cx: &mut Context<Self>) {
         // The host gives the password of a URL to one save only, also to one that then fails.
-        self.draft.apply(Edit::UrlPasswordLost);
-        let again = if sent_secret { format!("{} {PASSWORD_AGAIN}", failure.message) } else { failure.message.to_owned() };
-        self.say(BannerTone::Danger, again.into(), cx);
+        self.draft.apply(Edit::NotKept { password: saving.password, key_password: saving.key_password, why: Lost::SaveFailed });
+        self.say_failed(failure.message, cx);
+        let wrong = match (failure.code.as_str(), saving.password, saving.key_password) {
+            ("database.name_taken", ..) => Some(Field::Name),
+            ("database.db_not_found", ..) => Some(Field::Database),
+            (_, true, _) => Some(Field::Password),
+            (_, false, true) => Some(Field::KeyPassword),
+            _ => None,
+        };
+        if let Some(field) = wrong {
+            self.show_error(field, window, cx);
+        }
     }
 
     pub(super) fn told(&mut self, event: &DatabaseEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -96,14 +88,14 @@ impl Form {
                 DbOp::Duplicate if self.copying == Some(*ticket) => {
                     self.copying = None;
                     match result {
-                        Ok(id) => cx.emit(FormEvent::Open(id.clone())),
+                        Ok(id) => self.leave(FormEvent::Open(id.clone()), window, cx),
                         Err(failure) => self.fail(failure, cx),
                     }
                 }
                 DbOp::Delete if self.deleting == Some(*ticket) => {
                     self.deleting = None;
                     match result {
-                        Ok(_) => cx.emit(FormEvent::Back),
+                        Ok(_) => self.leave(FormEvent::Back, window, cx),
                         Err(failure) => self.fail(failure, cx),
                     }
                 }
@@ -112,10 +104,15 @@ impl Form {
             DatabaseEvent::UrlRead { ticket, result } if self.reading_url == Some(*ticket) => {
                 self.reading_url = None;
                 match result {
-                    Ok(parsed) => {
-                        self.edit(Edit::Url(parsed.clone()), cx);
-                        self.fill_server(window, cx);
+                    // Only a new connection takes a URL: one saved meanwhile keeps what it was saved with.
+                    Ok(parsed) if !self.draft.saved() => {
+                        self.edit(Edit::Url(parsed.clone()), window, cx);
+                        // The URL's own password is the one that counts.
+                        if self.draft.held.is_some() {
+                            self.empty_secret(SecretKind::Password, window, cx);
+                        }
                     }
+                    Ok(_) => {}
                     Err(failure) => self.url_error = Some(failure.message),
                 }
                 cx.notify();
@@ -127,46 +124,29 @@ impl Form {
 
     fn saved(&mut self, result: Result<&String, &DbFailure>, password_missing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saving) = self.saving.take() else { return };
+        self.draft.apply(Edit::Saving(false));
+        self.sync_paths(cx);
         let id = match result {
             Ok(id) => id.clone(),
-            Err(failure) => return self.save_failed(failure, saving.sent_secret, cx),
+            Err(failure) => return self.save_failed(failure, &saving, window, cx),
         };
-        let state = self.store.read(cx).state();
-        if let Some(record) = state.connection(&self.workspace.0, &id).and_then(|read| read.value()).cloned() {
-            self.load(record, window, cx);
+        match self.store.read(cx).state().detailed(&self.workspace.0, &id).cloned() {
+            Some(record) => self.load(record, window, cx),
+            None => self.became(id),
         }
-        let (tone, text) = if password_missing { (BannerTone::Warning, SAVED_WITHOUT_PASSWORD) } else { (BannerTone::Success, "Saved.") };
-        self.say(tone, text.into(), cx);
+        if password_missing {
+            self.draft.apply(Edit::NotKept { password: true, key_password: false, why: Lost::UrlNotKept });
+            self.show_error(Field::Password, window, cx);
+        } else {
+            self.saved_note = true;
+        }
         self.ensure_reads(cx);
-    }
-
-    /// The fields a read URL fills.
-    fn fill_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.draft.clone();
-        for (input, text) in [
-            (&self.inputs.host, &draft.host),
-            (&self.inputs.port, &draft.port),
-            (&self.inputs.user, &draft.user),
-            (&self.inputs.database, &draft.database),
-            (&self.inputs.url, &draft.url),
-        ] {
-            set_text(&input.clone(), text, window, cx);
-        }
-        for (path, text) in [(&self.inputs.ca, &draft.ca_path), (&self.inputs.cert, &draft.cert_path), (&self.inputs.key, &draft.key_path)]
-        {
-            path.clone().update(cx, |path, cx| path.set_value(text.clone(), window, cx));
-        }
-        // It has no password in it, so it can be read.
-        self.inputs.url.clone().update(cx, |input, cx| input.set_masked(false, window, cx));
-        if draft.held.is_some() {
-            set_text(&self.inputs.password.clone(), "", window, cx);
-        }
-        self.sync_selects(window, cx);
+        cx.notify();
     }
 
     /// Sends the pasted URL to the host, which keeps its password, and empties the field.
     pub(super) fn read_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reading_url.is_some() || is_blank(&self.inputs.url, cx) {
+        if self.reading_url.is_some() || self.draft.saving || self.draft.saved() || is_blank(&self.inputs.url, cx) {
             return;
         }
         let url = secret_of(&self.inputs.url, cx);
@@ -185,15 +165,17 @@ impl Form {
         if self.asked == Asked::Nothing {
             self.asked = Asked::Test;
         }
-        if let Some((field, _)) = self.errors(cx).into_iter().find(|(field, _)| stops_test(*field)) {
-            return self.show_error(field, window, cx);
+        self.refresh(cx);
+        cx.notify();
+        if let Some((field, _)) = self.stopping.first() {
+            return self.show_error(*field, window, cx);
         }
         let Some(connection) = self.draft.connection() else { return };
         // The fields keep the password: a save after the test still needs it.
         let secrets = self.draft.secrets(secret_of(&self.inputs.password, cx), secret_of(&self.inputs.key_password, cx));
         let workspace = self.workspace.0.clone();
         let steps = expected(&self.draft);
-        self.message = None;
+        self.failure = None;
         match self.store.update(cx, |store, cx| store.test(&workspace, connection, secrets, cx)) {
             Ok(ticket) => {
                 self.test = Some(Test { ticket, steps, shown: false });
@@ -201,7 +183,6 @@ impl Form {
             }
             Err(failure) => self.fail(&failure, cx),
         }
-        cx.notify();
     }
 
     pub(super) fn testing(&self, cx: &gpui::App) -> bool {
@@ -247,24 +228,17 @@ impl Form {
     /// Leaves the form, after asking when that would throw changes away.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.draft.is_dirty(&self.base) {
-            return self.close(window, cx);
+            return self.leave(FormEvent::Back, window, cx);
         }
         let spec = DialogSpec::confirm("Discard your changes?", "Discard Changes")
             .message("This connection has changes that are not saved. Leaving it throws them away.")
             .destructive();
         let form = cx.entity().downgrade();
         let submit = move |window: &mut Window, cx: &mut gpui::App| {
-            form.update(cx, |form, cx| form.close(window, cx)).ok();
+            form.update(cx, |form, cx| form.leave(FormEvent::Back, window, cx)).ok();
             Task::ready(Ok(()))
         };
         open_dialog(spec, submit, window, cx);
-    }
-
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.drop_test(cx);
-        self.empty_secrets(window, cx);
-        self.menu.clone().update(cx, |menu, cx| menu.close(window, cx));
-        cx.emit(FormEvent::Back);
     }
 
     pub(super) fn retry_reads(&mut self, cx: &mut Context<Self>) {

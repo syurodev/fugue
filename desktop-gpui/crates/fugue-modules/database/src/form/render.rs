@@ -2,14 +2,18 @@
 //! The slot may be narrow, so the width the form was given says whether fields share a row.
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, Window};
+use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, SegmentedTabs, TabItem, Tokens};
+use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, BannerTone, SegmentedTabs, TabItem, Tokens};
 
 use super::Form;
 use crate::fields::Tab;
-use crate::validate::{errors, warnings};
+use crate::validate::warnings;
+
+const LOCKED: &str = "The vault is locked, so this connection cannot be tested or saved.";
+const DELETED: &str = "This connection was deleted. Your changes cannot be saved to it.";
+const CHANGED: &str = "This connection was changed elsewhere. Saving replaces it.";
 
 /// Under this width, in design pixels, fields stand one under the other.
 const STACK_BELOW: f32 = 480.0;
@@ -45,12 +49,7 @@ fn keep_width(form: Entity<Form>) -> impl IntoElement {
 impl Form {
     fn tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         // A tab that holds a shown error says so with a mark.
-        let choices = self.store.read(cx).state().ssh_choices(&self.workspace.0).and_then(|read| read.value());
-        let wrong: Vec<Tab> = errors(&self.draft, choices.map_or(&[], Vec::as_slice))
-            .into_iter()
-            .filter(|(field, _)| self.says(*field))
-            .map(|(field, _)| field.tab())
-            .collect();
+        let wrong: Vec<Tab> = self.found.iter().filter(|(field, _)| self.error(*field).is_some()).map(|(field, _)| field.tab()).collect();
         let items = TABS.map(|(tab, id, label)| {
             let item = TabItem::new(tab, id, label);
             if wrong.contains(&tab) {
@@ -63,28 +62,36 @@ impl Form {
         h_flex().w_full().px_3().child(SegmentedTabs::new("database-tabs", items, self.tab, pick)).into_any_element()
     }
 
-    /// What is said over every tab: how the last action ended and what the settings risk.
-    fn notices(&self) -> Vec<AnyElement> {
-        let mut out: Vec<AnyElement> = Vec::new();
-        if let Some((tone, message)) = &self.message {
-            out.push(Banner::new(*tone, message.clone()).into_any_element());
+    /// What is said over every tab: what became of the record, how the last action failed and what the settings
+    /// risk.
+    fn notices(&self, cx: &gpui::App) -> Vec<AnyElement> {
+        let mut states: Vec<(BannerTone, SharedString)> = Vec::new();
+        if self.store.read(cx).state().is_withheld(&self.workspace.0) {
+            states.push((BannerTone::Warning, LOCKED.into()));
         }
-        out.extend(warnings(&self.draft).into_iter().map(|text| Banner::new(ui_kit::BannerTone::Warning, text).into_any_element()));
-        out
+        if self.gone {
+            states.push((BannerTone::Danger, DELETED.into()));
+        } else if self.changed_elsewhere && self.draft.is_dirty(&self.base) {
+            states.push((BannerTone::Warning, CHANGED.into()));
+        }
+        states.extend(self.failure.clone().map(|message| (BannerTone::Danger, message)));
+        states.extend(warnings(&self.draft).into_iter().map(|text| (BannerTone::Warning, text.into())));
+        states.into_iter().map(|(tone, text)| Banner::new(tone, text).into_any_element()).collect()
     }
 }
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let stacked = self.width > 0.0 && self.width < STACK_BELOW;
+        self.sync_paths(cx);
         let header = self.header(cx);
         let tabs = self.tabs(cx);
-        let notices = self.notices();
+        let notices = self.notices(cx);
         let tab = match self.tab {
             Tab::General => self.general(stacked, cx),
             Tab::Security => self.security(stacked, cx),
             Tab::Schemas => self.schemas(cx),
-            Tab::Advanced => self.advanced(cx),
+            Tab::Advanced => self.advanced(),
         };
         let line = Tokens::of(cx).border_subtle;
         let column = v_flex().w_full().max_w(px(FORM_MAX_W)).mx_auto().gap_3().px_3().pt_3().pb_4();

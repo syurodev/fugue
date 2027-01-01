@@ -11,6 +11,7 @@ use fugue_store::{DbAuth, DbConnection, DbEngine, DbSaveMode, DbScope, DbSslMode
 
 use crate::engines::engine;
 use crate::fields::Edit;
+use crate::secret_state::{Lost, SecretKind};
 
 /// The password of a pasted URL, which the host holds for the server it came with.
 #[derive(Clone, PartialEq, Eq)]
@@ -58,6 +59,11 @@ pub struct Draft {
     pub held: Option<Held>,
     /// An edit made the held password useless, so the form asks to type it.
     pub held_lost: bool,
+    /// A typed secret that is gone though nobody removed it: said at its field until typed again or dismissed.
+    pub password_lost: Option<Lost>,
+    pub key_password_lost: Option<Lost>,
+    /// A save is on its way: nothing changes until it answers, or the change would be lost under "Saved".
+    pub saving: bool,
     /// The SSL mode was chosen, so a change of host or tunnel no longer moves it.
     pub(crate) ssl_chosen: bool,
 }
@@ -135,6 +141,9 @@ impl Draft {
             url: String::new(),
             held: None,
             held_lost: false,
+            password_lost: None,
+            key_password_lost: None,
+            saving: false,
             ssl_chosen: true,
         }
     }
@@ -145,6 +154,9 @@ impl Draft {
 
     /// The one way to change the form.
     pub fn apply(&mut self, edit: Edit) {
+        if self.saving && !edit.is_of_the_app() {
+            return;
+        }
         let before = self.route();
         let held_before = self.held.clone();
         let (mut moved_server, mut chose_ssl) = (false, false);
@@ -158,6 +170,7 @@ impl Draft {
                 self.sign_in = auth;
                 if auth == DbAuth::NoAuth {
                     (self.password_typed, self.clear_password, self.held) = (false, false, None);
+                    (self.held_lost, self.password_lost, self.key_password_lost) = (false, None, None);
                 }
             }
             Edit::User(text) => self.user = text,
@@ -165,10 +178,12 @@ impl Draft {
                 self.password_typed = typed;
                 self.clear_password &= !typed;
                 self.held_lost &= !typed;
+                self.password_lost = self.password_lost.filter(|_| !typed);
             }
             Edit::ClearPassword(clear) => {
                 self.clear_password = clear;
                 self.password_typed &= !clear;
+                self.password_lost = self.password_lost.filter(|_| !clear);
             }
             Edit::SaveMode(mode) => self.save_mode = mode,
             Edit::Database(text) => self.database = text,
@@ -186,15 +201,30 @@ impl Draft {
             Edit::KeyPassword(typed) => {
                 self.key_password_typed = typed;
                 self.clear_key_password &= !typed;
+                self.key_password_lost = self.key_password_lost.filter(|_| !typed);
             }
             Edit::ClearKeyPassword(clear) => {
                 self.clear_key_password = clear;
                 self.key_password_typed &= !clear;
+                self.key_password_lost = self.key_password_lost.filter(|_| !clear);
             }
             Edit::Schemas(filter) => self.schema_filter = filter,
             Edit::Sensitive(text) => self.sensitive = text,
             Edit::Url(parsed) => return self.read_url(*parsed),
-            Edit::UrlPasswordLost => self.lose_held(),
+            Edit::Gone(why) => self.secrets_gone(why),
+            Edit::NotKept { password, key_password, why } => {
+                if password {
+                    (self.password_lost, self.held, self.held_lost) = (Some(why), None, false);
+                }
+                if key_password {
+                    self.key_password_lost = Some(why);
+                }
+            }
+            Edit::Dismiss(SecretKind::Password) => (self.password_lost, self.held_lost) = (None, false),
+            Edit::Dismiss(SecretKind::KeyPassword) => self.key_password_lost = None,
+            Edit::Saving(saving) => self.saving = saving,
+            Edit::Stored(id) => self.id = id,
+            Edit::Record { record, untouched } => return self.take_record(&record, untouched),
         }
         if moved_server && !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, !self.ssh_config_id.is_empty());
@@ -207,17 +237,46 @@ impl Draft {
         }
     }
 
+    /// The secret fields were emptied by something other than the user: what was in them is said to be gone.
+    fn secrets_gone(&mut self, why: Lost) {
+        if self.password_typed || self.held.is_some() {
+            (self.password_lost, self.held_lost) = (Some(why), false);
+        }
+        if self.key_password_typed {
+            self.key_password_lost = Some(why);
+        }
+        (self.password_typed, self.key_password_typed, self.held) = (false, false, None);
+        self.url.clear();
+    }
+
+    /// A newer saved record under a form with changes. A form whose settings are untouched (only a secret was
+    /// typed) takes the new ones; otherwise the user's stay, and only what the host says of the secrets moves.
+    fn take_record(&mut self, record: &DbConnection, untouched: bool) {
+        if !untouched {
+            (self.has_password, self.has_key_password) = (record.has_password, record.has_key_password);
+            return;
+        }
+        let was = std::mem::replace(self, Self::of(record));
+        (self.password_typed, self.key_password_typed) = (was.password_typed, was.key_password_typed);
+        (self.clear_password, self.clear_key_password) = (was.clear_password, was.clear_key_password);
+        (self.password_lost, self.key_password_lost) = (was.password_lost, was.key_password_lost);
+    }
+
+    /// Takes a newer saved record for a form with changes, and moves `saved` (what they are compared with) to it.
+    /// True when that record differs in a setting the form also holds, so saving would replace it.
+    pub(crate) fn follow(&mut self, saved: &mut Draft, record: DbConnection) -> bool {
+        let next = Self::of(&record);
+        let untouched = self.settings() == saved.settings();
+        let changed = !untouched && next.settings() != saved.settings();
+        self.apply(Edit::Record { record: Box::new(record), untouched });
+        *saved = next;
+        changed
+    }
+
     /// What decides which server a held password reaches.
     pub(crate) fn route(&self) -> (String, String, String, String) {
         let text = |t: &str| t.trim().to_owned();
         (text(&self.host), text(&self.port), self.ssh_config_id.clone(), self.ca_path.clone())
-    }
-
-    /// Whether the host still uses the secrets it stored for `saved`. Its rule: they follow only to the same
-    /// engine, server, user, sign-in, tunnel and certificate files, with SSL that checks no less.
-    pub(crate) fn keeps_stored(&self, saved: &Draft) -> bool {
-        let at = |d: &Draft| (d.engine, d.route(), d.user.trim().to_owned(), d.sign_in, d.cert_path.clone(), d.key_path.clone());
-        at(self) == at(saved) && rank(self.ssl_mode) >= rank(saved.ssl_mode)
     }
 
     fn lose_held(&mut self) {

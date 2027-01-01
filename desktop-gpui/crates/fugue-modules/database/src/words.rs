@@ -33,7 +33,6 @@ pub fn save_mode_help(mode: DbSaveMode) -> &'static str {
 
 /// The labels with a meaning of their own. Any other one is a custom label, which the host treats as `prod`.
 pub const ENV_PRESETS: [&str; 4] = ["dev", "uat", "stg", "prod"];
-pub const MAX_LABEL_CHARS: usize = 32;
 
 /// A label as the host stores it.
 pub fn normal_label(label: &str) -> String {

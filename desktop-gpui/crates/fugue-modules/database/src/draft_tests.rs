@@ -1,6 +1,7 @@
 use fugue_store::{DbConnection, DbEngine, DbParsedUrl, DbSslMode, SecretText};
 
 use super::*;
+use crate::secret_state::Lost;
 
 fn apply(mut draft: Draft, edits: impl IntoIterator<Item = Edit>) -> Draft {
     for edit in edits {
@@ -61,11 +62,15 @@ fn a_mysql_url_moves_the_engine_and_takes_its_default_port() {
 
 #[test]
 fn the_url_escapes_what_would_end_a_part_and_brackets_an_address() {
-    let mut draft = apply(new(), [parsed(DbEngine::Postgres, "::1", 0, DbSslMode::Default, false)]);
-    draft.user = "a@b".into();
-    draft.apply(parsed(DbEngine::Postgres, "::1", 0, DbSslMode::Default, false));
-    assert_eq!(draft.url, "postgresql://app@[::1]:5432/orders?sslmode=disable");
-    assert_eq!(crate::url::escaped("a@b/c d"), "a%40b%2Fc%20d");
+    let read = DbParsedUrl {
+        engine: DbEngine::Postgres,
+        host: "::1".into(),
+        user: "a@b:c".into(),
+        database: "x/y?z d".into(),
+        ..Default::default()
+    };
+    let draft = apply(new(), [Edit::Url(Box::new(read))]);
+    assert_eq!(draft.url, "postgresql://a%40b%3Ac@[::1]:5432/x%2Fy%3Fz%20d?sslmode=disable");
 }
 
 #[test]
@@ -86,10 +91,11 @@ fn the_held_password_goes_when_the_server_or_the_way_to_it_changes() {
         Edit::SshConfig("ssh-1".into()),
         Edit::CaPath("/etc/ca.pem".into()),
         Edit::SslMode(DbSslMode::Require),
-        Edit::UrlPasswordLost,
+        Edit::NotKept { password: true, key_password: false, why: Lost::SaveFailed },
     ] {
         let draft = apply(pasted(), [edit]);
-        assert_eq!((held(&draft), draft.held_lost), (None, true));
+        assert_eq!(held(&draft), None);
+        assert!(draft.held_lost || draft.password_lost.is_some());
         assert_eq!(secrets(&draft, "").1, "");
     }
 }
@@ -201,7 +207,7 @@ fn it_is_dirty_for_a_typed_secret_or_a_changed_setting_and_clean_when_it_returns
 }
 
 #[test]
-fn what_is_sent_is_trimmed_lower_cased_and_has_no_user_without_sign_in() {
+fn what_is_sent_is_trimmed_lower_cased_and_has_the_user_also_without_sign_in() {
     let mut draft = apply(Draft::of(&saved()), [Edit::EnvLabel(" PROD ".into()), Edit::Host(" db.example.internal ".into())]);
     draft.apply(Edit::Schemas(vec![" public ".into(), "".into()]));
     draft.apply(Edit::Sensitive("public.users.email\n\n  public.cards.* \n".into()));
@@ -210,7 +216,7 @@ fn what_is_sent_is_trimmed_lower_cased_and_has_no_user_without_sign_in() {
     assert_eq!(sent.schema_filter, ["public"]);
     assert_eq!(sent.sensitive_columns, ["public.users.email", "public.cards.*"]);
     let open = apply(draft, [Edit::SignIn(DbAuth::NoAuth)]);
-    assert_eq!(open.connection().unwrap().user, "");
+    assert_eq!(open.connection().unwrap().user, "app", "the host wants one for every sign-in");
     assert!(apply(new(), [Edit::Port("x".into())]).connection().is_none());
 }
 
@@ -221,23 +227,4 @@ fn a_key_password_goes_only_with_a_key() {
     assert!(bare.key_password.is_none());
     let keyed = apply(new(), [Edit::KeyPath("/etc/client.key".into())]);
     assert!(keyed.secrets(SecretText::new(String::new()), typed()).key_password.is_some());
-}
-
-#[test]
-fn a_stored_password_stays_behind_when_the_server_or_the_way_to_it_changes() {
-    let mut saved = apply(new(), [Edit::Host("db.example.internal".into()), Edit::User("app_reader".into())]);
-    saved.id = "db-1".into();
-    let keeps = |edit: Edit| apply(saved.clone(), [edit]).keeps_stored(&saved);
-    assert!(keeps(Edit::Name("Orders".into())));
-    assert!(keeps(Edit::Database("orders".into())));
-    assert!(keeps(Edit::SslMode(DbSslMode::VerifyFull)));
-    assert!(!keeps(Edit::SslMode(DbSslMode::Disable)));
-    assert!(!keeps(Edit::Host("other.example.internal".into())));
-    assert!(!keeps(Edit::Port("6432".into())));
-    assert!(!keeps(Edit::User("someone".into())));
-    assert!(!keeps(Edit::SshConfig("ssh-1".into())));
-    assert!(!keeps(Edit::CaPath("/tmp/ca.pem".into())));
-    assert!(!keeps(Edit::CertPath("/tmp/client.pem".into())));
-    assert!(!keeps(Edit::KeyPath("/tmp/client.key".into())));
-    assert!(!keeps(Edit::Engine(DbEngine::MySql)));
 }

@@ -1,5 +1,5 @@
-//! The fields of the form: creating them, what typing in each does to the draft, filling them from a draft and
-//! the reading and emptying of the secret ones.
+//! The fields of the form: creating them, what typing in each does to the draft, and the reading of the secret
+//! ones.
 
 use fugue_store::SecretText;
 use gpui::prelude::*;
@@ -10,7 +10,6 @@ use gpui_component::select::{SelectEvent, SelectState};
 use ui_kit::{PathField, PathFieldEvent, PickKind};
 
 use super::Form;
-use crate::draft::Draft;
 use crate::fields::{Edit, Field};
 use crate::words::{ENV_PRESETS, SSL_MODES};
 
@@ -59,6 +58,8 @@ pub(super) struct Inputs {
     pub ca: Entity<PathField>,
     pub cert: Entity<PathField>,
     pub key: Entity<PathField>,
+    /// The errors and the disabled state the path fields were last given.
+    pub paths_told: Option<([Option<&'static str>; 3], bool)>,
 }
 
 /// The text fields whose value is a setting, with the setting each is.
@@ -91,10 +92,11 @@ impl Inputs {
     pub fn new(window: &mut Window, cx: &mut Context<Form>) -> Self {
         let mut line =
             |placeholder: &'static str, masked: bool| cx.new(|cx| InputState::new(window, cx).masked(masked).placeholder(placeholder));
-        let (name, url) = (line("Orders", false), line("postgres://user:password@host:5432/database", true));
-        let (host, port, user) = (line("db.example.internal", false), line("5432", false), line("app_reader", false));
+        // A placeholder shows a format; an example of a name would read as one that is filled in.
+        let (name, url) = (line("", false), line("postgres://user:password@host:5432/database", true));
+        let (host, port, user) = (line("db.example.internal", false), line("5432", false), line("", false));
         let (password, key_password) = (line("", true), line("", true));
-        let (database, custom_label) = (line("The server's default", false), line("perf-lab", false));
+        let (database, custom_label) = (line("The server's default", false), line("e.g. perf-lab", false));
         let pattern = line("schema, database.schema or tmp_*", false);
         let mut area = |placeholder: &'static str, rows: usize| {
             cx.new(|cx| TextareaState::new(window, cx).auto_grow(rows, rows + 4).placeholder(placeholder))
@@ -127,6 +129,7 @@ impl Inputs {
             ca,
             cert,
             key,
+            paths_told: None,
         }
     }
 
@@ -164,7 +167,7 @@ impl Inputs {
                         Field::EnvLabel => Edit::EnvLabel(text),
                         _ => Edit::Name(text),
                     };
-                    this.edit(edit, cx);
+                    this.edit(edit, window, cx);
                 }
                 InputEvent::Blur => this.left(field, cx),
                 InputEvent::PressEnter { .. } => this.save(window, cx),
@@ -175,17 +178,17 @@ impl Inputs {
             out.push(cx.subscribe_in(input, window, move |this, input, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     let typed = !is_blank(input, cx);
-                    this.edit(if field == Field::Password { Edit::Password(typed) } else { Edit::KeyPassword(typed) }, cx);
+                    this.edit(if field == Field::Password { Edit::Password(typed) } else { Edit::KeyPassword(typed) }, window, cx);
                 }
                 InputEvent::PressEnter { .. } => this.save(window, cx),
                 _ => {}
             }));
         }
         for (area, field) in [(&self.comment, Field::Comment), (&self.sensitive, Field::Sensitive)] {
-            out.push(cx.subscribe(area, move |this, area, event: &InputEvent, cx| match event {
+            out.push(cx.subscribe_in(area, window, move |this, area, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
                     let text = area.read(cx).value().to_string();
-                    this.edit(if field == Field::Comment { Edit::Comment(text) } else { Edit::Sensitive(text) }, cx);
+                    this.edit(if field == Field::Comment { Edit::Comment(text) } else { Edit::Sensitive(text) }, window, cx);
                 }
                 InputEvent::Blur => this.left(field, cx),
                 _ => {}
@@ -216,7 +219,7 @@ impl Inputs {
                         _ => Edit::KeyPath(text),
                     };
                     this.touched.insert(field);
-                    this.edit(edit, cx);
+                    this.edit(edit, window, cx);
                 }
                 PathFieldEvent::Submitted => this.save(window, cx),
             }));
@@ -225,105 +228,23 @@ impl Inputs {
             let SelectEvent::Confirm(Some(value)) = event else { return };
             this.choose_label(value, window, cx);
         }));
-        out.push(cx.subscribe(&self.ssl, |this, _, event: &SelectEvent<Vec<Choice>>, cx| {
+        out.push(cx.subscribe_in(&self.ssl, window, |this, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
             let SelectEvent::Confirm(Some(value)) = event else { return };
             if let Some((mode, _)) = SSL_MODES.iter().find(|(mode, _)| format!("{mode:?}") == *value) {
-                this.edit(Edit::SslMode(*mode), cx);
+                this.edit(Edit::SslMode(*mode), window, cx);
             }
         }));
-        out.push(cx.subscribe(&self.ssh, |this, _, event: &SelectEvent<Vec<Choice>>, cx| {
+        out.push(cx.subscribe_in(&self.ssh, window, |this, _, event: &SelectEvent<Vec<Choice>>, window, cx| {
             let SelectEvent::Confirm(Some(value)) = event else { return };
-            this.edit(Edit::SshConfig(value.clone()), cx);
             this.touched.insert(Field::SshConfig);
+            this.edit(Edit::SshConfig(value.clone()), window, cx);
         }));
         out
     }
 }
 
-/// The value of the environment drop-down for a label.
-fn env_value(draft: &Draft, custom: bool) -> Option<String> {
-    let label = draft.env_label.as_str();
-    match label {
-        _ if custom => Some(CUSTOM.to_owned()),
-        "" => None,
-        _ if ENV_PRESETS.contains(&label) => Some(label.to_owned()),
-        _ => Some(CUSTOM.to_owned()),
-    }
-}
-
 impl Form {
-    /// Puts the draft into the fields and empties the secret ones. `set_value` tells nobody, so this changes
-    /// nothing in the draft.
-    pub(super) fn fill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.draft.clone();
-        self.touched.clear();
-        self.asked = super::Asked::Nothing;
-        self.url_error = None;
-        self.custom_label = !draft.env_label.is_empty() && !ENV_PRESETS.contains(&draft.env_label.as_str());
-        let custom = if self.custom_label { draft.env_label.as_str() } else { "" };
-        let texts = [
-            (&self.inputs.name, draft.name.as_str()),
-            (&self.inputs.host, &draft.host),
-            (&self.inputs.port, &draft.port),
-            (&self.inputs.user, &draft.user),
-            (&self.inputs.database, &draft.database),
-            (&self.inputs.custom_label, custom),
-            (&self.inputs.pattern, ""),
-        ];
-        let texts: Vec<(Entity<InputState>, String)> = texts.map(|(input, text)| (input.clone(), text.to_owned())).into();
-        for (input, text) in texts {
-            set_text(&input, &text, window, cx);
-        }
-        for (area, text) in [(self.inputs.comment.clone(), &draft.comment), (self.inputs.sensitive.clone(), &draft.sensitive)] {
-            let text = text.clone();
-            area.update(cx, |area, cx| area.set_value(text, window, cx));
-        }
-        let paths = [(self.inputs.ca.clone(), &draft.ca_path), (self.inputs.cert.clone(), &draft.cert_path)];
-        for (path, text) in paths.into_iter().chain([(self.inputs.key.clone(), &draft.key_path)]) {
-            let text = text.clone();
-            path.update(cx, |path, cx| path.set_value(text, window, cx));
-        }
-        self.empty_secrets(window, cx);
-        set_text(&self.inputs.url, &draft.url, window, cx);
-        self.sync_selects(window, cx);
-    }
-
-    /// The drop-downs and the placeholders follow the draft.
-    pub(super) fn sync_selects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let env = env_value(&self.draft, self.custom_label);
-        let ssl = format!("{:?}", self.draft.ssl_mode);
-        self.inputs.env.clone().update(cx, |select, cx| match env {
-            Some(value) => select.set_selected_value(&value, window, cx),
-            None => select.set_selected_index(None, window, cx),
-        });
-        self.inputs.ssl.clone().update(cx, |select, cx| select.set_selected_value(&ssl, window, cx));
-        let stored = |has: bool, clear: bool| if has && !clear { "Stored" } else { "" };
-        let password = stored(self.draft.has_password, self.draft.clear_password);
-        let key = stored(self.draft.has_key_password, self.draft.clear_key_password);
-        self.inputs.password.clone().update(cx, |input, cx| input.set_placeholder(password, window, cx));
-        self.inputs.key_password.clone().update(cx, |input, cx| input.set_placeholder(key, window, cx));
-        self.sync_ssh(window, cx);
-    }
-
-    pub(super) fn empty_secrets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for input in [self.inputs.password.clone(), self.inputs.key_password.clone(), self.inputs.url.clone()] {
-            set_text(&input, "", window, cx);
-            input.update(cx, |input, cx| input.set_masked(true, window, cx));
-        }
-        self.draft.apply(Edit::Password(false));
-        self.draft.apply(Edit::KeyPassword(false));
-    }
-
-    /// The vault locked: nothing secret stays, typed or held for a URL.
-    pub(super) fn forget_secrets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.empty_secrets(window, cx);
-        self.draft.apply(Edit::UrlPasswordLost);
-        self.draft.url.clear();
-        self.test = None;
-        self.menu.update(cx, |menu, cx| menu.close(window, cx));
-    }
-
-    fn left(&mut self, field: Field, cx: &mut Context<Self>) {
+    pub(super) fn left(&mut self, field: Field, cx: &mut Context<Self>) {
         self.touched.insert(field);
         cx.notify();
     }
@@ -332,11 +253,10 @@ impl Form {
         let custom = value == CUSTOM;
         self.custom_label = custom;
         let label = if custom { String::new() } else { value.to_owned() };
+        self.touched.insert(Field::EnvLabel);
+        self.edit(Edit::EnvLabel(label), window, cx);
         if custom {
-            set_text(&self.inputs.custom_label, "", window, cx);
             self.inputs.custom_label.update(cx, |input, cx| input.focus(window, cx));
         }
-        self.edit(Edit::EnvLabel(label), cx);
-        self.touched.insert(Field::EnvLabel);
     }
 }

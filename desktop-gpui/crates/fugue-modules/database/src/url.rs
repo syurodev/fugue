@@ -32,7 +32,10 @@ impl Draft {
         if !parsed.ssl_key_path.is_empty() {
             self.key_path = parsed.ssl_key_path;
         }
-        if parsed.password_present {
+        // The host never gives a URL's password to a connection through a tunnel.
+        if parsed.password_present && tunnel {
+            (self.held_lost, self.password_typed) = (true, false);
+        } else if parsed.password_present {
             let floor = match parsed.ssl_mode {
                 DbSslMode::Default => default_ssl(&self.host, tunnel),
                 mode => mode,

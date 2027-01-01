@@ -4,10 +4,23 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, FontWeight};
 use gpui_component::{h_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{button, icon_button, px, shown_file_name, ButtonKind, ControlSize, Tokens, TEXT_BODY};
+use ui_kit::{button, icon_button, lucide, px, shown_file_name, ButtonKind, ControlSize, Tokens, ICON_SM, TEXT_BODY, TEXT_SM};
 
 use super::Form;
 use crate::chip::env_chip;
+
+/// A quiet word that the save was made.
+fn saved_note(cx: &gpui::App) -> AnyElement {
+    let t = Tokens::of(cx);
+    let (tone, muted) = (t.tone_success.fg, t.fg_muted);
+    h_flex()
+        .flex_shrink_0()
+        .gap_1()
+        .items_center()
+        .child(lucide(Lucide::Check, ICON_SM, cx).text_color(tone))
+        .child(div().text_size(px(TEXT_SM)).text_color(muted).child("Saved"))
+        .into_any_element()
+}
 
 impl Form {
     pub(super) fn header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -32,6 +45,8 @@ impl Form {
             .child(div().min_w_0().truncate().text_size(px(TEXT_BODY)).font_weight(FontWeight::MEDIUM).text_color(fg).child(title))
             .when(!label.is_empty(), |row| row.child(div().flex_shrink_0().child(env_chip(&label, cx))));
         let busy = self.saving.is_some();
+        // Beside the button and in the name's room, so nothing moves when it comes or goes.
+        let done = self.saved_note.then(|| saved_note(cx));
         let save = button("database-save", "Save", ButtonKind::Primary, ControlSize::Compact)
             .loading(busy)
             .disabled(!self.can_save(cx))
@@ -46,6 +61,7 @@ impl Form {
             .py_2()
             .child(back)
             .child(name)
+            .children(done)
             .children((saved && !self.gone).then(|| self.record_actions(cx)))
             .child(save)
             .into_any_element()
