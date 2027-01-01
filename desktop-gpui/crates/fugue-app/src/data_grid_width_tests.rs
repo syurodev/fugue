@@ -55,8 +55,8 @@ fn drawn(text: &str, features: FontFeatures, cx: &App) -> f32 {
     shaper.shape_line(text.to_owned().into(), px(12.0), &[run], None).width.as_f32()
 }
 
-#[test]
-fn a_long_number_and_chinese_text_fit_the_columns_measured_for_them() {
+/// The column widths of a grid of `words`, measured by the real text system, and then what `check` says of them.
+fn measured(words: Vec<String>, check: impl FnOnce(f32, f32, &App)) {
     let platform = gpui_platform::current_platform(true);
     let mut cx = TestAppContext::build_with_text_system(TestDispatcher::new(0), None, platform.text_system());
     cx.update(|cx| {
@@ -64,13 +64,19 @@ fn a_long_number_and_chinese_text_fit_the_columns_measured_for_them() {
         ui_kit::load_fonts(cx);
         ui_kit::apply(ThemeMode::Light, cx);
     });
-    let words: Vec<String> = (0..50).map(chinese).collect();
-    let longest = chinese(30);
     let page = cx.new(|_| Page { words });
     let grid = cx.new(|cx| DataGrid::new(page, "Made-up", cx));
     let widths = grid.read_with(&cx, |grid, _| (ui_kit::column_width(grid, 0), ui_kit::column_width(grid, 1)));
     let (Some(number), Some(text)) = widths else { panic!("two columns") };
-    cx.update(|cx| {
+    cx.update(|cx| check(number, text, cx));
+    cx.quit();
+}
+
+#[test]
+fn a_long_number_and_chinese_text_fit_the_columns_measured_for_them() {
+    let words: Vec<String> = (0..50).map(chinese).collect();
+    let longest = chinese(30);
+    measured(words, |number, text, cx| {
         let tabular = FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)]));
         let (long, plain) = (drawn(LONG, tabular, cx), drawn(LONG, FontFeatures::default(), cx));
         assert!(long > plain, "tabular digits are the wider ones: {long} {plain}");
@@ -78,5 +84,17 @@ fn a_long_number_and_chinese_text_fit_the_columns_measured_for_them() {
         let widest = drawn(&longest, FontFeatures::default(), cx);
         assert!(text - AROUND >= widest && text - AROUND < widest + 12.0, "{text} for {widest}");
     });
-    cx.quit();
+}
+
+/// Right to left text, whose characters are narrow, beside a joined emoji, which is wide: one must not be measured by
+/// what the others taught.
+#[test]
+fn every_one_of_a_few_repeated_greetings_fits_its_column() {
+    const GREETINGS: [&str; 4] = ["مرحبا بالعالم", "שלום עולם", "Xin chào 👨\u{200D}👩\u{200D}👧", "hello"];
+    let words: Vec<String> = GREETINGS.iter().cycle().take(50).map(|word| (*word).to_owned()).collect();
+    measured(words, |_, text, cx| {
+        let drawn = GREETINGS.map(|word| drawn(word, FontFeatures::default(), cx));
+        let widest = drawn.into_iter().fold(0.0, f32::max);
+        assert!(text - AROUND >= widest && text - AROUND < widest + 12.0, "{text} for {drawn:?}");
+    });
 }
