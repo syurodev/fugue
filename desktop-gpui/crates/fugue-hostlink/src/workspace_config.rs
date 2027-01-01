@@ -122,10 +122,10 @@ pub struct WorkspaceDetail {
     pub pending: Option<PendingPolicy>,
 }
 
-/// A character that would let host text hide or reorder what the owner reads: a control, or a bidi mark, embedding,
-/// override or isolate.
+/// A character that would let host text hide or reorder what the owner reads: a control, a line or paragraph separator, or a
+/// bidi mark, embedding, override or isolate.
 fn hides_text(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    c.is_control() || matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Host text made safe to draw: each hiding character is written as a visible `\u{HEX}` (as `ltr` does for the
@@ -155,7 +155,7 @@ fn shown(text: String, max: usize) -> (String, bool) {
     (text, true)
 }
 
-fn clip(text: String, max: usize) -> String {
+pub(crate) fn clip(text: String, max: usize) -> String {
     shown(text, max).0
 }
 

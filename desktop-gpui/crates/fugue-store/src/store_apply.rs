@@ -114,9 +114,13 @@ impl SessionStore {
                 let came_back = matches!(state, LinkState::Connected { .. }) && !matches!(self.link, LinkState::Connected { .. });
                 self.link = state;
                 self.panes.set_offline(!matches!(self.link, LinkState::Connected { .. }), cx);
+                if !matches!(self.link, LinkState::Connected { .. }) {
+                    self.database.update(cx, |d, cx| d.disconnected(cx));
+                }
                 if came_back {
                     // A host that restarted may have locked; the old answer no longer counts.
                     self.vault.update(cx, |v, cx| v.reconnected(cx));
+                    self.database.update(cx, |d, cx| d.reconnected(cx));
                     for draft in self.live_drafts() {
                         draft.update(cx, |c, cx| c.reconnected(cx));
                     }
@@ -242,11 +246,13 @@ impl SessionStore {
             }
             Update::WorkspaceConfig(update) => self.workspace_config.update(cx, |w, cx| w.apply(update, cx)),
             Update::Accounts(update) => self.accounts.update(cx, |a, cx| a.apply(update, cx)),
+            Update::Database(update) => self.database.update(cx, |d, cx| d.apply(update, cx)),
             Update::Vault(update) => {
                 self.vault.update(cx, |v, cx| v.apply(update, cx));
                 match self.vault.read(cx).state().phase {
                     crate::VaultPhase::Locked => {
                         self.tree_behind_lock = true;
+                        self.database.update(cx, |d, cx| d.set_vault_locked(true, cx));
                         self.panes.set_vault_locked(true, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(true, cx)));
                         self.approvals.update(cx, |a, cx| a.vault_locked(cx));
@@ -256,6 +262,7 @@ impl SessionStore {
                     }
                     crate::VaultPhase::Unlocked => {
                         self.pulls_unlocked();
+                        self.database.update(cx, |d, cx| d.set_vault_locked(false, cx));
                         self.panes.set_vault_locked(false, cx);
                         self.live_drafts().iter().for_each(|d| d.update(cx, |c, cx| c.set_vault_locked(false, cx)));
                         if std::mem::take(&mut self.tree_behind_lock) {

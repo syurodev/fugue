@@ -7,15 +7,17 @@ use std::marker::PhantomData;
 
 use super::allowlist::{
     ANSWER, AUTHENTICATE_SESSION_MCP, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS,
-    CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_SECRET, FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE,
-    GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO,
-    HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_PENDING, LIST_SECRETS, LIST_SESSION_PULLS, LIST_SESSION_TREE, LIST_WINDOWS,
-    LIST_WORKSPACES, LIST_WORKSPACE_DIR, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_FILE, READ_LOCAL_IMAGE,
-    READ_MESSAGE_ATTACHMENT, READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SEND, SEND_WAITING_NOW,
-    SET_OPEN_FILES, SET_SESSION_EFFORT, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK,
-    SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK, SUBSCRIBE, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL,
-    TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS,
-    VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_CONNECTION, DELETE_SECRET, DUPLICATE_CONNECTION,
+    FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE, GET_CONNECTION, GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER,
+    GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS,
+    LIST_CONNECTIONS, LIST_DATABASES, LIST_OBJECTS, LIST_PENDING, LIST_SCHEMAS, LIST_SECRETS, LIST_SESSION_PULLS, LIST_SESSION_TREE,
+    LIST_WINDOWS, LIST_WORKSPACES, LIST_WORKSPACE_DIR, PARSE_CONNECTION_URL, PROVIDE_PASSWORD, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW,
+    QUEUE_PROMPT, READ_LOCAL_FILE, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT, READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REFRESH_SCHEMA,
+    REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SAVE_CONNECTION, SEND, SEND_WAITING_NOW, SET_OPEN_FILES, SET_SESSION_EFFORT, SET_SESSION_MODE,
+    SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK,
+    SUBSCRIBE, TEST_CONNECTION, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS,
+    TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
+    VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
@@ -60,6 +62,14 @@ use super::pb::workspace::{
     ListWorkspaceDirResponse, ListWorkspacesRequest, ListWorkspacesResponse, ReadLocalFileRequest, ReadLocalFileResponse,
     ReadLocalImageRequest, ReadLocalImageResponse, RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse, SetOpenFilesRequest,
     SetOpenFilesResponse, UpdateWorkspaceConfigRequest, UpdateWorkspaceConfigResponse, ValidateConfigRequest, ValidateConfigResponse,
+};
+
+use super::pb::database::{
+    DeleteConnectionRequest, DeleteConnectionResponse, DuplicateConnectionRequest, DuplicateConnectionResponse, GetConnectionRequest,
+    GetConnectionResponse, ListConnectionsRequest, ListConnectionsResponse, ListDatabasesRequest, ListDatabasesResponse,
+    ListObjectsRequest, ListObjectsResponse, ListSchemasRequest, ListSchemasResponse, ParseConnectionUrlRequest,
+    ParseConnectionUrlResponse, ProvidePasswordRequest, ProvidePasswordResponse, RefreshSchemaRequest, RefreshSchemaResponse,
+    SaveConnectionRequest, SaveConnectionResponse, TestConnectionRequest, TestConnectionResponse,
 };
 
 /// A unary method.
@@ -148,6 +158,18 @@ pub const VAULT_LOCK_RPC: Unary<LockRequest, LockResponse> = Unary::new(VAULT_LO
 pub const LIST_SECRETS_RPC: Unary<ListSecretsRequest, ListSecretsResponse> = Unary::new(LIST_SECRETS);
 pub const PUT_SECRET_RPC: Unary<PutSecretRequest, PutSecretResponse> = Unary::new(PUT_SECRET);
 pub const DELETE_SECRET_RPC: Unary<DeleteSecretRequest, DeleteSecretResponse> = Unary::new(DELETE_SECRET);
+pub const LIST_CONNECTIONS_RPC: Unary<ListConnectionsRequest, ListConnectionsResponse> = Unary::new(LIST_CONNECTIONS);
+pub const GET_CONNECTION_RPC: Unary<GetConnectionRequest, GetConnectionResponse> = Unary::new(GET_CONNECTION);
+pub const SAVE_CONNECTION_RPC: Unary<SaveConnectionRequest, SaveConnectionResponse> = Unary::new(SAVE_CONNECTION);
+pub const DELETE_CONNECTION_RPC: Unary<DeleteConnectionRequest, DeleteConnectionResponse> = Unary::new(DELETE_CONNECTION);
+pub const DUPLICATE_CONNECTION_RPC: Unary<DuplicateConnectionRequest, DuplicateConnectionResponse> = Unary::new(DUPLICATE_CONNECTION);
+pub const PARSE_CONNECTION_URL_RPC: Unary<ParseConnectionUrlRequest, ParseConnectionUrlResponse> = Unary::new(PARSE_CONNECTION_URL);
+pub const TEST_CONNECTION_RPC: Stream<TestConnectionRequest, TestConnectionResponse> = Stream::new(TEST_CONNECTION);
+pub const PROVIDE_PASSWORD_RPC: Unary<ProvidePasswordRequest, ProvidePasswordResponse> = Unary::new(PROVIDE_PASSWORD);
+pub const LIST_DATABASES_RPC: Unary<ListDatabasesRequest, ListDatabasesResponse> = Unary::new(LIST_DATABASES);
+pub const LIST_SCHEMAS_RPC: Unary<ListSchemasRequest, ListSchemasResponse> = Unary::new(LIST_SCHEMAS);
+pub const LIST_OBJECTS_RPC: Unary<ListObjectsRequest, ListObjectsResponse> = Unary::new(LIST_OBJECTS);
+pub const REFRESH_SCHEMA_RPC: Unary<RefreshSchemaRequest, RefreshSchemaResponse> = Unary::new(REFRESH_SCHEMA);
 pub const LIST_PENDING_RPC: Unary<ListPendingRequest, ListPendingResponse> = Unary::new(LIST_PENDING);
 pub const ANSWER_RPC: Unary<AnswerRequest, AnswerResponse> = Unary::new(ANSWER);
 pub const GET_PREFERENCES_RPC: Unary<GetPreferencesRequest, GetPreferencesResponse> = Unary::new(GET_PREFERENCES);
@@ -240,9 +262,21 @@ mod tests {
             UPDATE_WORKSPACE_CONFIG_RPC.path,
             CONFIRM_WORKSPACE_CONFIG_RPC.path,
             REJECT_WORKSPACE_CONFIG_RPC.path,
+            LIST_CONNECTIONS_RPC.path,
+            GET_CONNECTION_RPC.path,
+            SAVE_CONNECTION_RPC.path,
+            DELETE_CONNECTION_RPC.path,
+            DUPLICATE_CONNECTION_RPC.path,
+            PARSE_CONNECTION_URL_RPC.path,
+            PROVIDE_PASSWORD_RPC.path,
+            LIST_DATABASES_RPC.path,
+            LIST_SCHEMAS_RPC.path,
+            LIST_OBJECTS_RPC.path,
+            REFRESH_SCHEMA_RPC.path,
         ] {
             assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
         }
         assert!(check(SUBSCRIBE_RPC.path, CallKind::ServerStream, 0).is_ok());
+        assert!(check(TEST_CONNECTION_RPC.path, CallKind::ServerStream, 0).is_ok());
     }
 }

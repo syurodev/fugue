@@ -267,9 +267,32 @@ fn the_mutating_rows_of_phase_3_services_and_the_other_modules_are_absent() {
         // One method each of the modules whose protos are compiled but whose rows come with their own tickets.
         "/fugue.ssh.v1.SshConfigService/List",
         "/fugue.apiclient.v1.ApiClientService/ListCollections",
-        "/fugue.database.v1.DatabaseService/ListConnections",
         "/fugue.argocd.v1.ArgoCdService/ListProfiles",
     ] {
         assert!(matches!(check(path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
+    }
+}
+
+#[test]
+fn the_database_caps_are_pinned_and_its_other_methods_are_refused() {
+    let cap = |path| ROWS.iter().find(|r| r.path == path).map(|r| r.max_request_bytes);
+    assert_eq!(cap(LIST_CONNECTIONS), Some(256));
+    for path in [GET_CONNECTION, DELETE_CONNECTION, DUPLICATE_CONNECTION, LIST_DATABASES] {
+        assert_eq!(cap(path), Some(512), "{path}");
+    }
+    for path in [LIST_SCHEMAS, LIST_OBJECTS, REFRESH_SCHEMA] {
+        assert_eq!(cap(path), Some(2048), "{path}");
+    }
+    assert_eq!(cap(SAVE_CONNECTION), Some(192 * 1024));
+    assert_eq!(cap(TEST_CONNECTION), Some(192 * 1024));
+    assert_eq!(cap(PARSE_CONNECTION_URL), Some(8 * 1024 + 64));
+    assert_eq!(cap(PROVIDE_PASSWORD), Some(9 * 1024));
+    // The test is a stream and nothing else.
+    assert!(check(TEST_CONNECTION, CallKind::ServerStream, 1024).is_ok());
+    assert!(matches!(check(TEST_CONNECTION, CallKind::Unary, 1024), Err(LinkError::NotAllowed(_))));
+    // Sessions, queries, cells and exports come with their own tickets.
+    for method in ["DescribeTable", "TableDdl", "CompletionSnapshot", "OpenSession", "RunQuery", "BrowseTable", "ExportResult"] {
+        let path = format!("/fugue.database.v1.DatabaseService/{method}");
+        assert!(matches!(check(&path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
     }
 }

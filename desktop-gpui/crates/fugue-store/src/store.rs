@@ -14,6 +14,7 @@ use crate::accounts::AccountsStore;
 use crate::approvals::ApprovalsStore;
 use crate::composer::ComposerStore;
 use crate::composer_model::Handoff;
+use crate::database::DatabaseStore;
 use crate::layout::LayoutStore;
 use crate::preferences::PreferencesStore;
 use crate::pulls_model::PullsState;
@@ -82,6 +83,7 @@ pub struct SessionStore {
     pub(crate) accounts: Entity<AccountsStore>,
     /// The pending approvals, drawn at the end of the open session's transcript (FUG-416).
     pub(crate) approvals: Entity<ApprovalsStore>,
+    pub(crate) database: Entity<DatabaseStore>,
     /// The vault: its gate stands in front of every module while the vault is not unlocked.
     pub(crate) vault: Entity<VaultStore>,
     /// The vault was seen locked: what was read behind it has no title and no branch.
@@ -121,6 +123,7 @@ impl SessionStore {
             host: None,
             link: LinkState::Connecting,
             accounts: cx.new(|_| AccountsStore::demo()),
+            database: cx.new(|_| DatabaseStore::new(None)),
             vault: cx.new(|_| VaultStore::new(None)),
             tree_behind_lock: false,
             preferences: cx.new(|_| PreferencesStore::new(None)),
@@ -151,6 +154,7 @@ impl SessionStore {
     pub(crate) fn linked(host: Handle, updates: Option<Receiver<Update>>, cx: &mut Context<Self>) -> Self {
         let accounts = cx.new(|_| AccountsStore::new(Some(host.clone())));
         let vault = cx.new(|_| VaultStore::new(Some(host.clone())));
+        let database = cx.new(|_| DatabaseStore::new(Some(host.clone())));
         let preferences = cx.new(|_| PreferencesStore::new(Some(host.clone())));
         let workspace_config = cx.new(|_| WorkspaceConfigStore::new(Some(host.clone())));
         let approvals = cx.new(|_| ApprovalsStore::new(Some(host.clone())));
@@ -174,6 +178,7 @@ impl SessionStore {
             view_timers: Default::default(),
             host: Some(host),
             accounts,
+            database,
             vault,
             tree_behind_lock: false,
             preferences,
@@ -247,6 +252,10 @@ impl SessionStore {
 
     pub fn accounts(&self) -> &Entity<AccountsStore> {
         &self.accounts
+    }
+
+    pub fn database(&self) -> &Entity<DatabaseStore> {
+        &self.database
     }
 
     pub fn vault(&self) -> &Entity<VaultStore> {

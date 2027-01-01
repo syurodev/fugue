@@ -26,6 +26,11 @@ mod composer_session;
 mod composer_switch;
 mod controls;
 mod controls_link;
+mod database;
+mod database_calls;
+mod database_catalog;
+mod database_link;
+mod database_settings;
 mod detail;
 mod detail_map;
 mod discovery;
@@ -97,6 +102,13 @@ pub use controls::{
     MAX_MCP_SERVERS,
 };
 pub use controls_link::{refused as controls_refused, ControlFailure, ControlsCommand, ControlsUpdate};
+pub use database::{DbConnection, DbListing, DbParsedUrl};
+pub use database_calls::{DbNodeRead, DbSave, DbSecrets};
+pub use database_catalog::{
+    DbIdent, DbNodeContent, DbObject, DbObjectKind, DbSchema, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,
+};
+pub use database_link::{DatabaseCommand, DatabaseUpdate};
+pub use database_settings::{DbAuth, DbEngine, DbSaveMode, DbScope, DbSslMode};
 pub use detail::{
     DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine, DiffLineKind, EntriesBody,
     FetchedBody, ItemDetail, JiraBody, McpErrorBody, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan, CODE_ITEM_NOT_FOUND,
@@ -162,6 +174,8 @@ pub enum Command {
     Accounts(AccountsCommand),
     /// The Vault module's calls: status, setup, unlock, lock and the secret list and writes.
     Vault(VaultCommand),
+    /// The Database module's connections, tree and test (FUG-528).
+    Database(DatabaseCommand),
     /// The session tree's reads: the workspaces and one workspace's tree (FUG-406).
     SessionTree(TreeCommand),
     /// The composer's reads and writes (FUG-413): the draft, what a session may do, and send, steer, interrupt.
@@ -199,6 +213,8 @@ pub enum Update {
     Accounts(AccountsUpdate),
     /// A change to the vault: from the `vault` topic's re-read or the answer to a command.
     Vault(VaultUpdate),
+    /// The answer to a Database command (FUG-528).
+    Database(DatabaseUpdate),
     /// A signal from a topic or the answer to a tree read.
     Tree(TreeUpdate),
     /// The answer to a composer read or write.
