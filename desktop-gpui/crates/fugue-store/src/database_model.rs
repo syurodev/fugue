@@ -134,6 +134,11 @@ impl DatabaseState {
         self.workspaces.get(workspace_id)?.connections.get(id)
     }
 
+    /// Whether the host or a newer list says there is no such connection. A read that only failed says nothing.
+    pub fn is_deleted(&self, workspace_id: &str, id: &str) -> bool {
+        self.connection(workspace_id, id).is_some_and(is_gone)
+    }
+
     pub(crate) fn read_connection(&mut self, workspace_id: &str, id: &str) {
         if self.locked {
             return;

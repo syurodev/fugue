@@ -83,3 +83,15 @@ fn a_lost_host_ends_the_reads_that_wait() {
     assert!(matches!(state.ssh_choices(W1).map(DbRead::status), Some(DbStatus::Failed(_))));
     assert!(matches!(state.databases_of(W1, "a").map(DbRead::status), Some(DbStatus::Failed(_))));
 }
+
+#[test]
+fn only_a_not_found_says_that_a_connection_is_deleted() {
+    for (code, deleted) in [("unavailable", false), ("database.not_found", true), ("not_found", true)] {
+        let mut state = DatabaseState::default();
+        state.read_connection(W1, "z");
+        let ticket = only_ticket(&mut state);
+        state.apply(DatabaseUpdate::Got { ticket, result: Err(refused(code)) });
+        assert_eq!(state.is_deleted(W1, "z"), deleted, "{code}");
+    }
+    assert!(!read().is_deleted(W1, "a") && !DatabaseState::default().is_deleted(W1, "a"));
+}

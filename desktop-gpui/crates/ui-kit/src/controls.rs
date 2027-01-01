@@ -13,7 +13,7 @@ use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, Size};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::px;
@@ -254,6 +254,12 @@ pub fn checkbox(
         .accessibility_label(label.clone())
         .child(div().text_size(px(size.text_size())).child(label))
         .on_click(move |checked, window, cx| on_change(*checked, window, cx))
+}
+
+/// The checkbox's mark alone, for a row that takes the press itself and says what it is: no focus of its own, no
+/// name, no click.
+pub fn check_mark(id: impl Into<ElementId>, checked: bool, disabled: bool) -> Checkbox {
+    Checkbox::new(id).checked(checked).disabled(disabled).tab_stop(false).role(gpui_base::RoleOverride::Presentational)
 }
 
 /// An on/off switch with an accessible name; `on_change` gets the requested state.
