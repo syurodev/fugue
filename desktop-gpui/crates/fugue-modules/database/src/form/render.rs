@@ -1,6 +1,7 @@
 //! The form's layout: header, tabs, the scrolled tab with the test under it, and the test's button at the foot.
 //! The slot may be narrow, so the width the form was given says whether fields share a row.
 
+use fugue_store::DbWithheld;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
@@ -10,8 +11,8 @@ use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, BannerTone, Segmente
 use super::Form;
 use crate::fields::Tab;
 use crate::validate::warnings;
+use crate::words::withheld_form;
 
-const LOCKED: &str = "The vault is locked, so this connection cannot be tested or saved.";
 const DELETED: &str = "This connection was deleted. Your changes cannot be saved to it.";
 const CHANGED: &str = "This connection was changed elsewhere. Saving replaces it.";
 
@@ -66,8 +67,9 @@ impl Form {
     /// risk.
     fn notices(&self, cx: &gpui::App) -> Vec<AnyElement> {
         let mut states: Vec<(BannerTone, SharedString)> = Vec::new();
-        if self.store.read(cx).state().is_withheld(&self.workspace.0) {
-            states.push((BannerTone::Warning, LOCKED.into()));
+        if let Some(why) = self.store.read(cx).state().withheld(&self.workspace.0) {
+            let tone = if why == DbWithheld::Loading { BannerTone::Info } else { BannerTone::Warning };
+            states.push((tone, withheld_form(why).into()));
         }
         if self.said_gone() {
             states.push((BannerTone::Danger, DELETED.into()));

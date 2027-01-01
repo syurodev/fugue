@@ -126,6 +126,8 @@ pub enum Edit {
     Dismiss(SecretKind),
     /// A save left, or answered.
     Saving(bool),
+    /// A pasted URL was sent to be read, by this ticket, or its answer came.
+    UrlReading(Option<u64>),
     /// The new connection was saved under this id, and its record is not here yet.
     Stored(String),
     /// A newer saved record under a form with changes; see `Draft::follow`.
@@ -140,6 +142,7 @@ impl Edit {
     /// save is on its way.
     pub(crate) fn is_of_the_app(&self) -> bool {
         let secrets = matches!(self, Self::Gone(_) | Self::NotKept { .. });
-        secrets || matches!(self, Self::NameRefused(_) | Self::Saving(_) | Self::Record { .. } | Self::Stored(_))
+        let sent = matches!(self, Self::Saving(_) | Self::UrlReading(_));
+        secrets || sent || matches!(self, Self::NameRefused(_) | Self::Record { .. } | Self::Stored(_))
     }
 }

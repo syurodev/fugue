@@ -75,9 +75,23 @@ pub struct DatabaseState {
     pub(crate) events: Vec<DatabaseEvent>,
 }
 
+/// Why only the names of a workspace's connections are known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DbWithheld {
+    Locked,
+    /// The vault is open and the list with the details is on its way.
+    Loading,
+    /// The vault is open and the details did not come.
+    Missing,
+}
+
+fn says_not_found(code: &str) -> bool {
+    matches!(code, "database.not_found" | "not_found")
+}
+
 /// The host or a newer list says there is no such connection.
 fn is_gone(slot: &DbRead<DbConnection>) -> bool {
-    slot.value.is_none() && matches!(&slot.status, DbStatus::Failed(f) if matches!(f.code.as_str(), "database.not_found" | "not_found"))
+    slot.value.is_none() && matches!(&slot.status, DbStatus::Failed(f) if says_not_found(&f.code))
 }
 
 /// What the host lists while the vault is locked.
@@ -115,7 +129,15 @@ impl DatabaseState {
     /// Only the names of this workspace's connections are known: the vault is locked, or it opened and the list
     /// with the details is not here yet.
     pub fn is_withheld(&self, workspace_id: &str) -> bool {
-        self.locked || self.workspaces.get(workspace_id).is_some_and(|w| w.withheld)
+        self.withheld(workspace_id).is_some()
+    }
+
+    pub fn withheld(&self, workspace_id: &str) -> Option<DbWithheld> {
+        if self.locked {
+            return Some(DbWithheld::Locked);
+        }
+        let workspace = self.workspaces.get(workspace_id).filter(|w| w.withheld)?;
+        Some(if workspace.list.is_loading() { DbWithheld::Loading } else { DbWithheld::Missing })
     }
 
     pub fn list_status(&self, workspace_id: &str) -> &DbStatus {
@@ -221,13 +243,17 @@ impl DatabaseState {
             Err(e) => e.code,
         };
         let failed = failure(&code, DbOp::Read);
-        let workspace = self.workspace(&workspace_id);
-        if let Some(slot) = workspace.connections.get_mut(&id) {
+        let node = DbNodeKey::Connection { id: id.clone() };
+        // The connection's node was waiting for this record.
+        let waits = self.workspace(&workspace_id).nodes.get(&node).is_some_and(|n| n.is_loading() && n.ticket == 0);
+        // Deleted: what was read of it goes. Any other failure says nothing of it, and it keeps what it had.
+        if says_not_found(&code) {
+            self.forget(&workspace_id, &id);
+        } else if let Some(slot) = self.workspace(&workspace_id).connections.get_mut(&id) {
             slot.fail(failed.clone());
         }
-        // The connection's node was waiting for this record.
-        if let Some(node) = workspace.nodes.get_mut(&DbNodeKey::Connection { id }).filter(|n| n.is_loading() && n.ticket == 0) {
-            node.fail(failed);
+        if waits {
+            self.workspace(&workspace_id).nodes.entry(node).or_default().fail(failed);
         }
         true
     }

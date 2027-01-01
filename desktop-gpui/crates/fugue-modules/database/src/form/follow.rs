@@ -76,7 +76,7 @@ impl Form {
         self.gone = true;
         self.drop_test(cx);
         if self.deleted_here || !self.draft.is_dirty(&self.base) {
-            self.leave(FormEvent::Back, window, cx);
+            self.leave(FormEvent::Removed, window, cx);
         } else {
             // Nothing can be saved any more, so no secret is of use.
             self.empty_secrets(window, cx);
@@ -88,8 +88,8 @@ impl Form {
         self.draft = Draft::of(&record);
         self.base = self.draft.clone();
         self.seen = Some(record);
-        // A URL still being read was for a new connection: it never reaches a saved one.
-        (self.reading_url, self.url_error) = (None, None);
+        // A URL still being read was for a new connection: the draft taken here is not waiting for it.
+        self.url_error = None;
         (self.failure, self.saved_note, self.changed_elsewhere) = (None, false, false);
         self.drop_test(cx);
         self.sync_all(window, cx);

@@ -26,7 +26,7 @@ impl Form {
     /// what is missing.
     pub(super) fn can_save(&self, cx: &gpui::App) -> bool {
         let state = self.store.read(cx).state();
-        let free = self.saving.is_none() && self.reading_url.is_none() && state.busy().is_none();
+        let free = self.saving.is_none() && self.draft.url_read.is_none() && state.busy().is_none();
         let changed = !self.draft.saved() || self.draft.is_dirty(&self.base);
         free && changed && !self.gone && !state.is_withheld(&self.workspace.0)
     }
@@ -103,7 +103,7 @@ impl Form {
                 DbOp::Delete if self.deleting == Some(*ticket) => {
                     self.deleting = None;
                     match result {
-                        Ok(_) => self.leave(FormEvent::Back, window, cx),
+                        Ok(_) => self.leave(FormEvent::Removed, window, cx),
                         Err(failure) => {
                             self.deleted_here = false;
                             self.fail(failure, cx);
@@ -112,8 +112,8 @@ impl Form {
                 }
                 _ => {}
             },
-            DatabaseEvent::UrlRead { ticket, result } if self.reading_url == Some(*ticket) => {
-                self.reading_url = None;
+            DatabaseEvent::UrlRead { ticket, result } if self.draft.url_read == Some(*ticket) => {
+                self.draft.apply(Edit::UrlReading(None));
                 match result {
                     // Only a new connection takes a URL: one saved meanwhile keeps what it was saved with.
                     Ok(parsed) if !self.draft.saved() => {
@@ -155,14 +155,14 @@ impl Form {
 
     /// Sends the pasted URL to the host, which keeps its password, and empties the field.
     pub(super) fn read_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reading_url.is_some() || self.draft.saving || self.draft.saved() || is_blank(&self.inputs.url, cx) {
+        if self.draft.url_read.is_some() || self.draft.saving || self.draft.saved() || is_blank(&self.inputs.url, cx) {
             return;
         }
         let url = secret_of(&self.inputs.url, cx);
         set_text(&self.inputs.url.clone(), "", window, cx);
         self.url_error = None;
         match self.store.update(cx, |store, cx| store.parse_url(url, cx)) {
-            Ok(ticket) => self.reading_url = Some(ticket),
+            Ok(ticket) => self.draft.apply(Edit::UrlReading(Some(ticket))),
             Err(failure) => self.url_error = Some(failure.message),
         }
         cx.notify();
@@ -234,6 +234,9 @@ impl Form {
 
     /// Leaves the form, after asking when that would throw changes away.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.draft.may_leave() {
+            return;
+        }
         if !self.draft.is_dirty(&self.base) {
             return self.leave(FormEvent::Back, window, cx);
         }

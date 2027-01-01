@@ -32,6 +32,7 @@ pub struct GridModel {
     payloads: HashMap<SlotId, Arc<SlotPayload>>,
     /// The open files of the Code module. They belong to the window, not to a slot: closing the slot keeps them.
     code: CodeState,
+    database_workspace: Option<String>,
     /// The slots in the order they were last made active, the latest last (`grid_focus.rs`).
     recent: Vec<SlotId>,
 }
@@ -52,10 +53,12 @@ impl GridModel {
             maximized: None,
             next_id: 2,
             code: CodeState::default(),
+            database_workspace: None,
             sessions: HashMap::new(),
             left: HashMap::new(),
             payloads: HashMap::new(),
-            recent: Vec::new(),
+            // The active slot is part of the order from the start, as in a restored grid.
+            recent: vec![slot.id],
         }
     }
 

@@ -139,7 +139,12 @@ impl Form {
             return;
         }
         let all: Vec<String> = list.names.iter().map(|(name, _)| name.clone()).collect();
-        let filter = toggled(&self.draft.schema_filter, &all, &list.database, name, !shown);
-        self.edit(Edit::Schemas(filter), window, cx);
+        match toggled(&self.draft.schema_filter, &all, &list.database, name, !shown) {
+            Ok(filter) => self.edit(Edit::Schemas(filter), window, cx),
+            Err(refused) => {
+                self.refused = Some(refused);
+                cx.notify();
+            }
+        }
     }
 }

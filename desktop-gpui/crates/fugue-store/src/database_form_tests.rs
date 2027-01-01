@@ -3,6 +3,7 @@
 use fugue_hostlink::{DatabaseCommand, DatabaseUpdate, DbIdent, DbNodeContent, DbNodeRead, DbSshChoice};
 
 use super::*;
+use crate::database_model::DbWithheld;
 use crate::database_read::DbStatus;
 use crate::database_test_support::*;
 
@@ -94,4 +95,32 @@ fn only_a_not_found_says_that_a_connection_is_deleted() {
         assert_eq!(state.is_deleted(W1, "z"), deleted, "{code}");
     }
     assert!(!read().is_deleted(W1, "a") && !DatabaseState::default().is_deleted(W1, "a"));
+}
+
+#[test]
+fn a_record_read_as_not_found_is_forgotten_and_any_other_failure_keeps_it() {
+    for (code, kept) in [("unavailable", true), ("database.not_found", false), ("not_found", false)] {
+        let mut state = read();
+        state.read_connection(W1, "a");
+        let ticket = only_ticket(&mut state);
+        state.apply(DatabaseUpdate::Got { ticket, result: Err(refused(code)) });
+        assert_eq!(state.is_deleted(W1, "a"), !kept, "{code}");
+        assert_eq!(state.detailed(W1, "a").is_some(), kept, "{code}");
+        assert_eq!(state.connections(W1).any(|c| c.id == "a"), kept, "{code}");
+    }
+}
+
+#[test]
+fn only_a_lock_is_called_a_lock() {
+    let mut state = read();
+    assert_eq!(state.withheld(W1), None);
+    state.set_vault_locked(true);
+    assert_eq!(state.withheld(W1), Some(DbWithheld::Locked));
+    sent(&mut state);
+    state.set_vault_locked(false);
+    assert_eq!(state.withheld(W1), Some(DbWithheld::Loading));
+    let ticket = only_ticket(&mut state);
+    state.apply(DatabaseUpdate::Listed { ticket, result: Err(refused("unavailable")) });
+    assert_eq!(state.withheld(W1), Some(DbWithheld::Missing));
+    assert!(state.is_withheld(W1));
 }

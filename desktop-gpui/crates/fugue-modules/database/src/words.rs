@@ -1,6 +1,6 @@
 //! The words of the form's choices, and the environment labels.
 
-use fugue_store::{database_warning_text, DbAuth, DbSaveMode, DbScope, DbSslMode, DbWarningCode};
+use fugue_store::{database_warning_text, DbAuth, DbSaveMode, DbScope, DbSslMode, DbWarningCode, DbWithheld};
 
 pub const SIGN_INS: [(DbAuth, &str); 2] = [(DbAuth::UserPassword, "User and Password"), (DbAuth::NoAuth, "No Sign-In")];
 pub const SAVE_MODES: [(DbSaveMode, &str); 3] =
@@ -36,6 +36,24 @@ pub fn schema_warning(code: DbWarningCode) -> &'static str {
     match code {
         DbWarningCode::Truncated => "There are too many schemas to list them all. Add one that is not listed by name or pattern below.",
         other => database_warning_text(other),
+    }
+}
+
+/// What the start screen says while only names are known: a lock only when there is one.
+pub fn withheld_list(why: DbWithheld) -> &'static str {
+    match why {
+        DbWithheld::Locked => "The vault is locked, so only names are shown. Unlock it to see the details and to make changes.",
+        DbWithheld::Loading => "Loading the details of the connections\u{2026}",
+        DbWithheld::Missing => "Only the names were read, so nothing can be opened or changed yet.",
+    }
+}
+
+/// The same for the form of one of them.
+pub fn withheld_form(why: DbWithheld) -> &'static str {
+    match why {
+        DbWithheld::Locked => "The vault is locked, so this connection cannot be tested or saved.",
+        DbWithheld::Loading => "The details are loading, so this connection cannot be tested or saved yet.",
+        DbWithheld::Missing => "The details were not read, so this connection cannot be tested or saved. Go back to retry.",
     }
 }
 

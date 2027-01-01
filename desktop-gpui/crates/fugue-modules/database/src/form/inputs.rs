@@ -206,7 +206,10 @@ impl Inputs {
         }));
         out.push(cx.subscribe_in(&self.pattern, window, |this, _, event: &InputEvent, window, cx| match event {
             InputEvent::PressEnter { .. } => this.add_entry(window, cx),
-            InputEvent::Change => cx.notify(),
+            InputEvent::Change => {
+                this.refused = None;
+                cx.notify();
+            }
             _ => {}
         }));
         for (path, field) in [(&self.ca, Field::CaPath), (&self.cert, Field::CertPath), (&self.key, Field::KeyPath)] {

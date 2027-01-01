@@ -40,13 +40,16 @@ use ui_kit::ContextMenu;
 use crate::draft::Draft;
 use crate::engines::engine;
 use crate::fields::{Edit, Field, Tab};
+use crate::schema_filter::Refused;
 use crate::validate::Errors;
 use inputs::Inputs;
 use schema_list::SchemaList;
 
 pub enum FormEvent {
-    /// The form is done with: show the list.
+    /// The user left the form: show the list.
     Back,
+    /// Its connection is deleted: show the list.
+    Removed,
     /// Show this connection instead, as after a copy.
     Open(String),
 }
@@ -97,8 +100,9 @@ pub struct Form {
     saving: Option<Saving>,
     copying: Option<u64>,
     deleting: Option<u64>,
-    reading_url: Option<u64>,
     url_error: Option<&'static str>,
+    /// The change of the schema filter that was just refused.
+    refused: Option<Refused>,
     test: Option<Test>,
     failure: Option<SharedString>,
     /// The save just made, confirmed beside the button until the next change.
@@ -160,8 +164,8 @@ impl Form {
             saving: None,
             copying: None,
             deleting: None,
-            reading_url: None,
             url_error: None,
+            refused: None,
             test: None,
             failure: None,
             saved_note: false,
@@ -191,6 +195,16 @@ impl Form {
         }
     }
 
+    /// Whether the keyboard is in the form.
+    pub fn holds_focus(&self, window: &Window, cx: &gpui::App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
+    /// The workspace the form was opened in.
+    pub fn workspace(&self) -> (String, SharedString) {
+        self.workspace.clone()
+    }
+
     pub fn is_composing(&self, cx: &gpui::App) -> bool {
         self.inputs.is_composing(cx)
     }
@@ -202,7 +216,7 @@ impl Form {
         }
         let before = self.draft.clone();
         self.draft.apply(edit);
-        (self.failure, self.saved_note) = (None, false);
+        (self.failure, self.saved_note, self.refused) = (None, false, None);
         self.drop_test(cx);
         self.sync_inputs(Some(&before), window, cx);
         self.refresh(cx);
@@ -242,6 +256,9 @@ impl Form {
 
     fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.tab = tab;
+        // A menu that is still being read for does not open over another tab.
+        self.menu_wanted = None;
+        self.refused = None;
         self.scroll.set_offset(gpui::Point::default());
         self.ensure_reads(cx);
         self.refresh(cx);

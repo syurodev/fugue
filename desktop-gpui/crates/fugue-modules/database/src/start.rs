@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_store::{DatabaseState, DbConnection, DbEngine, DbScope, DbStatus};
+use fugue_store::{DatabaseState, DbConnection, DbEngine, DbScope, DbStatus, DbWithheld};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, FontWeight, SharedString, Subscription, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
@@ -15,18 +15,17 @@ use ui_kit::{
     ListEvent, ListRow, RowState, Tokens, VirtualList, TEXT_BODY, TEXT_SM,
 };
 
-use crate::chip::env_chip;
+use crate::chip::{env_chip, CHIP_MAX_W};
 use crate::engines::engine;
 use crate::slot::DatabaseSlot;
+use crate::words::withheld_list;
 
-const LOCKED: &str = "The vault is locked, so only names are shown. Unlock it to see the details and to make changes.";
 const EMPTY: &str = "A connection holds a server, a user and how to reach it. Use a read-only role for connections an agent may use.";
 /// The widest the list is drawn.
 const LIST_MAX_W: f32 = 640.0;
 const DOT: f32 = 10.0;
 /// The columns at the end of a row, so that engines and labels each stand under one another.
 const ENGINE_W: f32 = 84.0;
-const LABEL_W: f32 = 88.0;
 /// Under this width the engine is left out, so that the names can be read.
 const NARROW_W: f32 = 420.0;
 
@@ -74,10 +73,10 @@ fn draw(lines: &Lines, narrow: bool, state: &RowState, cx: &App) -> AnyElement {
                 .children((!narrow).then(|| column(ENGINE_W).text_size(px(TEXT_SM)).text_color(muted).children(*engine)))
                 .child(
                     h_flex()
-                        .when(!narrow, |cell| cell.w(px(LABEL_W)))
+                        .when(!narrow, |cell| cell.w(px(CHIP_MAX_W)))
                         .flex_shrink_0()
                         .overflow_hidden()
-                        .when(!label.is_empty(), |cell| cell.child(env_chip(label, cx))),
+                        .when(!label.is_empty(), |cell| cell.child(env_chip("database-env", label, cx))),
                 )
                 .into_any_element()
         }
@@ -185,22 +184,34 @@ impl DatabaseSlot {
             .into_any_element()
     }
 
+    fn retry_button(&self, id: &'static str, cx: &mut Context<Self>) -> impl IntoElement {
+        button(id, "Retry", ButtonKind::Secondary, ControlSize::Compact).on_click(cx.listener(|this, _, _, cx| this.read_list(cx)))
+    }
+
     pub(crate) fn start(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let state = self.store.read(cx).state();
         let workspace = &self.workspace.0;
-        let withheld = state.is_withheld(workspace);
+        let why = state.withheld(workspace);
+        let withheld = why.is_some();
         let status = state.list_status(workspace).clone();
         let Some(start) = &self.start_list else { return div().into_any_element() };
         let (empty, list) = (start.order.is_empty(), start.list.clone());
         let width = keep_narrow(list.clone(), start.narrow.clone());
 
         let mut top = v_flex().w_full().flex_shrink_0().gap_1();
-        if withheld {
-            top = top.child(Banner::new(BannerTone::Warning, LOCKED));
+        match why {
+            // A list that failed says why below, and offers the retry.
+            Some(DbWithheld::Missing) if matches!(status, DbStatus::Failed(_)) => {}
+            Some(why @ DbWithheld::Missing) => {
+                let banner = Banner::new(BannerTone::Warning, withheld_list(why));
+                top = top.child(banner.trailing(self.retry_button("database-details-retry", cx)));
+            }
+            Some(why @ DbWithheld::Loading) => top = top.child(Banner::new(BannerTone::Info, withheld_list(why))),
+            Some(why @ DbWithheld::Locked) => top = top.child(Banner::new(BannerTone::Warning, withheld_list(why))),
+            None => {}
         }
         if let DbStatus::Failed(failure) = &status {
-            let retry = button("database-list-retry", "Retry", ButtonKind::Secondary, ControlSize::Compact)
-                .on_click(cx.listener(|this, _, _, cx| this.read_list(cx)));
+            let retry = self.retry_button("database-list-retry", cx);
             top = top.child(Banner::new(BannerTone::Danger, failure.message).title("Connections").trailing(retry));
         }
         let column = v_flex().size_full().min_h_0().max_w(px(LIST_MAX_W)).mx_auto().gap_1().p_3();

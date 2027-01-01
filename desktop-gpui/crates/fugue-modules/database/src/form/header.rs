@@ -36,7 +36,8 @@ impl Form {
             ControlSize::Compact,
             cx,
             cx.listener(|this, _, window, cx| this.back(window, cx)),
-        );
+        )
+        .disabled(!self.draft.may_leave());
         let fg = Tokens::of(cx).fg;
         let name = h_flex()
             .flex_1()
@@ -44,7 +45,7 @@ impl Form {
             .gap_2()
             .items_center()
             .child(div().min_w_0().truncate().text_size(px(TEXT_BODY)).font_weight(FontWeight::MEDIUM).text_color(fg).child(title))
-            .when(!label.is_empty() && !narrow, |row| row.child(div().flex_shrink_0().child(env_chip(&label, cx))));
+            .when(!label.is_empty() && !narrow, |row| row.child(div().flex_shrink_0().child(env_chip("database-header-env", &label, cx))));
         let busy = self.saving.is_some();
         // Beside the button and in the name's room, so nothing moves when it comes or goes.
         let done = self.saved_note.then(|| saved_note(cx));

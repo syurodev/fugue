@@ -7,6 +7,8 @@
 //! - The saved record is kept apart, as a second `Draft`, to tell what has changed.
 //! - Nothing here saves, tests or reads anything.
 
+use std::net::IpAddr;
+
 use fugue_store::{DbAuth, DbConnection, DbEngine, DbSaveMode, DbScope, DbSslMode};
 
 use crate::engines::engine;
@@ -59,6 +61,8 @@ pub struct Draft {
     /// The read URL, without its password; empty when none was read.
     pub url: String,
     pub held: Option<Held>,
+    /// The URL that is being read. An answer is taken only while its ticket stands here.
+    pub url_read: Option<u64>,
     /// An edit made the held password useless, so the form asks to type it.
     pub held_lost: bool,
     /// A typed secret that is gone though nobody removed it: said at its field until typed again or dismissed.
@@ -72,11 +76,15 @@ pub struct Draft {
     pub(crate) ssl_chosen: bool,
 }
 
-/// True for localhost, 127.0.0.0/8 and ::1: the only hosts where an open connection stays on the machine.
+/// `localhost` or a loopback address, as the host reads it: the only hosts where an open connection stays on the
+/// machine.
 pub fn is_loopback(host: &str) -> bool {
-    let host = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-    let v4 = || host.starts_with("127.") && host.parse::<std::net::Ipv4Addr>().is_ok();
-    host == "localhost" || host == "::1" || v4()
+    let host = host.trim();
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|address| match address {
+            IpAddr::V4(v4) => v4.is_loopback(),
+            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(v6.is_loopback(), |v4| v4.is_loopback()),
+        })
 }
 
 /// The mode a connection starts with. A tunnel ends at the real host, so it never counts as this machine.
@@ -144,6 +152,7 @@ impl Draft {
             clear_key_password: false,
             url: String::new(),
             held: None,
+            url_read: None,
             held_lost: false,
             password_lost: None,
             key_password_lost: None,
@@ -155,6 +164,11 @@ impl Draft {
 
     pub fn saved(&self) -> bool {
         !self.id.is_empty()
+    }
+
+    /// No way back while a save is on its way: it may still happen, so nothing could be discarded.
+    pub fn may_leave(&self) -> bool {
+        !self.saving
     }
 
     /// The one way to change the form.
@@ -232,6 +246,7 @@ impl Draft {
             Edit::Dismiss(SecretKind::Password) => (self.password_lost, self.held_lost) = (None, false),
             Edit::Dismiss(SecretKind::KeyPassword) => self.key_password_lost = None,
             Edit::Saving(saving) => self.saving = saving,
+            Edit::UrlReading(ticket) => self.url_read = ticket,
             Edit::Stored(id) => self.id = id,
             Edit::Record { record, untouched } => return self.moved_by(|draft| draft.take_record(&record, untouched)),
         }
@@ -256,6 +271,8 @@ impl Draft {
         }
         (self.password_typed, self.key_password_typed, self.held) = (false, false, None);
         self.url.clear();
+        // A late answer would bring the password of the URL back.
+        self.url_read = None;
     }
 
     /// A newer saved record under a form with changes. A form whose settings are untouched (only a secret was

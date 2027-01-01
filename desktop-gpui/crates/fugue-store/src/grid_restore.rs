@@ -46,6 +46,8 @@ pub(crate) struct GridSnapshot {
     pub maximized: Option<usize>,
     /// The open files of the Code module, kept whether or not a slot shows them.
     pub code: CodeState,
+    /// The workspace the Database slot was opened from.
+    pub database_workspace: Option<String>,
 }
 
 impl GridSnapshot {
@@ -85,6 +87,21 @@ impl GridModel {
         &mut self.code
     }
 
+    /// The workspace the Database slot was opened from. It is kept while the slot is closed too.
+    pub fn database_workspace(&self) -> Option<&str> {
+        self.database_workspace.as_deref()
+    }
+
+    /// A change is saved with the layout.
+    pub fn set_database_workspace(&mut self, workspace_id: &str) {
+        self.database_workspace = Some(workspace_id.to_owned());
+    }
+
+    /// The session of the Session slot that was focused last, whatever has the focus now.
+    pub fn recent_session(&self) -> Option<&str> {
+        self.recent.iter().rev().find_map(|id| self.session_in(*id))
+    }
+
     /// The grid as data. A Session slot that shows no session (a new-session draft) is an Empty slot in it.
     pub(crate) fn snapshot(&self) -> GridSnapshot {
         let columns = self
@@ -107,6 +124,7 @@ impl GridModel {
         let index = |id: SlotId| self.slots().iter().position(|s| s.id == id);
         GridSnapshot {
             code: self.code.clone(),
+            database_workspace: self.database_workspace.clone(),
             columns,
             active: index(self.active).unwrap_or(0),
             maximized: self.maximized.and_then(index),
@@ -174,6 +192,7 @@ impl GridModel {
             payloads,
             recent: Vec::new(),
             code: snapshot.code,
+            database_workspace: snapshot.database_workspace,
         };
         let slots = grid.slots();
         let maximized = snapshot.maximized.and_then(|i| slots.get(i)).map(|s| s.id);

@@ -26,7 +26,7 @@ impl Page {
 
 pub struct DatabaseSlot {
     pub(crate) store: Entity<DatabaseStore>,
-    /// The workspace of the selected session: its id and name, both empty with none.
+    /// The workspace the slot was opened from: its id and name, both empty with none.
     pub(crate) workspace: (String, SharedString),
     page: Page,
     /// The change of page that is still drawn, and the page that leaves, if one does.
@@ -61,7 +61,12 @@ impl DatabaseSlot {
         }
     }
 
-    /// Follows the app: whether the slot is on screen, whether the app is locked and the workspace in view. A form
+    /// The workspace whose connections the slot lists; empty with none.
+    pub fn workspace_id(&self) -> &str {
+        &self.workspace.0
+    }
+
+    /// Follows the app: whether the slot is on screen, whether the app is locked and its workspace. A form
     /// that is open keeps the workspace it was opened in, and empties its secret fields itself when the vault locks.
     pub fn sync(&mut self, open: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
         let workspace = workspace.map_or_else(Default::default, |(id, name)| (id, SharedString::from(name)));
@@ -106,35 +111,58 @@ impl DatabaseSlot {
         }
     }
 
-    /// Opens the form of a listed connection, or of a new one. False for a connection whose details are not
-    /// known: a form of it would save an empty one.
+    /// Opens the form of a listed connection, or of a new one, and gives it the keyboard.
     pub(crate) fn open_form(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.open_form_in(self.workspace.clone(), id, true, window, cx)
+    }
+
+    /// False for a connection whose details are not known: a form of it would save an empty one.
+    fn open_form_in(
+        &mut self,
+        workspace: (String, SharedString),
+        id: Option<String>,
+        take_focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let state = self.store.read(cx).state();
         let record = match id {
-            Some(id) => match state.detailed(&self.workspace.0, &id) {
+            Some(id) => match state.detailed(&workspace.0, &id) {
                 Some(record) => Some(record.clone()),
                 None => return false,
             },
             None => None,
         };
-        let (store, workspace) = (self.store.clone(), self.workspace.clone());
+        let store = self.store.clone();
         let form = cx.new(|cx| Form::new(store, workspace, record, window, cx));
-        self.form_events = Some(cx.subscribe_in(&form, window, |this, _, event: &FormEvent, window, cx| match event {
-            FormEvent::Back => this.back_to_start(window, cx),
-            FormEvent::Open(id) => {
-                if !this.open_form(Some(id.clone()), window, cx) {
-                    this.back_to_start(window, cx);
+        self.form_events = Some(cx.subscribe_in(&form, window, |this, form, event: &FormEvent, window, cx| {
+            // What ends by itself, once a delete or a copy answers, moves the keyboard only if it was in the form
+            // of a slot that is on screen.
+            let had = this.open && form.read(cx).holds_focus(window, cx);
+            match event {
+                FormEvent::Back => this.back_to_start(true, window, cx),
+                FormEvent::Removed => this.back_to_start(had, window, cx),
+                // The copy opens where its original is, whatever the slot lists by now.
+                FormEvent::Open(id) => {
+                    let workspace = form.read(cx).workspace();
+                    if !this.open_form_in(workspace, Some(id.clone()), had, window, cx) {
+                        this.back_to_start(had, window, cx);
+                    }
                 }
             }
         }));
         self.show(Page::Form(form.clone()), true, window, cx);
-        form.update(cx, |form, cx| form.focus(window, cx));
+        if take_focus {
+            form.update(cx, |form, cx| form.focus(window, cx));
+        }
         true
     }
 
-    fn back_to_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn back_to_start(&mut self, take_focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.show(Page::Start, false, window, cx);
-        window.focus(&self.focus, cx);
+        if take_focus {
+            window.focus(&self.focus, cx);
+        }
         self.read_list(cx);
     }
 

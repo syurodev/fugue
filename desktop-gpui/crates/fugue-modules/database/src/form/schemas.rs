@@ -15,6 +15,7 @@ use super::inputs::set_text;
 use super::Form;
 use crate::engines::engine;
 use crate::fields::{Edit, Field};
+use crate::schema_filter::{added, Refused};
 use crate::validate::MAX_FILTER_ENTRIES;
 
 impl Form {
@@ -24,12 +25,17 @@ impl Form {
         if entry.is_empty() || self.draft.saving {
             return;
         }
-        let mut filter = self.draft.schema_filter.clone();
-        if !filter.contains(&entry) {
-            filter.push(entry);
+        match added(&self.draft.schema_filter, &entry) {
+            Ok(filter) => {
+                set_text(&self.inputs.pattern.clone(), "", window, cx);
+                self.edit(Edit::Schemas(filter), window, cx);
+            }
+            // The text stays, to be added once there is room.
+            Err(refused) => {
+                self.refused = Some(refused);
+                cx.notify();
+            }
         }
-        set_text(&self.inputs.pattern.clone(), "", window, cx);
-        self.edit(Edit::Schemas(filter), window, cx);
     }
 
     pub(super) fn schemas(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -59,7 +65,9 @@ impl Form {
                 // The error of the filter stands over the list it is about.
                 let error = self.error(Field::Schemas).map(|text| field_error(text, cx));
                 let rows = div().w_full().h(px(list.height())).child(list.list.clone());
-                column.children(error).child(rows)
+                // Under the list: the row that was pressed stays under the pointer.
+                let last = self.refused.filter(|refused| *refused == Refused::LastShown);
+                column.children(error).child(rows).children(last.map(|refused| field_error(refused.words(), cx)))
             }
         };
         let warnings = self.schema_list.warnings.clone().into_iter().map(note);
@@ -106,7 +114,8 @@ impl Form {
             .on_click(cx.listener(|this, _, window, cx| this.add_entry(window, cx)));
         let input = text_input(&self.inputs.pattern, ControlSize::Default).aria_label("Name or Pattern").disabled(busy);
         let control = h_flex().w_full().gap_2().items_center().child(div().flex_1().min_w_0().child(input)).child(add);
-        let error = self.error(Field::Schemas).filter(|_| !listed);
+        let full = self.refused.filter(|refused| *refused == Refused::Full).map(Refused::words);
+        let error = full.or_else(|| self.error(Field::Schemas).filter(|_| !listed));
         let field = FormField::new("Name or Pattern", control).help("* stands for any run of characters.").error(error);
         let field = self.at(Field::Schemas, field);
         v_flex().w_full().gap_2().children(show_all).children(rows).child(field).into_any_element()

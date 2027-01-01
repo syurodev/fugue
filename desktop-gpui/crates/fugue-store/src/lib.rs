@@ -120,7 +120,7 @@ mod hold;
 pub use database::{DatabaseEvent, DatabaseStore};
 pub use database_actions::{DbTestRun, DbWrite};
 pub use database_errors::{database_step_failure, database_warning_text, DbFailure, DbOp};
-pub use database_model::DatabaseState;
+pub use database_model::{DatabaseState, DbWithheld};
 pub use database_read::{DbNodeKey, DbRead, DbStatus};
 pub use fugue_hostlink::{
     DbAuth, DbConnection, DbEngine, DbIdent, DbNodeContent, DbObject, DbObjectKind, DbParsedUrl, DbSave, DbSaveMode, DbSchema, DbScope,

@@ -35,8 +35,10 @@ impl Form {
 
     /// The secrets go without the user asking, and the form says so where one was typed.
     pub(super) fn forget_secrets(&mut self, why: Lost, window: &mut Window, cx: &mut Context<Self>) {
-        let unread = self.draft.holds_unread_url(&self.inputs.url.read(cx).value());
+        // A URL that was sent and not answered left its input empty: it is said to be gone too.
+        let unread = self.draft.url_read.is_some() || self.draft.holds_unread_url(&self.inputs.url.read(cx).value());
         self.draft.apply(Edit::Gone(why));
+        self.menu_wanted = None;
         self.empty_secrets(window, cx);
         if unread {
             self.url_error = Some(URL_CLEARED);

@@ -13,7 +13,7 @@ fn held_by_pattern<'a>(filter: &'a [String], name: &str, database: &str) -> Opti
 }
 
 fn toggle(filter: &[&str], name: &str, on: bool) -> Vec<String> {
-    toggled(&list(filter), &list(&["public", "audit", "tmp"]), "", name, on)
+    toggled(&list(filter), &list(&["public", "audit", "tmp"]), "", name, on).unwrap()
 }
 
 #[test]
@@ -60,15 +60,42 @@ fn a_name_written_with_its_database_is_that_schemas_box_and_not_an_entry_of_its_
     assert!(shown(&filter, "public", "orders"));
     assert!(!shown(&filter, "public", "shop"));
     assert_eq!(own_entries(&filter, ["public", "audit"], "orders"), [1, 2, 3]);
-    assert_eq!(toggled(&filter, &list(&["public", "audit"]), "orders", "public", false), ["shop.audit", "gone", "tmp_*"]);
+    assert_eq!(toggled(&filter, &list(&["public", "audit"]), "orders", "public", false).unwrap(), ["shop.audit", "gone", "tmp_*"]);
 }
 
 #[test]
 fn hiding_one_of_many_writes_every_other_name() {
     let all: Vec<String> = (0..2_000).map(|n| format!("app_{n}")).collect();
-    let hidden = toggled(&[], &all, "", "app_7", false);
+    let hidden = toggled(&[], &all, "", "app_7", false).unwrap();
     assert_eq!(hidden.len(), 1_999);
     let shown = marks(&hidden, all.iter().map(String::as_str), "").into_iter().filter(|mark| mark.shown).count();
     assert_eq!(shown, 1_999);
-    assert_eq!(toggled(&hidden, &all, "", "app_7", true), Vec::<String>::new());
+    assert_eq!(toggled(&hidden, &all, "", "app_7", true).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn the_last_ticked_schema_stays() {
+    let all = list(&["public", "audit"]);
+    assert_eq!(toggled(&list(&["public"]), &all, "", "public", false), Err(Refused::LastShown));
+    assert_eq!(toggled(&[], &list(&["public"]), "", "public", false), Err(Refused::LastShown));
+    // Something else is left of the filter, so it does not turn into "show everything".
+    assert_eq!(toggled(&list(&["public", "gone"]), &all, "", "public", false).unwrap(), ["gone"]);
+}
+
+#[test]
+fn ticking_the_rest_keeps_an_entry_of_another_database() {
+    let all = list(&["public", "audit"]);
+    let filter = list(&["public", "shop.audit"]);
+    assert_eq!(toggled(&filter, &all, "orders", "audit", true).unwrap(), ["public", "shop.audit", "audit"]);
+    let own = list(&["orders.public"]);
+    assert_eq!(toggled(&own, &all, "orders", "audit", true).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn the_filter_takes_no_more_entries_than_the_host() {
+    let full: Vec<String> = (0..MAX_FILTER_ENTRIES).map(|n| format!("app_{n}")).collect();
+    assert_eq!(added(&full, "one_more"), Err(Refused::Full));
+    assert_eq!(added(&full, "app_1").unwrap(), full);
+    assert_eq!(added(&full[1..], "one_more").unwrap().len(), MAX_FILTER_ENTRIES);
+    assert!(Refused::Full.words().contains(&MAX_FILTER_ENTRIES.to_string()));
 }

@@ -3,6 +3,39 @@
 
 use std::collections::HashSet;
 
+use crate::validate::MAX_FILTER_ENTRIES;
+
+/// Why a change of the filter was not made, which the form says where it was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The filter holds as many entries as the host takes.
+    Full,
+    /// Nothing would be left of it, and an empty filter shows every schema.
+    LastShown,
+}
+
+impl Refused {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Full => "At most 64 names or patterns. Remove one to add another.",
+            Self::LastShown => "One schema stays ticked: with none, every schema would show.",
+        }
+    }
+}
+
+/// The filter with a typed name or pattern added.
+pub fn added(filter: &[String], entry: &str) -> Result<Vec<String>, Refused> {
+    let mut next = filter.to_vec();
+    if next.iter().any(|held| held == entry) {
+        return Ok(next);
+    }
+    if next.len() >= MAX_FILTER_ENTRIES {
+        return Err(Refused::Full);
+    }
+    next.push(entry.to_owned());
+    Ok(next)
+}
+
 fn is_pattern(entry: &str) -> bool {
     entry.contains('*')
 }
@@ -75,8 +108,9 @@ fn covers(entry: &str, name: &str, database: &str) -> bool {
 }
 
 /// The filter after one schema of the unfiltered list `all` is ticked or unticked. It goes back to empty only
-/// when every schema shows and no pattern is left, so a hidden schema never comes back by ticking another.
-pub fn toggled(filter: &[String], all: &[String], database: &str, name: &str, on: bool) -> Vec<String> {
+/// when every schema shows and every entry is one of them, so that a hidden schema never comes back by ticking
+/// another and a pattern or a schema of another database is never dropped. It is never emptied by unticking.
+pub fn toggled(filter: &[String], all: &[String], database: &str, name: &str, on: bool) -> Result<Vec<String>, Refused> {
     let (patterns, named): (Vec<&String>, Vec<&String>) = filter.iter().partition(|entry| is_pattern(entry));
     let mut next: Vec<String> = if filter.is_empty() { all.to_vec() } else { named.into_iter().cloned().collect() };
     let qualified = format!("{database}.{name}");
@@ -85,12 +119,16 @@ pub fn toggled(filter: &[String], all: &[String], database: &str, name: &str, on
     } else if !next.iter().any(|entry| entry == name) {
         next.push(name.to_owned());
     }
-    let written: HashSet<&str> = next.iter().map(String::as_str).collect();
-    if patterns.is_empty() && all.iter().all(|schema| written.contains(schema.as_str())) {
-        return Vec::new();
+    let written = Split::of(&next);
+    let every = patterns.is_empty() && all.iter().all(|schema| written.named(schema, database));
+    if every && own_entries(&next, all.iter().map(String::as_str), database).is_empty() {
+        return Ok(Vec::new());
     }
     next.extend(patterns.into_iter().cloned());
-    next
+    if !on && next.is_empty() {
+        return Err(Refused::LastShown);
+    }
+    Ok(next)
 }
 
 #[cfg(test)]

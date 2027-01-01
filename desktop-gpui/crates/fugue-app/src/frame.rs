@@ -298,6 +298,8 @@ impl AppFrame {
         if self.gated(cx) || !has_view(kind) {
             return;
         }
+        // Opening makes the slot active, so where the person comes from is read first.
+        let from = (kind == SlotKind::Database).then(|| self.database_origin(cx)).flatten();
         let opened = match place {
             Place::In(target) => self.grid.open_kind(target, kind),
             Place::Beside => self.grid.open_beside_active(kind),
@@ -307,16 +309,10 @@ impl AppFrame {
         }
         match kind {
             SlotKind::Accounts => self.accounts.update(cx, |view, cx| view.opened(cx)),
-            SlotKind::Vault => {
-                let workspace = self.vault_workspace(cx);
-                self.vault_slot.update(cx, |view, cx| {
-                    view.set_workspace(workspace, cx);
-                    view.opened(cx);
-                });
-            }
+            SlotKind::Vault => self.vault_opened(cx),
             SlotKind::Inbox => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
             SlotKind::Code => self.code_opened(cx),
-            SlotKind::Database => self.database_opened(cx),
+            SlotKind::Database => self.database_opened(from, cx),
             _ => {}
         }
         if take_focus {

@@ -74,12 +74,13 @@ impl Form {
     }
 
     fn url_field(&self, cx: &mut Context<Self>) -> AnyElement {
-        let reading = self.reading_url.is_some() || self.draft.saving;
+        let reading = self.draft.url_read.is_some();
+        let busy = reading || self.draft.saving;
         let read = button("database-read-url", "Read URL", ButtonKind::Secondary, ControlSize::Default)
             .loading(reading)
-            .disabled(reading || crate::form::inputs::is_blank(&self.inputs.url, cx))
+            .disabled(busy || crate::form::inputs::is_blank(&self.inputs.url, cx))
             .on_click(cx.listener(|this, _, window, cx| this.read_url(window, cx)));
-        let input = text_input(&self.inputs.url, ControlSize::Default).aria_label("Connection URL").disabled(self.draft.saving);
+        let input = text_input(&self.inputs.url, ControlSize::Default).aria_label("Connection URL").disabled(busy);
         let control = h_flex().w_full().gap_2().items_center().child(div().flex_1().min_w_0().child(input)).child(read);
         let field = FormField::new("Connection URL", control)
             .help("Optional. Paste one to fill the fields below; its password is not shown.")

@@ -135,11 +135,12 @@ fn typing_a_password_and_removing_the_stored_one_exclude_each_other() {
 
 #[test]
 fn only_this_machine_is_loopback() {
-    for host in ["localhost", "127.0.0.1", "127.8.9.1", "::1", "[::1]", "LOCALHOST"] {
+    for host in ["localhost", "127.0.0.1", "127.8.9.1", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "LOCALHOST"] {
         assert!(is_loopback(host), "{host}");
     }
-    assert!(!is_loopback("127.0.0.1.evil.example"));
-    assert!(!is_loopback("db.example.internal"));
+    for host in ["127.0.0.1.evil.example", "db.example.internal", "::ffff:10.0.0.1", "127.1", "[::1]", ""] {
+        assert!(!is_loopback(host), "{host}");
+    }
 }
 
 #[test]
@@ -304,4 +305,20 @@ fn a_refused_name_is_over_in_another_scope() {
     // A saved connection keeps its scope, and so its refusal.
     let saved = apply(Draft::of(&saved()), [Edit::NameRefused("taken"), Edit::Scope(DbScope::Workspace)]);
     assert_eq!(saved.name_refused, Some("taken"));
+}
+
+#[test]
+fn a_read_of_a_url_ends_when_the_secrets_go() {
+    for why in [Lost::Closed, Lost::Locked] {
+        let reading = apply(new(), [Edit::UrlReading(Some(7))]);
+        assert_eq!(reading.url_read, Some(7));
+        assert_eq!(apply(reading, [Edit::Gone(why)]).url_read, None);
+    }
+}
+
+#[test]
+fn there_is_no_way_back_while_a_save_is_on_its_way() {
+    let saving = apply(new(), [Edit::Saving(true)]);
+    assert!(!saving.may_leave());
+    assert!(apply(saving, [Edit::Saving(false)]).may_leave());
 }
