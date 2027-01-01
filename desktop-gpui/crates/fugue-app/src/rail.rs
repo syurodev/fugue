@@ -88,7 +88,7 @@ impl AppFrame {
             return;
         }
         if next.section.has_view() {
-            self.section = next.section;
+            self.set_section(next.section, cx);
         }
         if next.sidebar_open != self.sidebar_open {
             self.toggle_sidebar(cx);

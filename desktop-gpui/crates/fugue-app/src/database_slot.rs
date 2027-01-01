@@ -38,7 +38,10 @@ impl AppFrame {
 
     /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
     pub(crate) fn tree_asked(&mut self, event: &TreeEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.database_forward(cx) {
+        // The slot that opens for it moves in as it does from the rail.
+        let mut there = false;
+        self.travel_press(window, cx, |this, cx| there = this.database_forward(cx));
+        if !there {
             return;
         }
         self.database.update(cx, |slot, cx| match event {
@@ -67,17 +70,14 @@ impl AppFrame {
 
     fn slot_told(&mut self, event: &SlotEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            SlotEvent::ShowConnections => {
-                let pointer = !window.last_input_was_keyboard();
-                let (was, was_open) = (self.section, self.sidebar_open);
-                self.section = Section::Database;
-                if !self.sidebar_open {
-                    self.toggle_sidebar(cx);
+            SlotEvent::ShowConnections => self.travel_press(window, cx, |this, cx| {
+                this.set_section(Section::Database, cx);
+                if !this.sidebar_open {
+                    this.toggle_sidebar(cx);
                 }
-                self.section_changed(pointer && was_open, was, cx);
-                self.sync_modules(cx);
+                this.sync_modules(cx);
                 cx.notify();
-            }
+            }),
             SlotEvent::Saved { workspace, id } => {
                 let target = TreeTarget::Node(DbNodeKey::Connection { id: id.clone() });
                 self.database_tree.update(cx, |tree, cx| {
@@ -163,3 +163,7 @@ mod tests;
 #[cfg(test)]
 #[path = "database_sidebar_tests.rs"]
 mod sidebar_tests;
+
+#[cfg(test)]
+#[path = "database_review_tests.rs"]
+mod review_tests;

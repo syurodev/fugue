@@ -9,7 +9,7 @@ use gpui::prelude::*;
 use gpui::{div, App, ClickEvent, Context, Div, DragMoveEvent, FontWeight, IntoElement, Pixels, Stateful, Window};
 use gpui_component::{h_flex, v_flex, Disableable as _};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{icon_button, island, no_click, screen_px, search_input, ButtonKind, ControlSize, Swap, Tokens};
+use ui_kit::{icon_button, island, no_click, screen_px, search_input, ButtonKind, ControlSize, Leaves, Swap, Tokens};
 
 use crate::frame::AppFrame;
 use crate::grid_view::{gutter_bar, NoGhost, GAP};
@@ -80,6 +80,15 @@ impl AppFrame {
         cx.notify();
     }
 
+    /// The one way the section changes. A card of the session tree hangs on a row of it: it does not outlive the
+    /// Sessions section.
+    pub(crate) fn set_section(&mut self, section: Section, cx: &mut Context<Self>) {
+        if self.section == Section::Sessions && section != Section::Sessions {
+            self.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
+        }
+        self.section = section;
+    }
+
     /// The sidebar may show another section than `was`. One chosen with the pointer moves in as a module does; the
     /// keyboard's is instant.
     pub(crate) fn section_changed(&mut self, moves: bool, was: Section, cx: &mut Context<Self>) {
@@ -88,7 +97,16 @@ impl AppFrame {
         }
         // Database stands under Sessions in the rail.
         let below = self.section == Section::Database;
-        self.section_swap = moves.then(|| (Swap::new(cx.background_executor().now(), below), was));
+        let (now, reduced) = (cx.background_executor().now(), cx.reduce_motion());
+        let earlier = self.section_swap.take();
+        self.section_swap = moves.then(|| match earlier {
+            None => (Swap::new(now, below), was),
+            // A change during a change goes on from what is on screen.
+            Some((swap, from)) => {
+                let (swap, leaves) = swap.onto(now, from == self.section, below, reduced);
+                (swap, if leaves == Leaves::Earlier { from } else { was })
+            }
+        });
     }
 
     pub fn render_sidebar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

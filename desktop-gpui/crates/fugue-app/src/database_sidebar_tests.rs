@@ -8,14 +8,14 @@ use gpui_component::WindowExt as _;
 use super::tests::{demo, show, workspace};
 use super::*;
 
-const HOSTD: &str = "ws-hostd";
-const DESKTOP: &str = "ws-desktop";
+pub(super) const HOSTD: &str = "ws-hostd";
+pub(super) const DESKTOP: &str = "ws-desktop";
 
-const ALPHA: &str = "db-row-c:2:c1";
-const BETA: &str = "db-row-c:2:c2";
-const GAMMA: &str = "db-row-c:2:c3";
+pub(super) const ALPHA: &str = "db-row-c:2:c1";
+pub(super) const BETA: &str = "db-row-c:2:c2";
+pub(super) const GAMMA: &str = "db-row-c:2:c3";
 
-fn conn(id: &str, name: &str) -> DbConnection {
+pub(super) fn conn(id: &str, name: &str) -> DbConnection {
     DbConnection {
         id: id.into(),
         name: name.into(),
@@ -31,22 +31,22 @@ fn conn(id: &str, name: &str) -> DbConnection {
     }
 }
 
-fn three() -> Vec<DbConnection> {
+pub(super) fn three() -> Vec<DbConnection> {
     vec![conn("c1", "alpha"), conn("c2", "beta"), conn("c3", "gamma")]
 }
 
-fn store(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Entity<DatabaseStore> {
+pub(super) fn store(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Entity<DatabaseStore> {
     frame.read_with(cx, |frame, cx| frame.store.read(cx).database().clone())
 }
 
-fn lists(frame: &Entity<AppFrame>, workspace: &str, connections: Vec<DbConnection>, cx: &mut VisualTestContext) {
+pub(super) fn lists(frame: &Entity<AppFrame>, workspace: &str, connections: Vec<DbConnection>, cx: &mut VisualTestContext) {
     let database = store(frame, cx);
     database.update(cx, |store, cx| store.fake(|state| state.fake_list(workspace, connections), cx));
     cx.run_until_parked();
 }
 
 /// The frame with the test as its host, and three connections in one workspace and one in the other.
-fn seeded(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext) {
+pub(super) fn seeded(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext) {
     let (frame, cx) = demo(cx);
     let database = store(&frame, cx);
     database.update(cx, |store, _| store.fake_host());
@@ -56,20 +56,20 @@ fn seeded(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext)
     (frame, cx)
 }
 
-fn answer(frame: &Entity<AppFrame>, record: Option<DbConnection>, cx: &mut VisualTestContext) {
+pub(super) fn answer(frame: &Entity<AppFrame>, record: Option<DbConnection>, cx: &mut VisualTestContext) {
     let database = store(frame, cx);
     assert!(database.update(cx, |store, cx| store.fake_written(Ok(record), cx)), "no write was sent");
     cx.run_until_parked();
 }
 
-fn click(cx: &mut VisualTestContext, what: &'static str) {
+pub(super) fn click(cx: &mut VisualTestContext, what: &'static str) {
     let at = cx.debug_bounds(what).unwrap_or_else(|| panic!("{what} is not drawn")).center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
 }
 
 /// The row's menu by a right click, then the arrows to the entry and Enter.
-fn pick(cx: &mut VisualTestContext, row: &'static str, keys: &str) {
+pub(super) fn pick(cx: &mut VisualTestContext, row: &'static str, keys: &str) {
     let at = cx.debug_bounds(row).unwrap_or_else(|| panic!("{row} is not drawn")).center();
     cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
     cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
@@ -79,19 +79,19 @@ fn pick(cx: &mut VisualTestContext, row: &'static str, keys: &str) {
 }
 
 /// A press on a rail item, and the frame once what it moved has arrived.
-fn press(cx: &mut VisualTestContext, rail: &'static str) {
+pub(super) fn press(cx: &mut VisualTestContext, rail: &'static str) {
     super::tests::press(cx, rail);
     cx.executor().advance_clock(std::time::Duration::from_secs(1));
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
 }
 
-const EDIT: &str = "down down enter";
-const DUPLICATE: &str = "down down down enter";
-const DELETE: &str = "end enter";
+pub(super) const EDIT: &str = "down down enter";
+pub(super) const DUPLICATE: &str = "down down down enter";
+pub(super) const DELETE: &str = "end enter";
 
 /// Types into the name field, so that the form has something to lose.
-fn type_name(cx: &mut VisualTestContext) {
+pub(super) fn type_name(cx: &mut VisualTestContext) {
     let field = cx.debug_bounds("database-name").unwrap_or_else(|| panic!("the form is not drawn"));
     let at = gpui::point(field.left() + ui_kit::screen_px(20.0), field.bottom() - ui_kit::screen_px(10.0));
     cx.simulate_click(at, Modifiers::none());
@@ -99,32 +99,32 @@ fn type_name(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn sidebar(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> (Section, bool) {
+pub(super) fn sidebar(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> (Section, bool) {
     frame.read_with(cx, |frame, _| (frame.section, frame.sidebar_open))
 }
 
-fn open(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<(String, String)> {
+pub(super) fn open(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<(String, String)> {
     frame.read_with(cx, |frame, cx| frame.database.read(cx).open_connection(cx))
 }
 
-fn selected(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn selected(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<String> {
     frame.read_with(cx, |frame, cx| frame.database_tree.read(cx).selected_connection().map(str::to_owned))
 }
 
-fn listed(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> String {
+pub(super) fn listed(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> String {
     frame.read_with(cx, |frame, cx| frame.database_tree.read(cx).workspace_id().to_owned())
 }
 
-fn asked(cx: &mut VisualTestContext) -> bool {
+pub(super) fn asked(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| window.has_active_dialog(cx))
 }
 
-fn of(workspace: &str, id: &str) -> Option<(String, String)> {
+pub(super) fn of(workspace: &str, id: &str) -> Option<(String, String)> {
     Some((workspace.to_owned(), id.to_owned()))
 }
 
 /// A second slot beside the active one, which takes the module; the first one stays active.
-fn beside(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, kind: SlotKind) {
+pub(super) fn beside(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, kind: SlotKind) {
     frame.update(cx, |frame, cx| {
         let first = frame.grid.active();
         let other = frame.grid.split(first, Split::Right).unwrap();
@@ -331,7 +331,7 @@ fn a_new_connection_from_the_sidebar_stays_in_the_workspace_it_shows(cx: &mut Te
     assert_eq!((listed(&frame, cx), workspace(&frame, cx)), (DESKTOP.into(), DESKTOP.into()));
 }
 
-fn node(frame: &Entity<AppFrame>, id: &str, cx: &mut VisualTestContext) -> DbStatus {
+pub(super) fn node(frame: &Entity<AppFrame>, id: &str, cx: &mut VisualTestContext) -> DbStatus {
     let database = store(frame, cx);
     database.read_with(cx, |store, _| store.state().node_status(HOSTD, &DbNodeKey::Connection { id: id.into() }).clone())
 }
