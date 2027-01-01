@@ -41,6 +41,7 @@ mod approvals_rpc;
 mod appstate_rpc;
 mod attachment_rpc;
 mod callers;
+mod database_agent_tools;
 mod database_rpc;
 mod edges;
 mod marks_rpc;

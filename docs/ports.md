@@ -2342,6 +2342,34 @@ Part 4b (PostgreSQL `TableDdl`, `CompletionSnapshot`, result column sources, and
     commit/rollback, or session teardown so reads performed before commit cannot leave pre-DDL
     state cached.
 
+Agent database read tools (FUG-731, part A):
+
+- `fugue_db_connections`, `fugue_db_query`, and `fugue_db_explain` (PostgreSQL only; MySQL answers
+  `"MySQL is not supported yet for agent database tools"`). The tool layer (`hostd::services::database::agent`)
+  carries no MCP types and no vendor names; the `sessiontools` group (`db_tools.rs`) is only an
+  adapter, and `mcp-bridge` marks all three names read-only. Every role receives the pre-approved
+  group.
+- Differences from the Go host:
+  - The group is pre-approved because the read tools change nothing (`ToolGroup` doc updated).
+  - Preparation (`prepare`) is separated from execution (`execute`) without side effects beyond
+    read-only lookups (DBA-02).
+  - The agent column-source lookup resolves both ancestors and bounded descendants (256 each) via
+    `pg_inherits` on a pooled hardened `READ ONLY` connection while the agent's transaction stays
+    open, failing closed on lookup errors, timeouts, missing rows, or lineage overflow.
+  - Each cell is masked (host secret mask, `fugue-secrets`, credential-hash shapes) before being
+    cut to 4 KiB so a secret spanning the cell boundary is never shown in part.
+  - Rows are read through an extended-protocol portal in bounded batches (at most 50 rows) so the
+    server stops producing past the 200-row / 32 KiB caps instead of draining the rest.
+  - The rate limiter (30 calls/min across all `fugue_db_*` tools, including refused and malformed
+    calls) is keyed by `team_id` when present, else `session_id`, with bounded memory (sweeps at
+    1,024 keys, hard cap 4,096 keys).
+  - The agent role check runs in its own short `BEGIN READ ONLY; SET LOCAL search_path = pg_catalog`
+    transaction so the agent statement's `search_path` is untouched (DBA-15).
+  - A vault lock or session end cancels the active statement with `CancelRequest` and withholds
+    anything read before it.
+  - TODO(FUG-731): `fugue_db_schema`, `fugue_db_test`, `fugue_db_history`, write tools, approval
+    cards, and the shared result store are in follow-up PRs.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach

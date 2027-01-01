@@ -49,11 +49,17 @@ async fn only_a_session_the_user_opened_has_the_screen_tools() {
     let s = session().await;
     let groups = s.host.core.vendors.tokens().groups();
     let names: Vec<&str> = groups.tools("assistant").iter().map(|tool| tool.name).collect();
-    assert_eq!(names, [LIST, OPEN, PREFILL, REQUEST]);
-    for role in ["member", "team_manager", ""] {
-        assert!(groups.tools(role).is_empty() && groups.find(role, OPEN).is_none(), "{role}");
+    for ui_tool in [LIST, OPEN, PREFILL, REQUEST] {
+        assert!(names.contains(&ui_tool), "assistant missing {ui_tool}");
     }
-    for tool in groups.tools("assistant") {
+    for role in ["member", "team_manager", ""] {
+        let role_names: Vec<&str> = groups.tools(role).iter().map(|tool| tool.name).collect();
+        for ui_tool in [LIST, OPEN, PREFILL, REQUEST] {
+            assert!(!role_names.contains(&ui_tool), "{role} must not have {ui_tool}");
+        }
+        assert!(groups.find(role, OPEN).is_none(), "{role}");
+    }
+    for tool in groups.tools("assistant").into_iter().filter(|t| t.name.starts_with("fugue_ui_")) {
         assert!(serde_json::from_str::<Json>(tool.input_schema).is_ok(), "{}", tool.name);
         assert!(tool.name == LIST || tool.description.contains("Never send a password"), "{}", tool.name);
     }

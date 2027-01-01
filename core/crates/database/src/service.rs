@@ -73,6 +73,7 @@ pub struct Database {
     pub(crate) pools: Arc<Pools>,
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) catalog: Arc<CatalogCache>,
+    pub(crate) agent_slots: Arc<tokio::sync::Semaphore>,
     purger: Purger,
     guard: LockGuardId,
     /// Runs once, between the admission of a write and its start.
@@ -91,6 +92,7 @@ impl Database {
         let pools = Pools::new();
         let sessions = Sessions::new();
         let catalog = Arc::new(CatalogCache::default());
+        let agent_slots = Arc::new(tokio::sync::Semaphore::new(crate::agent::AGENT_MAX_CONCURRENT));
         let (guarded, cancelling, closing_pools, closing_sessions, closing_catalog) =
             (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools), Arc::clone(&sessions), Arc::clone(&catalog));
         let guard = parts.vault.register_lock_guard(move |snapshot| {
@@ -112,6 +114,7 @@ impl Database {
             pools,
             sessions,
             catalog,
+            agent_slots,
             purger,
             guard,
             #[cfg(test)]

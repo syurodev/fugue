@@ -39,7 +39,8 @@ pub(crate) struct Later {
     pub(crate) arguments: Vec<u8>,
 }
 
-/// A group is pre-approved as a whole, so none of its tools may save, delete or run anything.
+/// A group is pre-approved as a whole, so its tools change nothing (screens shown to the user,
+/// or read-only database queries that never save, delete or modify anything).
 pub(crate) trait ToolGroup: Send + Sync {
     fn tools(&self) -> Vec<Tool>;
     /// Whether a session of this role has the tools. The role is the host's, from the token.

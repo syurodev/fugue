@@ -7,6 +7,7 @@
 
 mod bridge;
 mod confirm;
+mod db_tools;
 mod group;
 mod heavy;
 mod memory;
