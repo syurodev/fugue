@@ -168,6 +168,11 @@ impl Tokens {
         self.ansi[5]
     }
 
+    /// `merged` as a badge tone, for a state that is none of the four statuses.
+    pub fn tone_merged(&self) -> Tone {
+        Tone { bg: self.merged().opacity(TONE_ALPHA), fg: self.merged() }
+    }
+
     pub fn level(&self, level: Level) -> Hsla {
         match level {
             Level::Success => self.status_success,
