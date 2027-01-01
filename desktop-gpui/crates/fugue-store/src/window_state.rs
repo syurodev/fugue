@@ -10,6 +10,7 @@ use fugue_hostlink::LinkState;
 use gpui::prelude::*;
 use gpui::{Context, Entity, EventEmitter, Subscription};
 
+use crate::agent_store::AgentStore;
 use crate::composer::{ComposerEvent, ComposerStore};
 use crate::composer_model::Target;
 use crate::layout::LayoutStore;
@@ -22,6 +23,8 @@ pub struct WindowState {
     layout: Entity<LayoutStore>,
     /// The new-session draft's composer: one per window, because a draft belongs to no session.
     draft_composer: Entity<ComposerStore>,
+    /// What an agent asks this window to show (FUG-514).
+    agent: Entity<AgentStore>,
     /// The workspace of the new-session draft shown in place of a session, when one is open.
     draft: Option<String>,
     /// The session this window's sidebar lights: the session of its active Session slot.
@@ -41,12 +44,14 @@ impl WindowState {
     pub fn new(window_id: &str, store: Entity<SessionStore>, cx: &mut Context<Self>) -> Self {
         let host = store.read(cx).host.clone();
         let layout = cx.new(|_| LayoutStore::new(window_id, host.clone()));
-        let draft_composer = cx.new(|_| ComposerStore::new(host));
+        let draft_composer = cx.new(|_| ComposerStore::new(host.clone()));
         if matches!(store.read(cx).link(), LinkState::Connected { .. }) {
             layout.update(cx, |layout, cx| layout.connected(cx));
         }
         let key = WindowKey::new(cx.entity_id().as_u64());
-        store.update(cx, |store, _| store.register_window(key, &layout, &draft_composer));
+        let vault = store.read(cx).vault().clone();
+        let agent = cx.new(|_| AgentStore::new(key, host, vault));
+        store.update(cx, |store, cx| store.register_window(cx, key, &layout, &draft_composer, &agent));
         let on_draft = cx.subscribe(&draft_composer, |this, _, event: &ComposerEvent, cx| match event {
             ComposerEvent::Handoff(handoff) => {
                 let handoff = (**handoff).clone();
@@ -68,7 +73,17 @@ impl WindowState {
         });
         let released = store.clone();
         let on_release = cx.on_release(move |_, cx| released.update(cx, |store, cx| store.release_window(key, cx)));
-        Self { key, store, layout, draft_composer, draft: None, highlight: None, unsent: None, _subscriptions: vec![on_draft, on_release] }
+        Self {
+            key,
+            store,
+            layout,
+            draft_composer,
+            agent,
+            draft: None,
+            highlight: None,
+            unsent: None,
+            _subscriptions: vec![on_draft, on_release],
+        }
     }
 
     /// The key this window reports its shown sessions under.
@@ -82,6 +97,10 @@ impl WindowState {
 
     pub fn draft_composer(&self) -> &Entity<ComposerStore> {
         &self.draft_composer
+    }
+
+    pub fn agent(&self) -> &Entity<AgentStore> {
+        &self.agent
     }
 
     /// The workspace of the open draft: a new session is shown in place of the transcript.

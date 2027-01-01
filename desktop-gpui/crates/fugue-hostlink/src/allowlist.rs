@@ -102,6 +102,8 @@ pub const GET_ENTRY_HISTORY: &str = "/fugue.memory.v1.MemoryService/GetEntryHist
 pub const EXPORT_MEMORY: &str = "/fugue.memory.v1.MemoryService/ExportMemory";
 pub const PREVIEW_IMPORT: &str = "/fugue.memory.v1.MemoryService/PreviewImport";
 pub const MUTE_UI_SESSION: &str = "/fugue.uiactions.v1.UiActionsService/MuteUISession";
+pub const WATCH_UI: &str = "/fugue.uiactions.v1.UiActionsService/Watch";
+pub const GET_UI_REQUEST: &str = "/fugue.uiactions.v1.UiActionsService/GetRequest";
 pub const LIST_LANGUAGE_SERVERS: &str = "/fugue.lang.v1.LangService/ListLanguageServers";
 pub const SET_LANGUAGE_CONSENT: &str = "/fugue.lang.v1.LangService/SetLanguageConsent";
 pub const SYNC_DOCUMENT: &str = "/fugue.lang.v1.LangService/SyncDocument";
@@ -264,6 +266,9 @@ pub const ROWS: &[Row] = &[
     // UI actions and language servers (FUG-447). MuteUISession carries two short strings. SyncDocument carries one unsaved buffer (1 MiB)
     // plus framing; the other language calls carry ids, a consent value or a path and a position, so they are small.
     row(MUTE_UI_SESSION, CallKind::Unary, 4 * 1024),
+    // Watch carries a workspace id and the ids of the screens the app draws; GetRequest one id (FUG-514).
+    row(WATCH_UI, CallKind::ServerStream, 8 * 1024),
+    row(GET_UI_REQUEST, CallKind::Unary, 1024),
     row(LIST_LANGUAGE_SERVERS, CallKind::Unary, 4 * 1024),
     row(SET_LANGUAGE_CONSENT, CallKind::Unary, 4 * 1024),
     row(GO_TO_DEFINITION, CallKind::Unary, 8 * 1024),

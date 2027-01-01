@@ -1,0 +1,202 @@
+//! The requests one window holds (FUG-514), as plain data: the latest per screen and target wins, a request that ran
+//! out is gone, and the count is bounded. Beside them, what screens were given and still hold. Time is passed in.
+
+use std::rc::Rc;
+
+use fugue_hostlink::AgentRequest;
+
+/// More than a workspace's sessions can ask for within the life of one request.
+const MAX_HELD: usize = 32;
+
+/// Why a request waits for a yes of the user. Both may hold, and one question then names both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AskReason {
+    /// The screen holds edits that are not saved.
+    pub unsaved: bool,
+    /// It fills a saved item that the session did not open itself.
+    pub saved_item: bool,
+}
+
+impl AskReason {
+    /// True while there is something to ask.
+    pub fn any(self) -> bool {
+        self.unsaved || self.saved_item
+    }
+
+    fn with(self, other: Self) -> Self {
+        Self { unsaved: self.unsaved || other.unsaved, saved_item: self.saved_item || other.saved_item }
+    }
+}
+
+struct Held {
+    request: Rc<AgentRequest>,
+    /// The user asked for it (a card), so its slot opens as for a press.
+    pressed: bool,
+    /// It has had a slot: a slot the user closes after that does not come back.
+    placed: bool,
+    /// What the user has said yes to.
+    agreed: AskReason,
+    /// The question it waits with, if one: else it waits for its screen to be on screen. It stays so when the
+    /// screen's edits are saved meanwhile: nothing appears on its own.
+    asks: Option<AskReason>,
+}
+
+/// What a screen was given.
+struct Shown {
+    request: Rc<AgentRequest>,
+    /// The user closed its banner. The page may still hold what was filled, so the request stays.
+    dismissed: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct AgentRequests {
+    /// Oldest first.
+    held: Vec<Held>,
+    /// What screens were given, one for each screen at most, so that a view can say who asked and compare what was
+    /// filled.
+    shown: Vec<Shown>,
+}
+
+fn live(request: &AgentRequest, now_ms: i64) -> bool {
+    now_ms < request.expires_at_ms
+}
+
+impl AgentRequests {
+    /// Holds `request`, in place of one for the same screen and target. False when it ran out already.
+    pub(crate) fn add(&mut self, request: AgentRequest, pressed: bool, now_ms: i64) -> bool {
+        if !live(&request, now_ms) {
+            return false;
+        }
+        self.held.retain(|held| held.request.screen != request.screen || held.request.target != request.target);
+        if self.held.len() == MAX_HELD {
+            self.held.remove(0);
+        }
+        let (request, agreed) = (Rc::new(request), AskReason::default());
+        self.held.push(Held { request, pressed, placed: false, agreed, asks: None });
+        true
+    }
+
+    /// Drops what ran out. True when something did.
+    pub(crate) fn expire(&mut self, now_ms: i64) -> bool {
+        self.retain(|request| live(request, now_ms))
+    }
+
+    fn retain(&mut self, keep: impl Fn(&AgentRequest) -> bool) -> bool {
+        let before = self.held.len();
+        self.held.retain(|held| keep(&held.request));
+        self.held.len() != before
+    }
+
+    /// When the next one runs out.
+    pub(crate) fn next_expiry(&self) -> Option<i64> {
+        self.held.iter().map(|held| held.request.expires_at_ms).min()
+    }
+
+    /// The requests, oldest first.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &AgentRequest> {
+        self.held.iter().map(|held| &*held.request)
+    }
+
+    /// The requests that have had no slot yet, oldest first, and whether the user asked for each.
+    pub(crate) fn unplaced(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, bool)> {
+        self.held.iter().filter(|held| !held.placed).map(|held| (&held.request, held.pressed))
+    }
+
+    fn find(&mut self, request_id: &str) -> Option<&mut Held> {
+        self.held.iter_mut().find(|held| held.request.request_id == request_id)
+    }
+
+    pub(crate) fn placed(&mut self, request_id: &str) {
+        if let Some(held) = self.find(request_id) {
+            held.placed = true;
+        }
+    }
+
+    /// The requests that wait for their screen, oldest first, with what the user has agreed to for each and whether
+    /// the user asked for it.
+    pub(crate) fn waiting(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, AskReason, bool)> {
+        self.held.iter().filter(|held| held.asks.is_none()).map(|held| (&held.request, held.agreed, held.pressed))
+    }
+
+    /// The requests that wait for a yes or a no, oldest first.
+    pub(crate) fn asking(&self) -> impl Iterator<Item = (&AgentRequest, AskReason)> {
+        self.held.iter().filter_map(|held| Some((&*held.request, held.asks?)))
+    }
+
+    /// The request waits for a yes to `reason`. False when it is gone, or asks already.
+    pub(crate) fn ask(&mut self, request_id: &str, reason: AskReason) -> bool {
+        let found = self.find(request_id).filter(|held| held.asks.is_none());
+        found.map(|held| held.asks = Some(reason)).is_some()
+    }
+
+    /// The user said yes: the request waits for its screen again, and gets a slot if its one was closed.
+    pub(crate) fn accept(&mut self, request_id: &str, now_ms: i64) -> bool {
+        self.expire(now_ms);
+        let Some(held) = self.find(request_id) else { return false };
+        let Some(reason) = held.asks.take() else { return false };
+        (held.agreed, held.placed) = (held.agreed.with(reason), false);
+        true
+    }
+
+    /// Hands the request over, when it still waits and has not run out.
+    pub(crate) fn take(&mut self, request_id: &str, now_ms: i64) -> Option<Rc<AgentRequest>> {
+        self.expire(now_ms);
+        let at = self.held.iter().position(|held| held.request.request_id == request_id)?;
+        Some(self.held.remove(at).request)
+    }
+
+    /// Drops what is held for another workspace than `workspace_id`. True when there was something.
+    pub(crate) fn keep_workspace(&mut self, workspace_id: &str) -> bool {
+        self.retain(|request| request.workspace_id == workspace_id)
+    }
+
+    /// Drops every request that is held. True when there was one.
+    pub(crate) fn clear(&mut self) -> bool {
+        self.retain(|_| false)
+    }
+
+    /// The screen of `request` was given it: this replaces what it was given before.
+    pub(crate) fn record(&mut self, request: Rc<AgentRequest>) {
+        self.shown.retain(|shown| shown.request.screen != request.screen);
+        self.shown.push(Shown { request, dismissed: false });
+    }
+
+    pub(crate) fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
+        self.shown.iter().find(|shown| shown.request.request_id == request_id).map(|shown| &shown.request)
+    }
+
+    pub(crate) fn dismissed(&self, request_id: &str) -> bool {
+        self.shown.iter().any(|shown| shown.request.request_id == request_id && shown.dismissed)
+    }
+
+    /// Marks the banner of this request closed. True when that is news.
+    pub(crate) fn dismiss(&mut self, request_id: &str) -> bool {
+        let found = self.shown.iter_mut().find(|shown| shown.request.request_id == request_id && !shown.dismissed);
+        found.map(|shown| shown.dismissed = true).is_some()
+    }
+
+    /// Forgets what no page holds any more: all but the requests of `held`. True when something went.
+    pub(crate) fn keep_shown(&mut self, held: &[String]) -> bool {
+        let before = self.shown.len();
+        self.shown.retain(|shown| held.contains(&shown.request.request_id));
+        self.shown.len() != before
+    }
+
+    /// The sessions are gone: what they asked and what they filled goes with them. True when something did.
+    pub(crate) fn forget_sessions(&mut self, session_ids: &[String]) -> bool {
+        let held = self.retain(|request| !session_ids.contains(&request.session_id));
+        let before = self.shown.len();
+        self.shown.retain(|shown| !session_ids.contains(&shown.request.session_id));
+        held || self.shown.len() != before
+    }
+
+    /// The vault changed: nothing of any request is kept. True when there was something.
+    pub(crate) fn forget_all(&mut self) -> bool {
+        let shown = !std::mem::take(&mut self.shown).is_empty();
+        self.clear() || shown
+    }
+}
+
+#[cfg(test)]
+#[path = "agent_requests_tests.rs"]
+mod tests;

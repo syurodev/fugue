@@ -119,6 +119,25 @@ fn a_permanent_read_failure_is_not_retried_and_writes_stay_blocked() {
 }
 
 #[test]
+fn a_first_read_has_answered_once_it_came_back_with_anything() {
+    for answer in [Err(Failure::Transient), Err(Failure::Permanent), loaded(1, "a")] {
+        let mut sync = LayoutSync::new();
+        assert_eq!(sync.connected(), load(1));
+        assert!(!sync.read_answered());
+        sync.loaded(1, answer);
+        assert!(sync.read_answered());
+        // A read asked again leaves it so: nothing that waited for the first answer waits again.
+        sync.connected();
+        assert!(sync.read_answered());
+    }
+    // A read that could not be sent has failed too.
+    let mut sync = LayoutSync::new();
+    sync.connected();
+    sync.send_failed();
+    assert!(sync.read_answered() && !sync.restore_settled());
+}
+
+#[test]
 fn a_stale_answer_after_the_link_came_back_is_ignored_and_does_not_leave_the_read_stuck() {
     let mut sync = LayoutSync::new();
     assert_eq!(sync.connected(), load(1));

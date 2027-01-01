@@ -67,6 +67,11 @@ impl VaultSlotView {
         }
     }
 
+    /// The workspace new secrets can be scoped to, as `set_workspace` was told it.
+    pub fn workspace_id(&self) -> Option<&str> {
+        self.workspace.as_ref().map(|(id, _)| id.as_str())
+    }
+
     /// The slot was opened: the list is read again.
     pub fn opened(&mut self, cx: &mut Context<Self>) {
         self.store.update(cx, |store, cx| store.refresh_secrets(cx));

@@ -61,6 +61,13 @@ fn a_message_that_carries_a_secret_or_content_has_no_debug() {
     no_debug!(workspace::ReadLocalFileResponse);
     no_debug!(workspace::LocalFileLink);
     no_debug!(workspace::OpenFile);
+    no_debug!(uiactions::UiEvent);
+    no_debug!(uiactions::UiValue);
+    no_debug!(uiactions::UiEntry);
+    no_debug!(uiactions::UiAction);
+    no_debug!(uiactions::WatchResponse);
+    no_debug!(uiactions::GetRequestResponse);
+    no_debug!(uiactions::MuteUiSessionRequest);
 }
 
 #[test]
@@ -71,7 +78,7 @@ fn a_container_of_such_a_message_has_no_debug_either_and_a_plain_message_keeps_i
     // The probe itself works: these hold no secret and keep their derived `Debug`.
     has_debug!(ssh::ProvideSecretResponse);
     has_debug!(lang::ListLanguageServersRequest);
-    has_debug!(uiactions::MuteUiSessionRequest);
+    has_debug!(uiactions::GetRequestRequest);
 }
 
 #[test]

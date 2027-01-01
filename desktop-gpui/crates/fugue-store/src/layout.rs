@@ -67,6 +67,9 @@ pub struct LayoutStore {
     owner: u64,
     /// `None` in demo mode and when the link thread did not start: nothing is read or written.
     host: Option<Handle>,
+    /// A test has the store wait for a stored layout with no link behind it.
+    #[cfg(any(test, feature = "test-support"))]
+    awaited: bool,
     sync: LayoutSync,
     /// The grid last reported, so a Settings pane change can be saved without the frame.
     grid: Option<GridSnapshot>,
@@ -93,6 +96,8 @@ impl LayoutStore {
             window_id: window_id.to_owned(),
             owner: crate::requester::next_token(),
             host,
+            #[cfg(any(test, feature = "test-support"))]
+            awaited: false,
             sync: LayoutSync::new(),
             grid: None,
             settings_pane: None,
@@ -125,6 +130,22 @@ impl LayoutStore {
     #[cfg(any(test, feature = "test-support"))]
     pub fn saved_database_workspace(&self) -> Option<&str> {
         self.grid.as_ref()?.database_workspace.as_deref()
+    }
+
+    /// True once there is no restore still to come: taken, refused, given up, nothing stored, or no host. Until then a
+    /// change of the grid gives the restore up, so nothing but the user should change it.
+    pub fn restore_settled(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        if self.awaited {
+            return self.sync.restore_settled();
+        }
+        self.host.is_none() || self.sync.restore_settled()
+    }
+
+    /// True once the first read of the stored layout has answered or failed. A read that failed leaves the restore
+    /// unsettled, for as long as it keeps failing.
+    pub fn read_answered(&self) -> bool {
+        self.sync.read_answered()
     }
 
     /// True while a read stored layout waits for `take_restore`.
@@ -350,6 +371,10 @@ impl LayoutStore {
         }
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "layout_test_support.rs"]
+mod test_support;
 
 #[cfg(test)]
 #[path = "layout_tests.rs"]
