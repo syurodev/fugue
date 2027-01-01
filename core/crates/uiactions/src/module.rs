@@ -5,6 +5,7 @@ use std::pin::Pin;
 
 use fugue_platform::errcode::Error;
 
+use crate::action::{Action, Effect};
 use crate::screen::Screen;
 use crate::value::{Draft, Saved, Target};
 
@@ -18,6 +19,24 @@ pub trait UiModule: Send + Sync {
 
     /// Its screens. Asked once, at registration.
     fn screens(&self) -> Vec<Screen>;
+
+    /// The actions an agent may ask the user to start on them. Asked once, at registration.
+    fn actions(&self) -> Vec<Action> {
+        Vec::new()
+    }
+
+    /// Whether this content changes anything. Asked when the agent asks, and again of what the
+    /// user starts. A module that cannot tell answers [`Effect::Change`].
+    fn effect(&self, action: &str, target: &Target, draft: &Draft) -> Effect {
+        let _ = (action, target, draft);
+        Effect::Change
+    }
+
+    /// One plain sentence that tells the user what this one will do.
+    fn describe(&self, action: &str, target: &Target, draft: &Draft) -> String {
+        let _ = (action, target, draft);
+        String::new()
+    }
 
     /// The item `target` names, as saved. Asked only for a target that has the screen's keys.
     /// A module whose screens have no target keeps this: no target is known.

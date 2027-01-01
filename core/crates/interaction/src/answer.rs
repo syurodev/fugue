@@ -24,11 +24,34 @@ impl Owner {
         self.change(|state, now| self.record(state, now, decision))
     }
 
+    /// The user started what a [`Kind::Action`] request asks for: the only way to end one as
+    /// [`Outcome::Started`]. It succeeds once, while the request waits and the vault is unlocked.
+    pub fn start(&self, request_id: &str) -> Result<(), Error> {
+        self.change(|state, now| {
+            if !self.vault_unlocked() {
+                return Err(vault_locked());
+            }
+            let entry = state.by_request.get(request_id).ok_or_else(not_found)?;
+            if entry.ticket.request.kind != Kind::Action {
+                return Err(not_offered("outcome not offered"));
+            }
+            if entry.ticket.resolution.is_some() {
+                return Err(answered());
+            }
+            if entry.overdue(now) {
+                state.expire(request_id, now);
+                return Err(expired());
+            }
+            state.resolve(request_id, Resolution::new(Outcome::Started, now.wall), now);
+            Ok(())
+        })
+    }
+
     fn record(&self, state: &mut State, now: Now, decision: Decision) -> Result<Ticket, Error> {
         let id = decision.request_id.clone();
         let entry = state.by_request.get(&id).ok_or_else(not_found)?;
         if entry.ticket.resolution.is_some() {
-            return Err(Error::new(Code::InteractionAlreadyAnswered, "interaction request has already been answered"));
+            return Err(answered());
         }
         if entry.overdue(now) {
             state.expire(&id, now);
@@ -60,6 +83,10 @@ impl Owner {
 
 fn invalid(message: &'static str) -> Error {
     Error::new(Code::InvalidArgument, message)
+}
+
+fn answered() -> Error {
+    Error::new(Code::InteractionAlreadyAnswered, "interaction request has already been answered")
 }
 
 fn not_offered(message: &'static str) -> Error {
@@ -152,6 +179,10 @@ fn apply(spec: &Spec, decision: Decision, resolution: &mut Resolution) -> Result
             refuse(!option_id.is_empty(), "question decision must not specify a top-level option ID")?;
             refuse(!text.is_empty(), "question decision carries text only inside answers")?;
             refuse(!answers.is_empty(), "cancelled question decision carries no answers")?;
+        }
+        Kind::Action => {
+            refuse(!text.is_empty(), "action decision carries no text")?;
+            refuse(!answers.is_empty(), "action decision must not carry question answers")?;
         }
     }
     Ok(())

@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use crate::{Field, Kind, Registry, Screen, UiModule, DEFAULT_FIELD_BYTES, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_MULTILINE_BYTES};
+use crate::{
+    Action, Field, FieldLife, Kind, Registry, Screen, UiModule, DEFAULT_FIELD_BYTES, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_MULTILINE_BYTES,
+};
 
 struct Made(&'static str, Vec<Screen>);
 
@@ -102,4 +104,46 @@ fn a_field_gets_the_room_of_its_kind_and_a_stored_name_may_look_secret() {
     assert_eq!(registered.fields[3].max_bytes, MAX_DRAFT_BYTES);
     let Kind::List(attributes) = &registered.fields[3].kind else { panic!("the list is gone") };
     assert_eq!(attributes[0].max_bytes, DEFAULT_FIELD_BYTES);
+}
+
+struct Acting(Vec<Action>);
+
+impl UiModule for Acting {
+    fn id(&self) -> &'static str {
+        "example"
+    }
+
+    fn screens(&self) -> Vec<Screen> {
+        vec![screen()]
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        self.0.clone()
+    }
+}
+
+#[test]
+fn a_bad_action_registers_nothing_of_the_module() {
+    let good = || Action::new("example.send", "Send", screen().id);
+    let bad = [
+        vec![Action::new("other.send", "Send", screen().id)],
+        vec![Action::new("example", "Send", screen().id)],
+        vec![Action::new("example.send", "two\nlines", screen().id)],
+        vec![Action::new("example.send", "Send", "example.none")],
+        vec![good().count("Sent")],
+        vec![good().count("sent").count("sent")],
+        vec![good().field("a", FieldLife::Fixed).field("a", FieldLife::Changes)],
+        vec![good(), good()],
+        // Counts are never cut, so the outcome must have room for all of them.
+        vec![good().count("a_name_that_is_longer_than_it_may_be")],
+        vec![["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"].into_iter().fold(good(), Action::count)],
+    ];
+    for actions in bad {
+        let registry = Registry::default();
+        assert!(registry.register(Arc::new(Acting(actions))).is_err());
+        assert!(registry.modules().is_empty());
+    }
+    let registry = Registry::default();
+    registry.register(Arc::new(Acting(vec![good()]))).unwrap();
+    assert_eq!(registry.modules()[0].actions.len(), 1);
 }

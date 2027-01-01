@@ -50,6 +50,8 @@ message PendingRequest {
   string incarnation = 2;
   string session_id = 3;
   string tool = 4;
+  // kind is "confirm", "select", "question" or "action" (something the user is
+  // asked to start on a screen of the app; an answer can only deny it).
   string kind = 5;
   string risk = 6;
   string env_tag = 7;
@@ -123,12 +125,13 @@ message ApprovalCard {
   bool has_hidden_characters = 10;
   bool has_rtl_characters = 11;
 
-  // kind is "confirm", "question", "select" or "team_proposal" (the tool
+  // kind is "confirm", "question", "select", "action" (the user starts it on a
+  // screen of the app; the card only declines) or "team_proposal" (the tool
   // fugue_team_propose asking a question: it is not answered in the Inbox, so
   // it carries no form, actions or cancel_action). Set on every card.
   string kind = 12;
   // heading is the card's kind line: "Approval required" (confirm), "Agent
-  // question", "Selection required" or "Team proposal".
+  // question", "Selection required", "Action requested" or "Team proposal".
   string heading = 13;
   // body is the text shown alongside the questions (a team proposal's plan),
   // escaped like every other card text including right-to-left characters, at

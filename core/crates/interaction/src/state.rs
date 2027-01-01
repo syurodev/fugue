@@ -2,10 +2,11 @@
 //! change of a call is made, so a sink that fails cannot leave a change half done.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::session::GrantKey;
-use crate::types::{Outcome, Resolution, Ticket};
+use crate::types::{Kind, Outcome, Resolution, Ticket};
 use crate::{MAX_KEPT_BYTES, MAX_RESOLVED, RESOLVED_RETENTION};
 
 /// Both clocks, read once per call.
@@ -53,6 +54,16 @@ impl Entry {
         self.ticket.resolution.as_ref().is_none_or(|resolution| !resolution.receipt_id.is_empty())
     }
 
+    /// Records how it ended. The body of an action says what would run: nothing reads it after.
+    pub(crate) fn end(&mut self, resolution: Resolution, uptime: Duration) {
+        self.ticket.resolution = Some(resolution);
+        self.ended = Some(uptime);
+        if self.ticket.request.kind == Kind::Action {
+            let body = std::mem::take(&mut Arc::make_mut(&mut self.ticket.request).body);
+            self.bytes -= body.len();
+        }
+    }
+
     /// Everything of this entry that holds content.
     fn held(&self) -> usize {
         self.bytes + self.ticket.resolution.as_ref().map_or(0, Resolution::bytes)
@@ -89,8 +100,7 @@ impl State {
             return;
         }
         self.outbox.push_back(Out::Resolved(request_id.to_string(), resolution.outcome));
-        entry.ticket.resolution = Some(resolution);
-        entry.ended = Some(now.uptime);
+        entry.end(resolution, now.uptime);
     }
 
     pub(crate) fn expire(&mut self, request_id: &str, now: Now) {

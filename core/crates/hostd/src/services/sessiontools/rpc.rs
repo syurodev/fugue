@@ -171,7 +171,7 @@ impl SessionTools {
 }
 
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, slots: &Arc<HeavySlots>, ui: &Arc<UiHost>) -> RpcResult<RpcRouter> {
-    core.vendors.tokens().groups().add(Arc::new(UiTools(Arc::clone(ui))));
+    core.vendors.tokens().groups().add(Arc::new(UiTools::new(Arc::clone(ui))));
     let tools = Arc::new(SessionTools::new(Ports {
         state: Arc::clone(&core.state),
         vault: core.vault.clone(),

@@ -11,10 +11,10 @@ use fugue_platform::ids::IdGenerator;
 
 use crate::policy::TagPolicy;
 use crate::state::{Entry, Now, Out, State};
-use crate::types::{Outcome, Resolution, Spec, Ticket};
+use crate::types::{Kind, Outcome, Resolution, Spec, Ticket};
 use crate::{
-    spec, vendor_operation_key, MAX_PENDING_BYTES, MAX_PENDING_BYTES_PER_SESSION, MAX_PENDING_NATIVE_PER_SESSION, MAX_PENDING_PER_HOST,
-    MAX_PENDING_RELAYED_PER_SESSION,
+    spec, vendor_operation_key, MAX_PENDING_ACTIONS_PER_SESSION, MAX_PENDING_BYTES, MAX_PENDING_BYTES_PER_SESSION,
+    MAX_PENDING_NATIVE_PER_SESSION, MAX_PENDING_PER_HOST, MAX_PENDING_RELAYED_PER_SESSION,
 };
 
 /// What the owner tells its sink. The ticket carries no secret value.
@@ -161,8 +161,7 @@ impl Owner {
             if outcome == Outcome::AllowedSession {
                 resolution.receipt_id = self.new_id()?;
             }
-            entry.ticket.resolution = Some(resolution);
-            entry.ended = Some(now.uptime);
+            entry.end(resolution, now.uptime);
             state.outbox.push_back(Out::Resolved(id.clone(), outcome));
         } else {
             state.outbox.push_back(Out::Requested(Box::new(entry.ticket.clone())));
@@ -270,8 +269,11 @@ fn check_limits(state: &State, spec: &Spec, bytes: usize) -> Result<(), Error> {
     if full || state.pending().count() >= MAX_PENDING_PER_HOST {
         return refused("interaction pending request limit reached for the host");
     }
+    let action = spec.kind == Kind::Action;
     let (limit, message) = if spec.relayed {
         (MAX_PENDING_RELAYED_PER_SESSION, "session has too many pending interaction requests")
+    } else if action {
+        (MAX_PENDING_ACTIONS_PER_SESSION, "session already has an action that waits for the user")
     } else {
         (MAX_PENDING_NATIVE_PER_SESSION, "session already has a pending native interaction request")
     };
@@ -279,7 +281,8 @@ fn check_limits(state: &State, spec: &Spec, bytes: usize) -> Result<(), Error> {
     if state.pending().filter(own).map(|e| e.bytes).sum::<usize>() + bytes > MAX_PENDING_BYTES_PER_SESSION {
         return refused("session has too many pending interaction requests");
     }
-    let of_session = state.pending().filter(own).filter(|e| e.ticket.request.relayed == spec.relayed);
+    let alike = |e: &&Entry| e.ticket.request.relayed == spec.relayed && (e.ticket.request.kind == Kind::Action) == action;
+    let of_session = state.pending().filter(own).filter(alike);
     if of_session.count() >= limit {
         return refused(message);
     }

@@ -45,6 +45,13 @@ pub enum Code {
     VaultLocked,
     /// No result of this id for this session and screen: never kept, dropped, or another's.
     UnknownResult,
+    UnknownAction,
+    /// An action of the session already waits for the user.
+    AlreadyWaiting,
+    /// The action would change something, and the session is in Plan mode.
+    PlanMode,
+    /// The user declined a draft for this screen and target a short while ago.
+    DeclinedRecently,
 }
 
 impl Code {
@@ -63,6 +70,10 @@ impl Code {
             Self::RateLimited => "rate_limited",
             Self::VaultLocked => "vault_locked",
             Self::UnknownResult => "unknown_result",
+            Self::UnknownAction => "unknown_action",
+            Self::AlreadyWaiting => "already_waiting",
+            Self::PlanMode => "plan_mode",
+            Self::DeclinedRecently => "declined_recently",
         }
     }
 }

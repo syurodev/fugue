@@ -119,7 +119,7 @@ async fn the_layer_names_no_module() {
     let hostd = Path::new(env!("CARGO_MANIFEST_DIR"));
     let services = hostd.join("src/services");
     // What the layer itself is built of. Every other folder is a module of the app.
-    let beneath = ["sessiontools", "transcript", "ui", "vendor", "workspace"];
+    let beneath = ["interaction", "sessiontools", "transcript", "ui", "vendor", "workspace"];
     for entry in fs::read_dir(&services).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -132,6 +132,7 @@ async fn the_layer_names_no_module() {
     rust_files(&services.join("ui"), &mut files);
     files.retain(|path| !path.starts_with(services.join("ui/tests")));
     files.push(services.join("sessiontools/ui_tools.rs"));
+    files.push(services.join("sessiontools/ui_request.rs"));
     let root = hostd.ancestors().nth(3).unwrap();
     files.push(root.join("proto/fugue/uiactions/v1/uiactions.proto"));
     assert!(files.len() > 20, "{files:?}");

@@ -4,9 +4,9 @@ package fugue.uiactions.v1;
 
 import "google/protobuf/timestamp.proto";
 
-// The app's side of "an agent opens a screen and fills a form, the user does the rest". An agent
-// uses the fugue_ui_* tools of its session, never this service. The rules are at the head of
-// core/crates/uiactions/src/lib.rs.
+// The app's side of "an agent opens a screen and fills a form, or asks the user to run an action,
+// and the user does the rest". An agent uses the fugue_ui_* tools of its session, never this
+// service. The rules are at the head of core/crates/uiactions/src/lib.rs.
 
 // WatchRequest is sent by the app for a window that shows a workspace.
 message WatchRequest {
@@ -96,10 +96,32 @@ message UiEvent {
   google.protobuf.Timestamp expires_at = 10;
   // Empty for an open.
   repeated UiValue draft = 11;
+  // Set when the user is asked to start an action; request_id is then that request's. The app sends
+  // it with the call that runs the action.
+  UiAction action = 12;
   // A result the host keeps for this session, to be shown on the screen; empty for none. With one,
   // the app reads that result, with the module's own call, and nothing else by itself. One that is
   // gone by then is shown as gone.
   string result_id = 13;
+}
+
+// UiEffect says whether the action, with this content, changes anything.
+enum UiEffect {
+  UI_EFFECT_UNSPECIFIED = 0;
+  UI_EFFECT_READ = 1;
+  UI_EFFECT_CHANGE = 2;
+}
+
+// UiAction is what the user is asked to start. Only the user starts it.
+message UiAction {
+  // Such as "example.send".
+  string id = 1;
+  string label = 2;
+  UiEffect effect = 3;
+  // What the agent will learn, to show before the user starts: when nothing was changed, and when
+  // the user changed something.
+  string tells = 4;
+  string tells_when_edited = 5;
 }
 
 // MuteUISessionRequest silences one screen and target of one agent session for ten minutes
@@ -113,6 +135,17 @@ message MuteUISessionRequest {
 
 message MuteUISessionResponse {}
 
+// GetRequestRequest names a request that waits for the user, by the id of its Inbox entry.
+message GetRequestRequest {
+  string request_id = 1;
+}
+
+// GetRequestResponse carries what Watch sent for it, so that a window opened later opens the same
+// screen.
+message GetRequestResponse {
+  UiEvent event = 1;
+}
+
 // UiActionsService is for the app client alone: a session principal and every other client are
 // refused.
 service UiActionsService {
@@ -121,4 +154,6 @@ service UiActionsService {
   // window that is not watching, and nothing is sent again. Served by the Rust host only.
   rpc Watch(WatchRequest) returns (stream WatchResponse);
   rpc MuteUISession(MuteUISessionRequest) returns (MuteUISessionResponse);
+  // Only a request that still waits is found.
+  rpc GetRequest(GetRequestRequest) returns (GetRequestResponse);
 }

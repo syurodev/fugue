@@ -4,7 +4,7 @@
 use fugue_interaction::MAX_NOTE_BYTES;
 
 use crate::escape::{escape, escape_marked, mark_again, Escaped};
-use crate::model::{ApprovalCard, CardRisk};
+use crate::model::{ApprovalCard, CardAction, CardRisk};
 use crate::risk::{relayed_level, Level};
 use crate::view::{View, ViewOption};
 use crate::{actions, form, preview, spoof, NAME_MAX_BYTES, RESPONSE_BUDGET_BYTES, SHORT_MAX_BYTES, TEXT_MAX_BYTES};
@@ -55,8 +55,35 @@ fn worker_label(id: &str) -> String {
     }
 }
 
+/// The card of something the user is asked to do. It allows nothing: the one button declines, and
+/// the start is on the screen the client opens for the request. A client that does not know the
+/// kind shows the prompt and the body, and no button.
+fn action_card(view: &View) -> ApprovalCard {
+    let mut card = ApprovalCard {
+        kind: "action",
+        heading: "Action requested",
+        answering_label: "Answering…",
+        risk: card_risk(&view.risk, &view.env_tag),
+        ..ApprovalCard::default()
+    };
+    card.title = card.show(escape_marked(view.summary.trim(), SHORT_MAX_BYTES, true));
+    let prompt = escape(&view.summary, TEXT_MAX_BYTES, true);
+    card.prompt_truncated = prompt.truncated;
+    card.prompt = card.show(prompt);
+    let body = escape(&view.body, TEXT_MAX_BYTES, true);
+    card.body_truncated = body.truncated;
+    card.body = card.show(body);
+    let label = "Decline".to_string();
+    card.actions = vec![CardAction { id: "deny".to_string(), label, outcome: "denied", emphasis: "secondary", ..CardAction::default() }];
+    card.mixed_script = card.has_rtl_characters || spoof::view_is_spoofed(view);
+    card
+}
+
 /// The card of a pending request.
 pub fn build_card(view: &View) -> ApprovalCard {
+    if view.kind == "action" {
+        return action_card(view);
+    }
     let kind = match view.kind.as_str() {
         "select" => "select",
         "question" if view.tool.trim() == TEAM_PROPOSE_TOOL => "team_proposal",

@@ -3,9 +3,30 @@
 use std::time::UNIX_EPOCH;
 
 use fugue_proto::generated::fugue::uiactions::v1 as pb;
-use fugue_uiactions::{Field, Kind, Load, Role, UiEvent, Value};
+use fugue_uiactions::{AskedAction, Effect, Field, Kind, Load, Role, UiEvent, Value};
 
 pub(super) fn event(event: UiEvent) -> pb::WatchResponse {
+    let mut response = pb::WatchResponse::default();
+    *response.event.get_or_insert_default() = message(event);
+    response
+}
+
+fn action(action: AskedAction) -> pb::UiAction {
+    let effect = match action.effect {
+        Effect::Read => pb::UiEffect::UI_EFFECT_READ,
+        Effect::Change => pb::UiEffect::UI_EFFECT_CHANGE,
+    };
+    pb::UiAction {
+        id: action.id.to_owned(),
+        label: action.label.to_owned(),
+        effect: effect.into(),
+        tells: action.tells,
+        tells_when_edited: action.tells_when_edited,
+        ..Default::default()
+    }
+}
+
+pub(super) fn message(event: UiEvent) -> pb::UiEvent {
     let mut wire = pb::UiEvent {
         request_id: event.request_id,
         result_id: event.result_id,
@@ -28,9 +49,10 @@ pub(super) fn event(event: UiEvent) -> pb::WatchResponse {
     at.seconds = i64::try_from(expires.as_secs()).unwrap_or(i64::MAX);
     at.nanos = i32::try_from(expires.subsec_nanos()).unwrap_or_default();
     wire.draft = event.draft.iter().map(|filled| value(&filled.field, &filled.value)).collect();
-    let mut response = pb::WatchResponse::default();
-    *response.event.get_or_insert_default() = wire;
-    response
+    if let Some(asked) = event.action {
+        *wire.action.get_or_insert_default() = action(asked);
+    }
+    wire
 }
 
 fn value(field: &Field, value: &Value) -> pb::UiValue {

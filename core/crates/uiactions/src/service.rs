@@ -9,9 +9,10 @@ use fugue_platform::ids::IdGenerator;
 
 use crate::draft;
 use crate::module::{At, Found, Load, TargetError, UiModule};
-use crate::ports::{AuditEntry, Delivery, Ports, SessionInfo, UiEvent, Verb};
+use crate::ports::{AuditEntry, Delivery, Filled, Ports, SessionInfo, UiEvent, Verb};
 use crate::registry::{ModuleScreens, Registry};
 use crate::reply::{refused, Code, Refusal, Status};
+use crate::requests::Requests;
 use crate::results::Results;
 use crate::screen::Screen;
 use crate::state::{Shown, State};
@@ -19,14 +20,34 @@ use crate::text::is_clean;
 use crate::value::{Draft, Saved, Target};
 use crate::{MAX_LABEL_CHARS, REQUEST_TTL};
 
-/// Checks, limits, audits and delivers. It starts no task.
+/// Checks, limits, audits and delivers. It starts no task and runs no action.
 pub struct Service {
     pub(crate) ports: Arc<dyn Ports>,
-    clock: Arc<dyn Clock>,
+    pub(crate) clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGenerator>,
     pub(crate) registry: Registry,
     pub(crate) results: Arc<Results>,
     state: Mutex<State>,
+    pub(crate) requests: Arc<Requests>,
+    /// Held while a request is put before the user, so that two of the same cannot both be.
+    pub(crate) asking: Mutex<()>,
+}
+
+/// A request on a screen that passed its checks.
+pub(crate) struct Prepared {
+    pub(crate) found: Found,
+    pub(crate) draft: Vec<Filled>,
+    pub(crate) shown: Shown,
+}
+
+impl Prepared {
+    /// A form an agent filled reads nothing by itself: what it would read with is the agent's.
+    pub(crate) fn load(&self) -> Load {
+        match self.draft.is_empty() {
+            true => self.found.load,
+            false => Load::OnClick,
+        }
+    }
 }
 
 /// One request as it arrived.
@@ -51,7 +72,8 @@ impl<'a> Attempt<'a> {
 
 impl Service {
     pub fn new(ports: Arc<dyn Ports>, clock: Arc<dyn Clock>, ids: Arc<dyn IdGenerator>, results: Arc<Results>) -> Self {
-        Self { ports, clock, ids, registry: Registry::default(), results, state: Mutex::default() }
+        let (registry, state, requests, asking) = Default::default();
+        Self { ports, clock, ids, registry, results, state, requests, asking }
     }
 
     /// See [`Registry::register`].
@@ -121,10 +143,67 @@ impl Service {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The session, with its label made fit to show.
+    pub(crate) async fn session_info(&self, session_id: &str) -> Result<SessionInfo, Error> {
+        let mut info = self.ports.session(session_id).await?;
+        info.label = info.label.chars().filter(|c| is_clean(c.encode_utf8(&mut [0; 4]))).take(MAX_LABEL_CHARS).collect();
+        Ok(info)
+    }
+
+    /// Counts one request against the rate limit.
+    pub(crate) fn admit(&self, session_id: &str, workspace_id: &str) -> Result<(), Refusal> {
+        let now = self.clock.now();
+        let admitted = self.state().admit(now, session_id, workspace_id);
+        admitted.map_err(|wait| {
+            // Rounded up: a caller that waits this long is admitted.
+            let retry_after = Duration::from_secs(wait.as_secs() + u64::from(wait.subsec_nanos() > 0));
+            Refusal::Rule { code: Code::RateLimited, field: String::new(), retry_after }
+        })
+    }
+
+    pub(crate) fn opened(&self, shown: &Shown) -> bool {
+        let now = self.clock.now();
+        self.state().opened(now, shown)
+    }
+
+    fn muted(&self, shown: &Shown) -> bool {
+        let now = self.clock.now();
+        self.state().muted(now, shown)
+    }
+
+    /// The item and the draft of a request on `screen`, checked; `None` while the user's no to a
+    /// draft for them holds. The caller has checked the shape of the target. `kept` names a result,
+    /// whose item is then the one.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn prepare(
+        &self,
+        session_id: &str,
+        module: &dyn UiModule,
+        screen: &Screen,
+        at: At<'_>,
+        kept: Option<&str>,
+        target: &Target,
+        draft: &Draft,
+    ) -> Result<Option<Prepared>, Refusal> {
+        let found = match kept {
+            Some(id) => self.kept_item(session_id, at.workspace, screen.id, id)?,
+            // Nothing is named, so the screen shows what it would show the user.
+            None if target.is_empty() => Found { target: Target::default(), saved: Saved::new(), load: Load::Auto },
+            None => named(module, screen, at, target).await?,
+        };
+        let shown = Shown::new(session_id, screen.id, found.target.clone());
+        // The time is read again: the lookup may have taken a while.
+        if self.muted(&shown) {
+            return Ok(None);
+        }
+        let draft = draft::checked(self.ports.as_ref(), module, at, screen, draft, &found.saved).await?;
+        // Asked again: the checks above wait, and the user may have said no meanwhile.
+        Ok((!self.muted(&shown)).then_some(Prepared { found, draft, shown }))
+    }
+
     /// Runs one request and records what came of it.
     async fn handle(&self, attempt: Attempt<'_>) -> Result<Status, Refusal> {
-        let mut info = self.ports.session(attempt.session_id).await.map_err(Refusal::Failed)?;
-        info.label = info.label.chars().filter(|c| is_clean(c.encode_utf8(&mut [0; 4]))).take(MAX_LABEL_CHARS).collect();
+        let info = self.session_info(attempt.session_id).await.map_err(Refusal::Failed)?;
         let (screen, fields) = match self.registry.screen(attempt.screen) {
             Some((_, screen)) => {
                 let sent = screen.fields.iter().map(|field| field.name).filter(|name| attempt.draft.contains_key(*name));
@@ -146,13 +225,7 @@ impl Service {
     }
 
     async fn run(&self, attempt: Attempt<'_>, info: SessionInfo) -> Result<Status, Refusal> {
-        let now = self.clock.now();
-        let admitted = self.state().admit(now, attempt.session_id, &info.workspace_id);
-        if let Err(wait) = admitted {
-            // Rounded up: a caller that waits this long is admitted.
-            let retry_after = Duration::from_secs(wait.as_secs() + u64::from(wait.subsec_nanos() > 0));
-            return Err(Refusal::Rule { code: Code::RateLimited, field: String::new(), retry_after });
-        }
+        self.admit(attempt.session_id, &info.workspace_id)?;
         if attempt.malformed {
             return Err(refused(Code::InvalidValue));
         }
@@ -179,31 +252,13 @@ impl Service {
             return Err(refused(Code::InvalidTarget));
         }
         let at = At { screen: screen.id, workspace: &info.workspace_id };
-        let found = match attempt.result_id {
-            Some(id) => self.kept_item(attempt.session_id, &info.workspace_id, screen.id, id)?,
-            // Nothing is named, so the screen shows what it would show the user.
-            None if attempt.target.is_empty() => Found { target: Target::default(), saved: Saved::new(), load: Load::Auto },
-            None => named(module.as_ref(), &screen, at, &attempt.target).await?,
-        };
-        let shown = Shown::new(attempt.session_id, screen.id, found.target.clone());
-        // The time is read again: the lookup may have taken a while.
-        if self.state().muted(self.clock.now(), &shown) {
-            return Ok(Status::Declined);
-        }
-        let draft = draft::checked(self.ports.as_ref(), module.as_ref(), at, &screen, &attempt.draft, &found.saved).await?;
+        let checked = self.prepare(attempt.session_id, module.as_ref(), &screen, at, attempt.result_id, &attempt.target, &attempt.draft);
+        let Some(prepared) = checked.await? else { return Ok(Status::Declined) };
         let request_id =
             self.ids.new_id().map_err(|err| Refusal::Failed(Error::wrap(ErrorCode::Internal, "allocate a request id", err)))?;
         let now = self.clock.now();
-        // Asked again: the checks above wait, and the user may have said no meanwhile.
-        let (muted, opened_by_session) = {
-            let state = self.state();
-            (state.muted(now, &shown), state.opened(now, &shown))
-        };
-        if muted {
-            return Ok(Status::Declined);
-        }
-        // A form an agent filled reads nothing by itself: what it would read with is the agent's.
-        let load = if draft.is_empty() { found.load } else { Load::OnClick };
+        let opened_by_session = self.opened(&prepared.shown);
+        let (load, shown) = (prepared.load(), prepared.shown);
         // A lock between here and the delivery drops a draft, and the result an event names.
         let mark = mark.filter(|_| of_vault);
         let event = UiEvent {
@@ -213,12 +268,13 @@ impl Service {
             session_label: info.label.clone(),
             screen: screen.id,
             title: screen.title,
-            target: found.target,
+            target: prepared.found.target,
             view,
             load,
             opened_by_session,
             expires_at: now + REQUEST_TTL,
-            draft,
+            draft: prepared.draft,
+            action: None,
         };
         match self.ports.publish(&info.workspace_id, event, mark) {
             Delivery::Delivered => {

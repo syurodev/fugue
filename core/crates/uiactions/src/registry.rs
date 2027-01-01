@@ -5,16 +5,24 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use fugue_platform::errcode::{Code, Error};
 
+use crate::action::Action;
 use crate::module::UiModule;
 use crate::screen::{Field, Kind, Screen};
 use crate::text::is_secret_name;
-use crate::{DEFAULT_FIELD_BYTES, MAX_ATTRIBUTES, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_MULTILINE_BYTES, MAX_TARGET_BYTES};
+use crate::{
+    DEFAULT_FIELD_BYTES, MAX_ATTRIBUTES, MAX_COUNTS, MAX_COUNT_NAME_BYTES, MAX_DRAFT_BYTES, MAX_DRAFT_FIELDS, MAX_MULTILINE_BYTES,
+    MAX_TARGET_BYTES,
+};
 
-/// One module and its screens.
+/// An action with its module and its screen.
+pub(crate) type FoundAction = (Arc<dyn UiModule>, Arc<Action>, Arc<Screen>);
+
+/// One module, its screens and its actions.
 #[derive(Clone)]
 pub struct ModuleScreens {
     pub module: &'static str,
     pub screens: Vec<Arc<Screen>>,
+    pub actions: Vec<Arc<Action>>,
 }
 
 type Registered = (Arc<dyn UiModule>, ModuleScreens);
@@ -25,7 +33,7 @@ pub struct Registry {
 }
 
 impl Registry {
-    /// Takes every screen of the module, or none when one breaks a rule.
+    /// Takes every screen and action of the module, or none when one breaks a rule.
     pub fn register(&self, module: Arc<dyn UiModule>) -> Result<(), Error> {
         let id = module.id();
         if !is_id_part(id) {
@@ -40,11 +48,19 @@ impl Registry {
             }
             screens.push(Arc::new(screen));
         }
+        let mut actions: Vec<Arc<Action>> = Vec::new();
+        for action in module.actions() {
+            check_action(id, &action, &screens)?;
+            if actions.iter().any(|taken| taken.id == action.id) {
+                return Err(invalid(format!("the action {} is declared twice", action.id)));
+            }
+            actions.push(Arc::new(action));
+        }
         let mut modules = self.modules.write().unwrap_or_else(PoisonError::into_inner);
         if modules.contains_key(id) {
             return Err(invalid(format!("the module {id} is registered twice")));
         }
-        modules.insert(id, (module, ModuleScreens { module: id, screens }));
+        modules.insert(id, (module, ModuleScreens { module: id, screens, actions }));
         Ok(())
     }
 
@@ -52,6 +68,16 @@ impl Registry {
     pub fn modules(&self) -> Vec<ModuleScreens> {
         let modules = self.modules.read().unwrap_or_else(PoisonError::into_inner);
         modules.values().map(|(_, screens)| screens.clone()).collect()
+    }
+
+    /// The action with exactly this id, with its module and screen.
+    pub(crate) fn action(&self, id: &str) -> Option<FoundAction> {
+        let (owner, _) = id.split_once('.')?;
+        let modules = self.modules.read().unwrap_or_else(PoisonError::into_inner);
+        let (module, registered) = modules.get(owner)?;
+        let action = registered.actions.iter().find(|action| action.id == id)?;
+        let screen = registered.screens.iter().find(|screen| screen.id == action.screen)?;
+        Some((Arc::clone(module), Arc::clone(action), Arc::clone(screen)))
     }
 
     /// The screen with exactly this id, and its module.
@@ -80,6 +106,26 @@ fn is_one_line(text: &str) -> bool {
 fn are_ids<'a>(mut names: impl Iterator<Item = &'a str>) -> bool {
     let mut seen = HashSet::new();
     names.all(|name| is_id_part(name) && seen.insert(name))
+}
+
+fn check_action(module: &str, action: &Action, screens: &[Arc<Screen>]) -> Result<(), Error> {
+    let refuse = |why: &str| Err(invalid(format!("action {}: {why}", action.id)));
+    if !action.id.split_once('.').is_some_and(|(owner, name)| owner == module && is_id_part(name)) {
+        return refuse("the id must be module.action, of this module");
+    }
+    if !is_one_line(action.label) {
+        return refuse("the label must be one line");
+    }
+    if !screens.iter().any(|screen| screen.id == action.screen) {
+        return refuse("the screen is not one of this module");
+    }
+    if !are_ids(action.counts.iter().copied()) || !are_ids(action.fields.iter().map(|(name, _)| *name)) {
+        return refuse("counts and fields must be lower snake case and differ");
+    }
+    if action.counts.len() > MAX_COUNTS || action.counts.iter().any(|name| name.len() > MAX_COUNT_NAME_BYTES) {
+        return refuse("too many counts, or too long a name");
+    }
+    Ok(())
 }
 
 /// Checks one screen and fills in its defaults.

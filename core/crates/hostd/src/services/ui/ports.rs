@@ -3,16 +3,19 @@
 use std::sync::{Arc, Weak};
 
 use fugue_platform::errcode::{Code, Error};
+use fugue_platform::ids::IdGenerator;
 use fugue_secretstore::{Caller, SecretService};
-use fugue_uiactions::{Answer, AuditEntry, Delivery, Ports, SessionInfo, UiEvent};
+use fugue_uiactions::{ActionAudit, Answer, Ask, AuditEntry, Delivery, Effect, End, Ports, SessionInfo, UiEvent, WAIT_LIFETIME};
 use fugue_vault::{State, Vault};
 
 use super::watchers::Watchers;
-use super::wire;
+use super::{end_of, wire};
 use crate::config::LogLevel;
 use crate::log::HostLogger;
+use crate::services::interaction::{Action, Approvals};
 use crate::services::sessiontools::SessionTokens;
 use crate::services::transcript::Transcripts;
+use crate::services::vendor::released_through;
 
 pub(super) struct HostPorts {
     pub(super) transcripts: Arc<Transcripts>,
@@ -22,6 +25,9 @@ pub(super) struct HostPorts {
     pub(super) logger: Arc<HostLogger>,
     /// Weak: the tokens hold the screen tools, which hold these ports.
     pub(super) tokens: Weak<SessionTokens>,
+    /// Owns the entry of a request while it waits.
+    pub(super) approvals: Arc<Approvals>,
+    pub(super) ids: Arc<dyn IdGenerator>,
 }
 
 /// The vendor's name and the end of the id, as the Go host labels a session.
@@ -72,6 +78,10 @@ impl Ports for HostPorts {
         self.tokens.upgrade()?.run_of(session_id)
     }
 
+    fn stops(&self, session_id: &str) -> u64 {
+        self.approvals.stops(session_id)
+    }
+
     fn publish(&self, workspace_id: &str, event: UiEvent, mark: Option<u64>) -> Delivery {
         let screen = event.screen;
         let message = wire::event(event);
@@ -93,6 +103,48 @@ impl Ports for HostPorts {
             "ui request: audit=uiactions session={session_id} workspace={workspace_id} screen={screen} verb={} fields={} result={result}",
             verb.as_str(),
             fields.join(",")
+        );
+        self.logger.log(LogLevel::Info, &line);
+    }
+
+    fn ask(&self, ask: Ask<'_>) -> Result<String, Error> {
+        let Ask { session_id, workspace_id, label, body, effect } = ask;
+        let id = self.ids.new_id().map_err(|err| Error::wrap(Code::Internal, "allocate a request id", err))?;
+        let changes = effect == Effect::Change;
+        self.approvals.ask_action(id, Action { session_id, workspace_id, label, body, changes, lifetime: WAIT_LIFETIME })
+    }
+
+    fn claim(&self, request_id: &str) -> Result<(), Error> {
+        self.approvals.claim_action(request_id)
+    }
+
+    fn retract(&self, session_id: &str) {
+        self.approvals.retract_action(session_id);
+    }
+
+    fn ending(&self, request_id: &str) -> Option<End> {
+        self.approvals.action_outcome(request_id).and_then(end_of)
+    }
+
+    fn planning<'a>(&'a self, session_id: &'a str) -> Answer<'a, Result<bool, Error>> {
+        Box::pin(async move { Ok(self.transcripts.records().snapshot(session_id).await?.approval_mode == "plan") })
+    }
+
+    fn mask<'a>(&'a self, text: &'a str) -> Answer<'a, Result<String, Error>> {
+        Box::pin(async move {
+            let masked = released_through(&self.vault, self.transcripts.mask().as_ref(), text).await;
+            if masked.is_empty() && !text.is_empty() {
+                return Err(Error::new(Code::Unavailable, "the text could not be released"));
+            }
+            Ok(masked)
+        })
+    }
+
+    /// One line of names and codes.
+    fn audit_action(&self, entry: ActionAudit) {
+        let ActionAudit { session_id, workspace_id, action, stage, result } = entry;
+        let line = format!(
+            "ui action: audit=uiactions session={session_id} workspace={workspace_id} action={action} stage={stage} result={result}"
         );
         self.logger.log(LogLevel::Info, &line);
     }

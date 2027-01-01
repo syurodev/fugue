@@ -30,11 +30,16 @@ type uiactionsServiceProvider interface {
 	UIActionsService() (*app.UIActionsService, error)
 }
 
-var errWatchRustOnly = errors.New("screen requests are delivered by the Rust host only")
+var errRustOnly = errors.New("screen requests are delivered by the Rust host only")
 
 // Watch is served by the Rust host only.
 func (h *uiactionsHandler) Watch(context.Context, *connect.Request[uiactionsv1.WatchRequest], *connect.ServerStream[uiactionsv1.WatchResponse]) error {
-	return connect.NewError(connect.CodeUnimplemented, errWatchRustOnly)
+	return connect.NewError(connect.CodeUnimplemented, errRustOnly)
+}
+
+// GetRequest is served by the Rust host only.
+func (h *uiactionsHandler) GetRequest(context.Context, *connect.Request[uiactionsv1.GetRequestRequest]) (*connect.Response[uiactionsv1.GetRequestResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errRustOnly)
 }
 
 // MuteUISession creates the mute. The principal is checked before the request

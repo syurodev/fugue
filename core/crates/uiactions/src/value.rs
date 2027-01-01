@@ -11,7 +11,7 @@ pub type Saved = Draft;
 pub type Entry = BTreeMap<String, Value>;
 
 /// One value.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Value {
     Text(String),
     Int(i64),

@@ -214,8 +214,9 @@ impl Service {
         self.results.content(module, workspace_id, result_id)
     }
 
-    /// The session ended: what was kept for it goes.
+    /// The session ended: what was kept for it goes. What runs goes on.
     pub fn end_session(&self, session_id: &str) {
         self.results.end_session(session_id);
+        self.requests.end_session(session_id);
     }
 }

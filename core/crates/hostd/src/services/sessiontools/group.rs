@@ -26,6 +26,17 @@ pub(crate) struct Tool {
 pub(crate) struct Outcome {
     pub(crate) text: String,
     pub(crate) is_error: bool,
+    /// Set by a call that cannot answer yet; `text` is then not sent.
+    pub(crate) later: Option<Later>,
+    /// Done once the answer is on its way: never for a call that was dropped before.
+    pub(crate) sent: Option<Box<dyn FnOnce() + Send>>,
+}
+
+/// What a call still waits for: `ready`, which holds no place of the run and is dropped with the
+/// call, and then the same tool again with `arguments`.
+pub(crate) struct Later {
+    pub(crate) ready: BoxFuture<'static, ()>,
+    pub(crate) arguments: Vec<u8>,
 }
 
 /// A group is pre-approved as a whole, so none of its tools may save, delete or run anything.
@@ -87,7 +98,20 @@ impl SessionTools {
         let slot = limits.slot().await?;
         // It may have waited for its turn.
         self.tool_caller(ctx)?;
-        let outcome = held(&slot, async move { group.call(&binding, tool, arguments).await }).await?;
+        let (work, caller) = (Arc::clone(&group), binding.clone());
+        let mut outcome = held(&slot, async move { work.call(&caller, tool, arguments).await }).await?;
+        drop(slot);
+        if let Some(later) = outcome.later.take() {
+            later.ready.await;
+            // The session may have ended meanwhile.
+            self.tool_caller(ctx)?;
+            // As after a card: never refused for want of room in the queue.
+            let slot = limits.slot_after_card().await?;
+            outcome = held(&slot, async move { group.call(&binding, tool, later.arguments).await }).await?;
+        }
+        if let Some(sent) = outcome.sent {
+            sent();
+        }
         Ok(answer(outcome.text, outcome.is_error))
     }
 }

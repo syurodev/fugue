@@ -13,6 +13,9 @@ pub enum Kind {
     Confirm,
     Select,
     Question,
+    /// Something the user is asked to do. It allows nothing: it is declined, or started through
+    /// [`crate::Owner::start`] and never by an answer.
+    Action,
 }
 
 impl Kind {
@@ -22,6 +25,7 @@ impl Kind {
             Self::Confirm => "confirm",
             Self::Select => "select",
             Self::Question => "question",
+            Self::Action => "action",
         }
     }
 }
@@ -37,11 +41,21 @@ pub enum Outcome {
     Unavailable,
     Expired,
     Answered,
+    /// The user started what a [`Kind::Action`] asks for.
+    Started,
 }
 
 impl Outcome {
-    const ALL: [Self; 7] =
-        [Self::AllowedOnce, Self::AllowedSession, Self::Denied, Self::Cancelled, Self::Unavailable, Self::Expired, Self::Answered];
+    const ALL: [Self; 8] = [
+        Self::AllowedOnce,
+        Self::AllowedSession,
+        Self::Denied,
+        Self::Cancelled,
+        Self::Unavailable,
+        Self::Expired,
+        Self::Answered,
+        Self::Started,
+    ];
 
     /// The wire value.
     pub const fn as_str(self) -> &'static str {
@@ -53,6 +67,7 @@ impl Outcome {
             Self::Unavailable => "unavailable",
             Self::Expired => "expired",
             Self::Answered => "answered",
+            Self::Started => "started",
         }
     }
 
@@ -165,7 +180,8 @@ impl Spec {
         own.into_iter().chain(binding).map(String::len).sum::<usize>() + options(&self.options) + questions
     }
 
-    /// Whether both ask exactly the same. The deadline is not part of what is asked.
+    /// Whether both ask exactly the same. The deadline is not part of what is asked. An action that
+    /// ended keeps no body, so it is known by the rest.
     pub(crate) fn same_request(&self, other: &Self) -> bool {
         self.kind == other.kind
             && self.risk == other.risk
@@ -174,7 +190,7 @@ impl Spec {
             && self.relayed == other.relayed
             && self.summary == other.summary
             && self.detail == other.detail
-            && self.body == other.body
+            && (self.body == other.body || (self.kind == Kind::Action && self.body.is_empty()))
             && self.offers == other.offers
             && self.options == other.options
             && self.questions == other.questions
@@ -258,6 +274,8 @@ impl Ticket {
             }
             Kind::Select => vec![Outcome::AllowedOnce, Outcome::Denied],
             Kind::Question => vec![Outcome::Answered, Outcome::Cancelled],
+            // Never `Started`: no answer of a client may claim that.
+            Kind::Action => vec![Outcome::Denied],
         }
     }
 
