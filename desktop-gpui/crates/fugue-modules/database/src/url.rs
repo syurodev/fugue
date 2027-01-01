@@ -47,7 +47,7 @@ impl Draft {
             self.held = Some(Held { id: parsed.pending_id, floor, user: self.user.clone() });
             (self.held_lost, self.password_typed) = (false, false);
         } else if let Some(held) = held {
-            let same = server == (self.route(), self.engine) && held.user == self.user;
+            let same = server == (self.route(), self.engine) && held.is_of(&self.user);
             if same && rank(self.ssl_mode) >= rank(held.floor) {
                 self.held = Some(held);
             } else {

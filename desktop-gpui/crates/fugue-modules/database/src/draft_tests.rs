@@ -108,6 +108,9 @@ fn the_held_password_goes_when_the_user_is_changed_by_hand() {
     // The same text again, as an input says it back, keeps it.
     let same = apply(pasted(), [Edit::User("app".into())]);
     assert_eq!((held(&same), same.held_lost), (Some("pending-1"), false));
+    // Spaces around the name are not sent, so it is the same user.
+    let spaced = apply(pasted(), [Edit::User("app ".into())]);
+    assert_eq!((held(&spaced), spaced.held_lost), (Some("pending-1"), false));
 }
 
 #[test]

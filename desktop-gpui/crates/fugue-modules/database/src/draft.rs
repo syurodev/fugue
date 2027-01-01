@@ -25,6 +25,13 @@ pub struct Held {
     pub(crate) user: String,
 }
 
+impl Held {
+    /// Whether the password is for this user, as the name is sent: without the spaces around it.
+    pub(crate) fn is_of(&self, user: &str) -> bool {
+        self.user.trim() == user.trim()
+    }
+}
+
 #[derive(Clone)]
 pub struct Draft {
     /// Empty for a connection that is not saved.
@@ -257,7 +264,7 @@ impl Draft {
         // tunnel or user, or a weaker mode, loses it.
         let elsewhere = before != self.route();
         let weaker = |held: &Held| chose_ssl && rank(self.ssl_mode) < rank(held.floor);
-        if held_before.is_some_and(|held| elsewhere || held.user != self.user || weaker(&held)) {
+        if held_before.is_some_and(|held| elsewhere || !held.is_of(&self.user) || weaker(&held)) {
             self.lose_held();
         }
     }
