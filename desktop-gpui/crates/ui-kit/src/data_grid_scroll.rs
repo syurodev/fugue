@@ -114,13 +114,14 @@ mod tests {
     #[test]
     fn the_far_end_of_a_very_long_grid_is_reached_by_the_bar() {
         let scroll = GridScroll::default();
-        let viewport = Bounds::new(Point::default(), gpui::size(gpui::px(400.0), gpui::px(361.0)));
-        let height = 56_000_013.0_f64;
+        let viewport = Bounds::new(Point::default(), gpui::size(gpui::px(400.0), gpui::px(363.0)));
+        // Rounded down twice on the way through `f32`: the bar's own end is 3 pixels short.
+        let height = 56_000_002.0_f64;
         scroll.lay_out(viewport, 400.0, height);
         // As the Kit's bar has it at the end of its track.
         let far = scroll.content_size().height - viewport.size.height;
         scroll.set_offset(point(gpui::px(0.0), -far));
-        assert_eq!(scroll.at().1, height - 361.0);
+        assert_eq!(scroll.at().1, height - 363.0);
         // Anywhere else the place is the bar's.
         scroll.set_offset(point(gpui::px(0.0), -gpui::px(1_000.0)));
         assert_eq!(scroll.at().1, 1_000.0);
