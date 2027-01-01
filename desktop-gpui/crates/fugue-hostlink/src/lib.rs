@@ -10,6 +10,9 @@
 
 mod accounts;
 mod accounts_link;
+mod agent;
+mod agent_link;
+mod agent_wire;
 mod allowlist;
 mod approvals;
 mod approvals_form;
@@ -77,6 +80,8 @@ use tokio::sync::mpsc::{channel, unbounded_channel, Receiver, UnboundedSender};
 
 pub use accounts::{Account, AccountsUpdate, LoginCode, LoginProgress, QuotaWindow, RpcFailure};
 pub use accounts_link::AccountsCommand;
+pub use agent::{AgentAction, AgentEffect, AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
+pub use agent_link::{AgentCommand, AgentUpdate, VaultEpoch};
 pub use approvals::{
     full_input_of, ltr, AnswerSpec, Card, CardAction, Emphasis, Pending, Preview, Request as ApprovalRequest, Risk, RiskTone,
 };
@@ -192,6 +197,8 @@ pub enum Command {
     Layout(LayoutCommand),
     /// The Code module's reads and the files it watches (FUG-496).
     Code(CodeCommand),
+    /// What an agent asks the app to show: the window's watch, one waiting request, and the no (FUG-514).
+    Agent(AgentCommand),
 }
 
 /// What the link tells the UI.
@@ -229,6 +236,8 @@ pub enum Update {
     WorkspaceConfig(WorkspaceConfigUpdate),
     /// The answer to a layout read or write.
     Layout(LayoutUpdate),
+    /// A request of an agent, for one window (FUG-514).
+    Agent(AgentUpdate),
 }
 
 #[derive(Clone)]

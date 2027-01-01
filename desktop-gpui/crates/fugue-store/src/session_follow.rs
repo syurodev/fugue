@@ -2,9 +2,12 @@
 //! (`shown_union.rs`) and keeps one pane per session, a window that would pass the app-wide cap is refused whole, and a session the
 //! host stops listing is announced to every window.
 
-use fugue_hostlink::FollowRefused;
-use gpui::Context;
+use fugue_hostlink::{FollowRefused, LinkState};
+use gpui::{Context, Entity};
 
+use crate::agent_store::AgentStore;
+use crate::composer::ComposerStore;
+use crate::layout::LayoutStore;
 use crate::shown_union::WindowKey;
 use crate::store::{SessionStore, SessionsGone};
 
@@ -48,6 +51,35 @@ impl SessionStore {
         }
     }
 
+    /// A window opened: its layout, draft composer and agent requests get the host's answers meant for them.
+    pub(crate) fn register_window(
+        &mut self,
+        cx: &mut Context<Self>,
+        window: WindowKey,
+        layout: &Entity<LayoutStore>,
+        draft: &Entity<ComposerStore>,
+        agent: &Entity<AgentStore>,
+    ) {
+        // A window opened while the link is down asks for no watch either.
+        let online = matches!(self.link, LinkState::Connected { .. });
+        agent.update(cx, |agent, _| agent.set_online(online));
+        self.layouts.push((window, layout.clone()));
+        self.drafts.push((window, draft.clone()));
+        self.agents.push((window, agent.clone()));
+    }
+
+    pub(crate) fn live_agents(&self) -> Vec<Entity<AgentStore>> {
+        self.agents.iter().map(|(_, agent)| agent.clone()).collect()
+    }
+
+    pub(crate) fn live_layouts(&self) -> Vec<Entity<LayoutStore>> {
+        self.layouts.iter().map(|(_, layout)| layout.clone()).collect()
+    }
+
+    pub(crate) fn live_drafts(&self) -> Vec<Entity<ComposerStore>> {
+        self.drafts.iter().map(|(_, draft)| draft.clone()).collect()
+    }
+
     /// A window is gone: what only it showed is not followed any more.
     pub(crate) fn release_window(&mut self, window: WindowKey, cx: &mut Context<Self>) {
         self.shown.release(window);
@@ -55,6 +87,11 @@ impl SessionStore {
         self.refused.retain(|(by, _)| *by != window);
         self.layouts.retain(|(by, _)| *by != window);
         self.drafts.retain(|(by, _)| *by != window);
+        // The window's watch ends with it.
+        for (_, agent) in self.agents.iter().filter(|(by, _)| *by == window) {
+            agent.update(cx, |agent, cx| agent.watch(None, &[], cx));
+        }
+        self.agents.retain(|(by, _)| *by != window);
         self.follow_union(cx);
         cx.notify();
     }
@@ -87,6 +124,7 @@ impl SessionStore {
             self.panes.forget_files(id, cx);
         }
         if !gone.is_empty() {
+            self.live_agents().iter().for_each(|agent| agent.update(cx, |agent, cx| agent.forget_sessions(&gone, cx)));
             cx.emit(SessionsGone { session_ids: gone });
         }
     }

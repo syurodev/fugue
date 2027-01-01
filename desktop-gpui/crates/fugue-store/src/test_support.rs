@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use fugue_hostlink::{Handle, LinkState, TreeUpdate, Update, VaultStatus, VaultUpdate, Workspace};
+use fugue_hostlink::{Command, Handle, LinkState, TreeUpdate, Update, VaultCommand, VaultStatus, VaultUpdate, Workspace};
 use gpui::Context;
 
 use crate::store::SessionStore;
@@ -25,6 +25,17 @@ impl SessionStore {
         });
     }
 
+    /// `gate_demo` with a vault whose commands are kept, so that a test can ask whether the secrets were read.
+    pub fn gate_demo_counting(&mut self, cx: &mut Context<Self>) -> SecretReads {
+        self.gate_demo(cx);
+        let (handle, commands) = Handle::watched();
+        self.vault.update(cx, |vault, cx| {
+            *vault = VaultStore::new(Some(handle));
+            cx.notify();
+        });
+        SecretReads(commands)
+    }
+
     /// The link moved, as the link thread reports it.
     pub fn report_link(&mut self, link: LinkState, cx: &mut Context<Self>) {
         self.apply(Update::Link(link), cx);
@@ -38,15 +49,36 @@ impl SessionStore {
         self.apply(Update::Tree(TreeUpdate::Workspaces { seq, result: Ok(workspaces) }), cx);
     }
 
+    /// Another read of the vault status that found it as it was: the same revision.
+    pub fn report_vault_again(&mut self, state: &str, cx: &mut Context<Self>) {
+        let (incarnation, revision) = self.vault.read(cx).state().epoch();
+        let status = VaultStatus { state: state.into(), incarnation, revision, ..Default::default() };
+        self.apply(Update::Vault(VaultUpdate::Status { seq: next_vault_seq(), result: Ok(status) }), cx);
+    }
+
     /// The answer to a read of the vault status: `locked`, `unlocked`, `not_configured`, or a word the app does not
     /// know.
     pub fn report_vault(&mut self, state: &str, cx: &mut Context<Self>) {
         // Each answer is newer than the last, or the store drops it; the host's revision rises with it.
-        static SEQ: AtomicU64 = AtomicU64::new(1);
-        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        let seq = next_vault_seq();
         let status = VaultStatus { state: state.into(), revision: seq, ..Default::default() };
         self.apply(Update::Vault(VaultUpdate::Status { seq, result: Ok(status) }), cx);
     }
+}
+
+/// The reads of the secret list that were asked for.
+pub struct SecretReads(tokio::sync::mpsc::UnboundedReceiver<Command>);
+
+impl SecretReads {
+    /// How many since the last call.
+    pub fn take(&mut self) -> usize {
+        std::iter::from_fn(|| self.0.try_recv().ok()).filter(|command| matches!(command, Command::Vault(VaultCommand::Secrets))).count()
+    }
+}
+
+fn next_vault_seq() -> u64 {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    SEQ.fetch_add(1, Ordering::Relaxed)
 }
 
 impl crate::composer::ComposerStore {

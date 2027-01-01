@@ -34,6 +34,37 @@ impl AppFrame {
     pub(crate) fn sync_modules(&mut self, cx: &mut Context<Self>) {
         self.sync_code(cx);
         self.sync_database(cx);
+        self.sync_agent(cx);
+    }
+
+    /// The step a module takes when its slot is opened, by a press or for an agent: the one list of them.
+    /// `workspace` is the one the slot is to show; `None` leaves that to the module. With `read` false nothing is read
+    /// that reaches another machine or opens an item anew. A module may still read its own list from the Fugue host,
+    /// and restore from it what the user already had open: the Code slot reads the user's own active tab either way.
+    pub(crate) fn slot_opened(
+        &mut self,
+        kind: SlotKind,
+        workspace: Option<String>,
+        focus: Option<String>,
+        read: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match kind {
+            SlotKind::Accounts if read => self.accounts.update(cx, |view, cx| view.opened(cx)),
+            SlotKind::Inbox if read => self.inbox.update(cx, |view, cx| view.opened(focus, cx)),
+            SlotKind::Vault => self.vault_opened(workspace.as_deref(), read, cx),
+            SlotKind::Code => {
+                // The line of the tab being left is kept before another takes its place.
+                self.sync_code(cx);
+                match workspace {
+                    Some(id) => self.grid.code_mut().show(&id),
+                    None => self.code_opened(cx),
+                }
+                self.sync_code(cx);
+            }
+            SlotKind::Database => self.database_opened(workspace, read, cx),
+            _ => {}
+        }
     }
 
     /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
@@ -63,7 +94,7 @@ impl AppFrame {
         if self.grid.open_kind(self.grid.active(), SlotKind::Database) == Opened::Refused {
             return false;
         }
-        self.database_opened(None, cx);
+        self.database_opened(None, true, cx);
         self.grid_changed(cx);
         true
     }
@@ -123,13 +154,13 @@ impl AppFrame {
     }
 
     /// The session that says where the person is: the active slot's, else the one focused last, shown or left.
-    fn person_session(&self) -> Option<&str> {
+    pub(crate) fn person_session(&self) -> Option<&str> {
         self.grid.active_session().or_else(|| self.grid.recent_session())
     }
 
     /// A session's workspace, when it is one the host lists. The open pane knows it while the sidebar's filter
     /// hides the session; the sidebar is asked too, as a pane may name one that is not listed (the demo's do).
-    fn session_workspace(&self, session: &str, cx: &Context<Self>) -> Option<String> {
+    pub(crate) fn session_workspace(&self, session: &str, cx: &Context<Self>) -> Option<String> {
         let tree = self.store.read(cx).tree();
         let listed = |id: &String| !id.is_empty() && tree.workspaces().iter().any(|ws| ws.id == *id);
         let placed = self.session_place(session, cx).map(|(workspace, _)| workspace).filter(listed);
@@ -149,13 +180,16 @@ impl AppFrame {
         self.session_workspace(self.person_session()?, cx)
     }
 
-    /// Opened from the rail or the palette, `from` a workspace: the list is read again.
-    pub(crate) fn database_opened(&mut self, from: Option<String>, cx: &mut Context<Self>) {
+    /// Opened, `from` a workspace when one says which: the list is read again.
+    // A changed record in that list reads open tree nodes again from the server: settle it before agents open Database.
+    pub(crate) fn database_opened(&mut self, from: Option<String>, read: bool, cx: &mut Context<Self>) {
         if let Some(workspace) = from {
             self.grid.set_database_workspace(&workspace);
         }
         self.sync_database(cx);
-        self.database.update(cx, |slot, cx| slot.opened(cx));
+        if read {
+            self.database.update(cx, |slot, cx| slot.opened(cx));
+        }
     }
 }
 

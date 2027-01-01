@@ -19,6 +19,7 @@ use super::allowlist::{
     TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
     VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
 };
+use super::allowlist::{GET_UI_REQUEST, MUTE_UI_SESSION, WATCH_UI};
 use super::pb::accounts::{
     CancelLoginRequest, CancelLoginResponse, CheckAccountsRequest, CheckAccountsResponse, ListAccountsRequest, ListAccountsResponse,
     StartLoginRequest, StartLoginResponse, SubmitLoginCodeRequest, SubmitLoginCodeResponse,
@@ -38,6 +39,9 @@ use super::pb::transcript::{
     TranscriptItemDetailRequest, TranscriptItemDetailResponse, TranscriptItemRequest, TranscriptItemResponse, TranscriptRowsRequest,
     TranscriptRowsResponse, TranscriptSubagentRowsRequest, TranscriptSubagentRowsResponse, TranscriptSubagentsRequest,
     TranscriptSubagentsResponse,
+};
+use super::pb::uiactions::{
+    GetRequestRequest, GetRequestResponse, MuteUiSessionRequest, MuteUiSessionResponse, WatchRequest, WatchResponse,
 };
 use super::pb::vault::{
     GetStatusRequest, GetStatusResponse, LockRequest, LockResponse, SetupRequest, SetupResponse, UnlockRequest, UnlockResponse,
@@ -187,6 +191,9 @@ pub const CONFIRM_WORKSPACE_CONFIG_RPC: Unary<ConfirmWorkspaceConfigRequest, Con
     Unary::new(CONFIRM_WORKSPACE_CONFIG);
 pub const REJECT_WORKSPACE_CONFIG_RPC: Unary<RejectWorkspaceConfigRequest, RejectWorkspaceConfigResponse> =
     Unary::new(REJECT_WORKSPACE_CONFIG);
+pub const WATCH_UI_RPC: Stream<WatchRequest, WatchResponse> = Stream::new(WATCH_UI);
+pub const GET_UI_REQUEST_RPC: Unary<GetRequestRequest, GetRequestResponse> = Unary::new(GET_UI_REQUEST);
+pub const MUTE_UI_SESSION_RPC: Unary<MuteUiSessionRequest, MuteUiSessionResponse> = Unary::new(MUTE_UI_SESSION);
 
 #[cfg(test)]
 mod tests {
@@ -276,10 +283,13 @@ mod tests {
             LIST_OBJECTS_RPC.path,
             REFRESH_SCHEMA_RPC.path,
             LIST_SSH_CONFIGS_RPC.path,
+            GET_UI_REQUEST_RPC.path,
+            MUTE_UI_SESSION_RPC.path,
         ] {
             assert!(check(path, CallKind::Unary, 0).is_ok(), "{path}");
         }
         assert!(check(SUBSCRIBE_RPC.path, CallKind::ServerStream, 0).is_ok());
         assert!(check(TEST_CONNECTION_RPC.path, CallKind::ServerStream, 0).is_ok());
+        assert!(check(WATCH_UI_RPC.path, CallKind::ServerStream, 0).is_ok());
     }
 }

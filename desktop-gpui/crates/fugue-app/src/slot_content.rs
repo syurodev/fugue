@@ -35,6 +35,11 @@ const OFFERS: [(SlotKind, &str); 11] = [
     (SlotKind::ArgoCd, "ArgoCD"),
 ];
 
+/// The name the app gives the module of `kind`, as an Empty slot's button shows it.
+pub(crate) fn module_label(kind: SlotKind) -> Option<&'static str> {
+    OFFERS.into_iter().find(|offer| offer.0 == kind).map(|offer| offer.1)
+}
+
 impl AppFrame {
     pub(crate) fn slot_header(&self, slot: Slot, cx: &App) -> SlotHeader {
         let (kind, store) = (slot.kind, self.store.read(cx));
