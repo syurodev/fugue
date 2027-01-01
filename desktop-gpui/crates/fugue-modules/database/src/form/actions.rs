@@ -95,6 +95,8 @@ impl Form {
                 }
                 DbOp::Duplicate if self.copying == Some(*ticket) => {
                     self.copying = None;
+                    self.draft.apply(Edit::Saving(false));
+                    self.sync_paths(cx);
                     match result {
                         Ok(id) => self.leave(FormEvent::Open(id.clone()), window, cx),
                         Err(failure) => self.fail(failure, cx),
@@ -206,7 +208,13 @@ impl Form {
     pub(super) fn duplicate(&mut self, cx: &mut Context<Self>) {
         let (workspace, id) = (self.workspace.0.clone(), self.draft.id.clone());
         match self.store.update(cx, |store, cx| store.duplicate(&workspace, &id, cx)) {
-            Ok(ticket) => self.copying = Some(ticket),
+            Ok(ticket) => {
+                self.copying = Some(ticket);
+                // The copy takes the place of this form, so it is held as for a save: an edit made now would be lost.
+                // The store answers every write, also one that a lost host or a lock cuts off.
+                self.draft.apply(Edit::Saving(true));
+                self.sync_paths(cx);
+            }
             Err(failure) => self.fail(&failure, cx),
         }
         cx.notify();
@@ -232,12 +240,12 @@ impl Form {
         open_dialog(spec, submit, window, cx);
     }
 
-    /// Leaves the form, after asking when that would throw changes away.
+    /// Leaves the form, after asking when that would throw something away: changes, or a URL typed or being read.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.draft.may_leave() {
             return;
         }
-        if !self.draft.is_dirty(&self.base) {
+        if self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value()) {
             return self.leave(FormEvent::Back, window, cx);
         }
         let spec = DialogSpec::confirm("Discard your changes?", "Discard Changes")

@@ -106,6 +106,13 @@ fn a_session_left_for_another_module_still_says_where_the_person_is(cx: &mut Tes
     press(cx, "rail-inbox");
     press(cx, "rail-database");
     assert_eq!(workspace(&frame, cx), "ws-hostd");
+    // The same session stands in when the held workspace is gone.
+    frame.update(cx, |frame, cx| {
+        frame.grid.set_database_workspace("ws-deleted");
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(stored(&frame, cx).as_deref(), Some("ws-hostd"));
 }
 
 #[gpui::test]
@@ -127,6 +134,34 @@ fn nothing_is_held_while_the_active_session_is_not_placed(cx: &mut TestAppContex
     frame.update(cx, |frame, cx| frame.grid_changed(cx));
     cx.run_until_parked();
     assert_eq!(stored(&frame, cx).as_deref(), Some("ws-hostd"));
+    assert_eq!(workspace(&frame, cx), "ws-hostd");
+}
+
+fn saved(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<String> {
+    frame.read_with(cx, |frame, cx| frame.layout.read(cx).saved_database_workspace().map(str::to_owned))
+}
+
+#[gpui::test]
+fn opening_from_a_session_not_placed_yet_holds_no_stand_in(cx: &mut TestAppContext) {
+    let (frame, cx) = demo(cx);
+    show(&frame, HIDDEN, cx);
+    // The slot's own session leaves it, so no session is active after this.
+    press(cx, "rail-database");
+    assert_eq!(stored(&frame, cx), None);
+    // The person goes back to it beside Database, and the host tells where it is.
+    frame.update(cx, |frame, cx| {
+        let beside = frame.grid.split(frame.grid.active(), Split::Right).unwrap();
+        frame.grid.open_kind(beside, SlotKind::Session);
+        assert!(frame.grid.focus(beside));
+        frame.grid_changed(cx);
+    });
+    show(&frame, HIDDEN, cx);
+    place(&frame, "ws-hostd", cx);
+    frame.update(cx, |frame, cx| frame.grid_changed(cx));
+    cx.run_until_parked();
+    assert_eq!(stored(&frame, cx).as_deref(), Some("ws-hostd"));
+    // Also in the layout: the pass that stored it had saved the layout before that.
+    assert_eq!(saved(&frame, cx).as_deref(), Some("ws-hostd"));
     assert_eq!(workspace(&frame, cx), "ws-hostd");
 }
 

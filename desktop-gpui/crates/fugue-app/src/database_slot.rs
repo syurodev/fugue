@@ -25,12 +25,15 @@ impl AppFrame {
         let (locked, open) = (self.gated(cx), self.grid.is_open(SlotKind::Database));
         let workspace = self.database_workspace(cx);
         // A slot with no stored workspace, or one deleted since, holds what it shows (none until the host listed
-        // them). While the active session is not placed yet, the one shown is a stand-in and is not held.
+        // them). While the session that says where the person is has no place yet, the one shown is a stand-in and is
+        // not held.
         let tree = self.store.read(cx).tree();
         let held = self.grid.database_workspace().is_some_and(|id| tree.workspaces().iter().any(|ws| ws.id == id));
-        let unplaced = self.grid.active_session().is_some_and(|session| self.session_workspace(session, cx).is_none());
+        let unplaced = self.person_session().is_some_and(|session| self.session_workspace(session, cx).is_none());
         if let Some((id, _)) = workspace.as_ref().filter(|_| open && !held && !unplaced) {
             self.grid.set_database_workspace(id);
+            // This pass saved the layout before the modules were synced. Nothing is written when it did not change.
+            self.save_layout(cx);
         }
         self.database.update(cx, |slot, cx| slot.sync(open, locked, workspace, cx));
     }
@@ -39,9 +42,14 @@ impl AppFrame {
     fn database_workspace(&self, cx: &Context<Self>) -> Option<(String, String)> {
         let tree = self.store.read(cx).tree();
         let listed = |id: &str| tree.workspaces().iter().find(|ws| ws.id == id);
-        let own = || self.grid.active_session().and_then(|session| self.session_workspace(session, cx));
+        let own = || self.person_session().and_then(|session| self.session_workspace(session, cx));
         let found = self.grid.database_workspace().and_then(listed).or_else(|| own().and_then(|id| listed(&id)));
         found.map(|ws| (ws.id.clone(), ws.name.clone())).or_else(|| self.vault_workspace(cx))
+    }
+
+    /// The session that says where the person is: the active slot's, else the one focused last, shown or left.
+    fn person_session(&self) -> Option<&str> {
+        self.grid.active_session().or_else(|| self.grid.recent_session())
     }
 
     /// A session's workspace, when it is one the host lists. The open pane knows it while the sidebar's filter
@@ -63,8 +71,7 @@ impl AppFrame {
         if let Some(workspace) = draft {
             return Some(workspace.to_owned());
         }
-        let session = self.grid.active_session().or_else(|| self.grid.recent_session())?;
-        self.session_workspace(session, cx)
+        self.session_workspace(self.person_session()?, cx)
     }
 
     /// Opened from the rail or the palette, `from` a workspace: the list is read again.

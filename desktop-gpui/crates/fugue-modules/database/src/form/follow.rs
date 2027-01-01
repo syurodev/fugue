@@ -54,8 +54,8 @@ impl Form {
     /// The record was changed elsewhere. A form with no changes of its own takes it; one with changes keeps
     /// them and is compared with the new record from here on.
     fn record_changed(&mut self, record: DbConnection, window: &mut Window, cx: &mut Context<Self>) {
-        // While its own save runs, the record is taken when the save is told.
-        if self.saving.is_some() {
+        // While its own save or copy runs, the record is taken when that is told: taking it now would end the hold.
+        if self.saving.is_some() || self.copying.is_some() {
             return;
         }
         if self.draft.takes_whole(&self.base, &record) {

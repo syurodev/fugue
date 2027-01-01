@@ -121,6 +121,12 @@ impl LayoutStore {
         self.settings_pane.as_deref()
     }
 
+    /// The Database workspace of the grid last handed to `changed`, which is what gets written.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn saved_database_workspace(&self) -> Option<&str> {
+        self.grid.as_ref()?.database_workspace.as_deref()
+    }
+
     /// True while a read stored layout waits for `take_restore`.
     pub fn restore_ready(&self) -> bool {
         self.sync.restore_ready()

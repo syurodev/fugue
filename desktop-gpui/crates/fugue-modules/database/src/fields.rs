@@ -139,7 +139,7 @@ pub enum Edit {
 
 impl Edit {
     /// What the app tells the form, as opposed to what a person (or an agent) fills in: these also apply while a
-    /// save is on its way.
+    /// save or a copy is on its way.
     pub(crate) fn is_of_the_app(&self) -> bool {
         let secrets = matches!(self, Self::Gone(_) | Self::NotKept { .. });
         let sent = matches!(self, Self::Saving(_) | Self::UrlReading(_));

@@ -101,6 +101,16 @@ fn the_held_password_goes_when_the_server_or_the_way_to_it_changes() {
 }
 
 #[test]
+fn the_held_password_goes_when_the_user_is_changed_by_hand() {
+    let other = apply(pasted(), [Edit::User("other".into())]);
+    assert_eq!((held(&other), other.held_lost), (None, true));
+    assert_eq!(secrets(&other, "").1, "");
+    // The same text again, as an input says it back, keeps it.
+    let same = apply(pasted(), [Edit::User("app".into())]);
+    assert_eq!((held(&same), same.held_lost), (Some("pending-1"), false));
+}
+
+#[test]
 fn the_held_password_stays_for_what_does_not_change_the_route() {
     let edits = [Edit::Name("Orders".into()), Edit::Host("db.example.internal".into()), Edit::Database("shop".into())];
     let draft = apply(apply(pasted(), edits), [Edit::SslMode(DbSslMode::VerifyFull)]);

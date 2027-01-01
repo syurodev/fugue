@@ -166,7 +166,7 @@ impl Draft {
         !self.id.is_empty()
     }
 
-    /// No way back while a save is on its way: it may still happen, so nothing could be discarded.
+    /// No way back while a save or a copy is on its way: it may still happen, so nothing could be discarded.
     pub fn may_leave(&self) -> bool {
         !self.saving
     }
@@ -253,10 +253,11 @@ impl Draft {
         if moved_server && !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, !self.ssh_config_id.is_empty());
         }
-        // The host holds the URL's password for one server: another host, port, CA file or tunnel, or a weaker
-        // mode, loses it.
+        // The host holds the URL's password for one server and does not check the user: another host, port, CA file,
+        // tunnel or user, or a weaker mode, loses it.
         let elsewhere = before != self.route();
-        if held_before.is_some_and(|held| elsewhere || (chose_ssl && rank(self.ssl_mode) < rank(held.floor))) {
+        let weaker = |held: &Held| chose_ssl && rank(self.ssl_mode) < rank(held.floor);
+        if held_before.is_some_and(|held| elsewhere || held.user != self.user || weaker(&held)) {
             self.lose_held();
         }
     }
