@@ -106,6 +106,8 @@ Show Connections while the sidebar does not show them).
 - **Forms.** A draft with changes is never replaced without its discard question. After a save the connection is
   selected and scrolled to, once the list that holds it is back; after a delete the selection goes to the neighbour.
   What cannot be opened (a form that is saving, a connection deleted elsewhere) says why and leaves the form as it is.
+  The same holds when the discard question is answered after the slot moved to another workspace or the connection
+  went: nothing is thrown away. A delete or password that is refused is said over the workspace it was sent from.
 - **Showing a place.** `DatabaseTree::reveal` takes a node or an object, opens its parents, selects it and scrolls to it
   when it has arrived. The agent layer (FUG-514, FUG-515) uses the same function.
 - The rows are a pure function of the store and the filter (`tree/build.rs`, tests in `tree/build_tests.rs`), built on a

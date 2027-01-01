@@ -1,7 +1,7 @@
 //! A host played by a test (FUG-529): the views of the Database state are driven with what a host would have
 //! answered, with no link and no wire type in the test. Compiled only with the `test-support` feature.
 
-use fugue_hostlink::{DatabaseUpdate, DbConnection, DbNodeContent, RpcFailure};
+use fugue_hostlink::{DatabaseUpdate, DbConnection, DbListing, DbNodeContent, RpcFailure};
 use gpui::Context;
 
 use crate::database::DatabaseStore;
@@ -10,16 +10,14 @@ use crate::database_model::DatabaseState;
 use crate::database_read::{DbNodeKey, DbStatus};
 
 impl DatabaseState {
-    /// The list of a workspace as it was just read.
+    /// The list of a workspace is read and answered, as a host's answer is taken: what it no longer lists is gone,
+    /// and a connection that changed drops what was read under it.
     pub fn fake_list(&mut self, workspace_id: &str, connections: Vec<DbConnection>) {
         self.asked(workspace_id);
-        let ids = connections.iter().map(|c| c.id.clone()).collect();
-        let workspace = self.workspace(workspace_id);
-        workspace.list.set(ids);
-        workspace.withheld = false;
-        for connection in connections {
-            self.workspace(workspace_id).connections.entry(connection.id.clone()).or_default().set(connection);
-        }
+        let ticket = self.next_ticket();
+        self.workspace(workspace_id).list.begin(ticket);
+        let listing = DbListing { connections, details_withheld: false };
+        self.apply(DatabaseUpdate::Listed { ticket, result: Ok(listing) });
     }
 
     /// The list of a workspace is being read.
