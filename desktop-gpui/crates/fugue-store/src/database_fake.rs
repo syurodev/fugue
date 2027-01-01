@@ -1,0 +1,75 @@
+//! A host played by a test (FUG-529): the views of the Database state are driven with what a host would have
+//! answered, with no link and no wire type in the test. Compiled only with the `test-support` feature.
+
+use fugue_hostlink::{DatabaseUpdate, DbConnection, DbNodeContent, RpcFailure};
+use gpui::Context;
+
+use crate::database::DatabaseStore;
+use crate::database_errors::{failure, DbOp};
+use crate::database_model::DatabaseState;
+use crate::database_read::{DbNodeKey, DbStatus};
+
+impl DatabaseState {
+    /// The list of a workspace as it was just read.
+    pub fn fake_list(&mut self, workspace_id: &str, connections: Vec<DbConnection>) {
+        self.asked(workspace_id);
+        let ids = connections.iter().map(|c| c.id.clone()).collect();
+        let workspace = self.workspace(workspace_id);
+        workspace.list.set(ids);
+        workspace.withheld = false;
+        for connection in connections {
+            self.workspace(workspace_id).connections.entry(connection.id.clone()).or_default().set(connection);
+        }
+    }
+
+    /// What the read of a node brought, or the code it was refused with.
+    pub fn fake_node(&mut self, workspace_id: &str, key: &DbNodeKey, result: Result<DbNodeContent, &str>) {
+        let node = self.workspace(workspace_id).nodes.entry(key.clone()).or_default();
+        match result {
+            Ok(content) => node.set(content),
+            Err(code) => node.fail(failure(code, DbOp::Read)),
+        }
+    }
+
+    /// A read of a node is on its way.
+    pub fn fake_reading(&mut self, workspace_id: &str, key: &DbNodeKey) {
+        let ticket = self.next_ticket();
+        self.workspace(workspace_id).nodes.entry(key.clone()).or_default().begin(ticket);
+    }
+
+    /// Marks a node open, with no read.
+    pub fn fake_open(&mut self, workspace_id: &str, key: &DbNodeKey) {
+        self.workspace(workspace_id).open.insert(key.clone());
+    }
+
+    /// The vault locked: names only.
+    pub fn fake_lock(&mut self) {
+        self.set_vault_locked(true);
+        self.commands.clear();
+        for workspace in self.workspaces.values_mut() {
+            if workspace.list.status == DbStatus::Loading {
+                workspace.list.status = DbStatus::Loaded;
+            }
+        }
+    }
+}
+
+impl DatabaseStore {
+    /// From here on the test is the host: nothing is sent, and what was asked waits for the test's answer.
+    pub fn fake_host(&mut self) {
+        self.held = true;
+    }
+
+    /// Changes the state as a host's answers would have, and tells the views.
+    pub fn fake(&mut self, change: impl FnOnce(&mut DatabaseState), cx: &mut Context<Self>) {
+        self.run(cx, change);
+    }
+
+    /// Answers the write that is under way: the record of a save or a copy, nothing for the others. False when
+    /// none runs.
+    pub fn fake_written(&mut self, result: Result<Option<DbConnection>, &str>, cx: &mut Context<Self>) -> bool {
+        let Some(ticket) = self.state().busy().map(|write| write.ticket) else { return false };
+        let result = result.map(|record| record.map(Box::new)).map_err(|code| RpcFailure { code: code.to_owned() });
+        self.run(cx, |state| state.apply(DatabaseUpdate::Written { ticket, result }))
+    }
+}
