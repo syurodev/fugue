@@ -290,7 +290,7 @@ async fn finish_record(
     res.duration_ms = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
     let rows = if res.has_rows_affected { res.rows_affected } else { i64::try_from(res.rows.len()).unwrap_or(i64::MAX) };
     let error_code = res.error.as_ref().map(|e| e.error_code.as_str()).unwrap_or("");
-    let entry = Run { sql: st.text, started_at, duration, rows, error_code, by_agent: false };
+    let entry = Run { sql: st.text, started_at, duration, rows, error_code, by_agent: false, session_id: "" };
     db.record(conn, entry).await;
     if st.kind == Kind::Ddl || (st.kind == Kind::Unknown && st.mutating()) {
         db.invalidate_catalog(&conn.id);

@@ -29,12 +29,27 @@ use crate::transport::DbStream;
 pub(crate) struct AgentExecReq<'a> {
     pub(crate) conn: &'a Connection,
     pub(crate) workspace_id: &'a str,
+    pub(crate) session_id: &'a str,
     pub(crate) sql: &'a str,
     pub(crate) explain: bool,
     pub(crate) is_show: bool,
     pub(crate) limits: AgentLimits,
     pub(crate) mask: Option<AgentTextMask>,
     pub(crate) cancel: CancellationToken,
+}
+
+pub(super) fn refuse_if_cancelled(
+    lease_cancelled: bool,
+    epoch_cancel: &CancellationToken,
+    caller_cancel: &CancellationToken,
+) -> Result<(), Error> {
+    if epoch_cancel.is_cancelled() || caller_cancel.is_cancelled() {
+        return Err(refuse(REFUSE_LOCKED_OR_ENDED));
+    }
+    if lease_cancelled {
+        return Err(refuse(REFUSE_CONN_CHANGED));
+    }
+    Ok(())
 }
 
 struct ActiveBackend {
@@ -44,7 +59,7 @@ struct ActiveBackend {
     has_key: bool,
 }
 
-async fn finish_conn(mut stream: DbStream, tx_open: bool, forward: Option<crate::ports::TunnelForward>) {
+pub(super) async fn finish_conn(mut stream: DbStream, tx_open: bool, forward: Option<crate::ports::TunnelForward>) {
     if tx_open {
         let mut st = PgSessionState::default();
         let _ = tokio::time::timeout(AGENT_CLOSE_TIMEOUT, exec_simple_drain(&mut stream, &mut st, "ROLLBACK")).await;
@@ -185,22 +200,32 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
                 } else {
                     i64::try_from(out.result.rows.len()).unwrap_or(i64::MAX)
                 };
-                db.record(&out.conn, Run { sql: req.sql, started_at, duration, rows, error_code: err_code, by_agent: true }).await;
+                db.record(
+                    &out.conn,
+                    Run { sql: req.sql, started_at, duration, rows, error_code: err_code, by_agent: true, session_id: req.session_id },
+                )
+                .await;
             }
-            if epoch_cancel.is_cancelled() || req.cancel.is_cancelled() {
-                return Err(refuse(REFUSE_LOCKED_OR_ENDED));
-            }
-            if out.lease_cancelled {
-                return Err(refuse(REFUSE_CONN_CHANGED));
-            }
+            refuse_if_cancelled(out.lease_cancelled, &epoch_cancel, &req.cancel)?;
             out.result.role_note = out.role_note;
             Ok(out.result)
         }
         Err(err) => {
             send_cancel(&active).await;
             if was_sent {
-                db.record(req.conn, Run { sql: req.sql, started_at, duration, rows: 0, error_code: err.code().as_str(), by_agent: true })
-                    .await;
+                db.record(
+                    req.conn,
+                    Run {
+                        sql: req.sql,
+                        started_at,
+                        duration,
+                        rows: 0,
+                        error_code: err.code().as_str(),
+                        by_agent: true,
+                        session_id: req.session_id,
+                    },
+                )
+                .await;
             }
             if err.message() == REFUSE_CONN_CHANGED && (epoch_cancel.is_cancelled() || req.cancel.is_cancelled()) {
                 return Err(refuse(REFUSE_LOCKED_OR_ENDED));

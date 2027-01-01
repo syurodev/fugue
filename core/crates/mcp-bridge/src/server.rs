@@ -89,7 +89,9 @@ fn annotated(tool: Tool) -> Tool {
         // A screen is shown to the user, who alone saves: nothing changes (UIA-18).
         "fugue_ui_list_screens" | "fugue_ui_open" | "fugue_ui_prefill" | "fugue_ui_request" => tool.annotate(reads),
         // Read-only database tools (DBA-01, §5.1).
-        "fugue_db_connections" | "fugue_db_query" | "fugue_db_explain" => tool.annotate(reads),
+        "fugue_db_connections" | "fugue_db_schema" | "fugue_db_query" | "fugue_db_explain" | "fugue_db_test" | "fugue_db_history" => {
+            tool.annotate(reads)
+        }
         // An update replaces an entry and an invalidation retires one.
         "fugue_memory_write" => tool.annotate(ToolAnnotations::new().read_only(false).destructive(true)),
         _ => tool,
@@ -203,8 +205,11 @@ mod tests {
         let memory = ["fugue_memory_overview", "fugue_memory_search", "fugue_memory_get", "fugue_view_image"];
         for name in memory.into_iter().chain(["fugue_ui_list_screens", "fugue_ui_open", "fugue_ui_prefill", "fugue_ui_request"]).chain([
             "fugue_db_connections",
+            "fugue_db_schema",
             "fugue_db_query",
             "fugue_db_explain",
+            "fugue_db_test",
+            "fugue_db_history",
         ]) {
             assert_eq!(hints(name), Some((Some(true), None)), "{name}");
         }

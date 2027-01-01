@@ -8,7 +8,15 @@ use super::{draft, Fixture, CANARY};
 use crate::{Connection, Run, HISTORY_MAX_AGE, HISTORY_MAX_ENTRIES, MAX_HISTORY_SQL_BYTES};
 
 pub(super) fn ran<'a>(sql: &'a str, f: &Fixture) -> Run<'a> {
-    Run { sql, started_at: f.clock.now(), duration: Duration::from_micros(12_900), rows: 3, error_code: "", by_agent: false }
+    Run {
+        sql,
+        started_at: f.clock.now(),
+        duration: Duration::from_micros(12_900),
+        rows: 3,
+        error_code: "",
+        by_agent: false,
+        session_id: "",
+    }
 }
 
 async fn connection(f: &Fixture) -> Connection {
@@ -123,7 +131,8 @@ async fn a_search_reads_past_its_first_page_and_past_a_damaged_entry() {
     let at = |n: u64| f.clock_now() - std::time::Duration::from_secs(1000 - n);
     for n in 0..=(2 * crate::history::HISTORY_PAGE as u64) {
         let sql = if n == 0 { "SELECT 'needle'".to_owned() } else { format!("SELECT {n}") };
-        let run = crate::Run { sql: &sql, started_at: at(n), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false };
+        let run =
+            crate::Run { sql: &sql, started_at: at(n), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false, session_id: "" };
         f.db.record(&c, run).await;
     }
     let found = f.db.list_history(&c.id, "", "needle", 0).await.unwrap();
@@ -133,4 +142,82 @@ async fn a_search_reads_past_its_first_page_and_past_a_damaged_entry() {
     let found = f.db.list_history(&c.id, "", "", 3).await.unwrap();
     assert_eq!(found.iter().map(|entry| entry.sql.as_str()).collect::<Vec<_>>(), ["SELECT 399", "SELECT 398", "SELECT 397"]);
     assert_eq!(f.host.warnings.lock().unwrap().as_slice(), [("open database history", fugue_platform::errcode::Code::Internal)]);
+}
+
+#[tokio::test]
+async fn session_id_separates_own_from_legacy_and_pages_past_500_others() {
+    let f = Fixture::new().await;
+    let c = connection(&f).await;
+    // Empty session_id is rejected so legacy/user entries never match own.
+    assert_eq!(f.db.list_history_own(&c.id, "", "", "", 10).await.err().unwrap().code(), fugue_platform::errcode::Code::InvalidArgument);
+
+    // One older entry from "sess-own", followed by a legacy entry (no session_id) and 501 from "sess-other".
+    let at = |n: u64| f.clock_now() - Duration::from_secs(1000 - n);
+    let own_run = crate::Run {
+        sql: "SELECT 'mine'",
+        started_at: at(0),
+        duration: Duration::ZERO,
+        rows: 1,
+        error_code: "",
+        by_agent: true,
+        session_id: "sess-own",
+    };
+    f.db.record(&c, own_run).await;
+
+    let legacy_run = crate::Run {
+        sql: "SELECT 'legacy'",
+        started_at: at(1),
+        duration: Duration::ZERO,
+        rows: 1,
+        error_code: "",
+        by_agent: false,
+        session_id: "",
+    };
+    f.db.record(&c, legacy_run).await;
+
+    // Seal 501 other-session entries directly on SQLite for speed.
+    let other_body = serde_json::json!({
+        "sql": "SELECT 'other'",
+        "duration_ms": 0,
+        "rows": 1,
+        "source": "agent",
+        "session_id": "sess-other",
+    });
+    let plain = serde_json::to_vec(&other_body).unwrap();
+    let rt = format!("database_history:{}:{}", c.id.len(), c.id);
+    let mut rows = Vec::with_capacity(501);
+    for i in 2..=502u64 {
+        let id = format!("h-other-{i:04}");
+        let binding = fugue_vault::RecordBinding { record_type: &rt, record_id: &id, key_id: "v1" };
+        let sealed = f.vault.seal_record(binding, &plain).unwrap();
+        let ms = crate::time::millis(at(i));
+        rows.push((id, ms, sealed));
+    }
+    let cid = c.id.clone();
+    f.db.db(move |sqlite| {
+        let tx = sqlite.transaction().unwrap();
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO database_history (history_id, connection_id, started_at, key_id, sealed_body) VALUES (?1, ?2, ?3, 'v1', ?4)")
+                .unwrap();
+            for (id, ms, sealed) in rows {
+                stmt.execute(fugue_storage::rusqlite::params![id, cid, ms, sealed]).unwrap();
+            }
+        }
+        tx.commit().unwrap();
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // Filtering while paging finds "sess-own" even behind >500 newer entries from "sess-other".
+    let own = f.db.list_history_own(&c.id, "", "sess-own", "", 10).await.unwrap();
+    assert_eq!(own.iter().map(|e| e.sql.as_str()).collect::<Vec<_>>(), ["SELECT 'mine'"]);
+    assert_eq!(own[0].session_id, "sess-own");
+
+    // Legacy entry loads with empty session_id and appears in all, never in own.
+    let all = f.db.list_history(&c.id, "", "legacy", 10).await.unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].session_id, "");
+    assert!(f.db.list_history_own(&c.id, "", "sess-own", "legacy", 10).await.unwrap().is_empty());
 }

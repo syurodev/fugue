@@ -39,6 +39,8 @@ pub struct Run<'a> {
     pub error_code: &'a str,
     /// `user`, or `agent`.
     pub by_agent: bool,
+    /// Session that ran the statement (set on the agent path; empty for user runs and old entries).
+    pub session_id: &'a str,
 }
 
 /// One stored entry. It has no `Debug`: the statement may name anything.
@@ -55,6 +57,8 @@ pub struct HistoryEntry {
     pub rows: i64,
     pub error_code: String,
     pub source: String,
+    /// Session that ran the statement; empty for user runs and legacy entries.
+    pub session_id: String,
 }
 
 /// The sealed part of an entry.
@@ -70,6 +74,8 @@ struct Body {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     error_code: String,
     source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    session_id: String,
 }
 
 /// The entries a page reads.
@@ -86,12 +92,14 @@ struct Page {
     next: Option<Cursor>,
 }
 
-/// At most `wanted` entries that hold `needle` among the next rows before `before`.
+/// At most `wanted` entries that hold `needle` (and match `session_filter`, when set) among the
+/// next rows before `before`.
 fn read_page(
     conn: &Sqlite,
     vault: &Vault,
     connection_id: &str,
     needle: &str,
+    session_filter: Option<&str>,
     before: Option<Cursor>,
     wanted: usize,
 ) -> Result<Page, Error> {
@@ -111,7 +119,12 @@ fn read_page(
         read += 1;
         page.next = (read == HISTORY_PAGE).then(|| (started, id.clone()));
         match open_entry(vault, connection_id, id, started, &sealed) {
-            Ok(entry) if needle.is_empty() || lower(&entry.sql).contains(needle) => page.found.push(entry),
+            Ok(entry)
+                if session_filter.is_none_or(|sid| !sid.is_empty() && entry.session_id == sid)
+                    && (needle.is_empty() || lower(&entry.sql).contains(needle)) =>
+            {
+                page.found.push(entry);
+            }
             Ok(_) => {}
             Err(_) if vault.snapshot().state == State::Unlocked => page.damaged = true,
             Err(error) => return Err(error),
@@ -173,6 +186,7 @@ fn open_entry(vault: &Vault, connection_id: &str, id: String, started_ms: i64, s
         rows: body.rows,
         error_code: body.error_code,
         source: body.source,
+        session_id: body.session_id,
     })
 }
 
@@ -189,6 +203,7 @@ impl Database {
             rows: run.rows,
             error_code: run.error_code.to_owned(),
             source: if run.by_agent { "agent" } else { "user" }.to_owned(),
+            session_id: run.session_id.to_owned(),
         };
         let this = Arc::clone(self);
         // The entry is written under the unlock of this call or not at all.
@@ -244,10 +259,39 @@ impl Database {
         search: &str,
         limit: usize,
     ) -> Result<Vec<HistoryEntry>, Error> {
+        self.list_history_filtered(connection_id, workspace_id, search, limit, None).await
+    }
+
+    /// Like [`Self::list_history`], keeping only entries written by `session_id` while paging
+    /// (never after taking a fixed window of newest rows). Empty `session_id` is refused so legacy
+    /// and user entries never match.
+    pub async fn list_history_own(
+        &self,
+        connection_id: &str,
+        workspace_id: &str,
+        session_id: &str,
+        search: &str,
+        limit: usize,
+    ) -> Result<Vec<HistoryEntry>, Error> {
+        if session_id.is_empty() {
+            return Err(Error::new(Code::InvalidArgument, "session id is required"));
+        }
+        self.list_history_filtered(connection_id, workspace_id, search, limit, Some(session_id)).await
+    }
+
+    async fn list_history_filtered(
+        &self,
+        connection_id: &str,
+        workspace_id: &str,
+        search: &str,
+        limit: usize,
+        session_filter: Option<&str>,
+    ) -> Result<Vec<HistoryEntry>, Error> {
         let epoch = self.require_unlocked()?;
         let limit = if limit == 0 || limit > MAX_HISTORY_LIST { MAX_HISTORY_LIST } else { limit };
         let now = self.parts.clock.now();
         let (id, workspace_id, needle) = (connection_id.to_owned(), workspace_id.to_owned(), lower(search));
+        let filter = session_filter.map(str::to_owned);
         let first = id.clone();
         self.db(move |conn| {
             records::load_visible(conn, &first, &workspace_id)?;
@@ -257,9 +301,9 @@ impl Database {
         let (mut found, mut damaged, mut before) = (Vec::new(), false, None);
         // In pages, so that a search of a long history does not hold the database thread.
         while found.len() < limit {
-            let (vault, id, needle) = (self.parts.vault.clone(), id.clone(), needle.clone());
+            let (vault, id, needle, filter) = (self.parts.vault.clone(), id.clone(), needle.clone(), filter.clone());
             let wanted = limit - found.len();
-            let page = self.db(move |conn| read_page(conn, &vault, &id, &needle, before, wanted)).await?;
+            let page = self.db(move |conn| read_page(conn, &vault, &id, &needle, filter.as_deref(), before, wanted)).await?;
             found.extend(page.found);
             damaged |= page.damaged;
             let Some(next) = page.next else { break };

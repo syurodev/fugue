@@ -1,6 +1,8 @@
 //! Table-driven tests directly on `DbAgentTools` (DBA-E08, no MCP bridge) and DBA-E04
 //! schema/secret/audit-log checks, plus whole-answer bounding and wide-row handling.
 
+mod part_b;
+
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
@@ -119,7 +121,7 @@ fn caller(session_id: &str, ws: &str, team: &str) -> AgentCaller {
 #[test]
 fn descriptors_have_no_secret_fields() {
     let descs = DbAgentTools::descriptors();
-    assert_eq!(descs.len(), 3);
+    assert_eq!(descs.len(), 6);
     for d in descs {
         let input: Value = serde_json::from_str(d.input_schema).unwrap();
         let lower = input.to_string().to_ascii_lowercase();

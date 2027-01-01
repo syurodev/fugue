@@ -37,7 +37,8 @@ mod url;
 mod validate;
 
 pub use agent::{
-    AgentCall, AgentColumn, AgentConnection, AgentError, AgentLimits, AgentResult, AgentTextMask, AGENT_HOST_GRACE, AGENT_MAX_BYTES,
+    mask_agent_text, redact_agent_literals, AgentCall, AgentColumn, AgentConnection, AgentError, AgentLimits, AgentResult, AgentSchemaData,
+    AgentSchemaReq, AgentSchemaResult, AgentTestResult, AgentTestStep, AgentTextMask, AGENT_HOST_GRACE, AGENT_MAX_BYTES,
     AGENT_MAX_CELL_BYTES, AGENT_MAX_CONCURRENT, AGENT_MAX_ROWS, AGENT_MAX_SQL_BYTES, AGENT_STATEMENT_TIMEOUT,
 };
 pub use catalog::{

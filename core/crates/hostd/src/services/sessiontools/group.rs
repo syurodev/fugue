@@ -55,6 +55,17 @@ pub(crate) trait ToolGroup: Send + Sync {
         arguments: Vec<u8>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Outcome>;
+    /// Continues a call after [`Later::ready`] completes. Receives the host-generated `arguments`
+    /// from [`Later`], never from the model. Defaults to [`Self::call`].
+    fn resume<'a>(
+        &'a self,
+        caller: &'a SessionBinding,
+        tool: &'static str,
+        arguments: Vec<u8>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
+        self.call(caller, tool, arguments, cancel)
+    }
     /// Called when `call_group` refuses a call before invoking [`Self::call`].
     fn on_refused<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, _code: Code) -> BoxFuture<'a, ()> {
         Box::pin(async {})
@@ -138,7 +149,7 @@ impl SessionTools {
             // As after a card: never refused for want of room in the queue.
             let slot = limits.slot_after_card().await?;
             let tok = cancel.clone();
-            outcome = held(&slot, async move { group.call(&binding, tool, later.arguments, tok).await }).await?;
+            outcome = held(&slot, async move { group.resume(&binding, tool, later.arguments, tok).await }).await?;
         }
         if let Some(sent) = outcome.sent {
             sent();

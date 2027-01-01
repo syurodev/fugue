@@ -8,7 +8,7 @@
 //! - Item 19: row cell-count mismatch is refused
 
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tokio::io::AsyncReadExt;
@@ -21,6 +21,8 @@ use super::draft;
 use crate::agent::{AgentCall, AgentLimits, AgentTextMask};
 use crate::{Auth, ScopeKind, SslChoice, SslMode};
 
+#[path = "agent_fake_pg_b.rs"]
+mod b_cases;
 #[path = "agent_fake_pg_cases.rs"]
 mod cases;
 #[path = "agent_fake_pg_wire.rs"]
@@ -52,7 +54,9 @@ struct Obs {
 struct FakeCfg {
     stall: StallAt,
     role_powerful: bool,
+    role_powerful_flag: Option<Arc<AtomicBool>>,
     jit_unsupported: bool,
+    server_version: String,
     stmt_err: Option<String>,
     stmt_notice: Option<String>,
     col_name: String,
@@ -73,7 +77,9 @@ impl Default for FakeCfg {
         Self {
             stall: StallAt::None,
             role_powerful: false,
+            role_powerful_flag: None,
             jit_unsupported: false,
+            server_version: "17.2 fake".to_owned(),
             stmt_err: None,
             stmt_notice: None,
             col_name: "secret_col".to_owned(),
@@ -149,9 +155,21 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     cfg.started.notify_waiters();
                     cfg.release.notified().await;
                 }
-                if q.starts_with("BEGIN") {
-                    tx = b'T';
-                } else if q.starts_with("ROLLBACK TO SAVEPOINT") {
+                if q.starts_with("SELECT 1") {
+                    send_row_desc(&mut s, "?column?").await?;
+                    send_data_row(&mut s, &[Some("1".to_owned())]).await?;
+                    write_frame(&mut s, b'C', b"SELECT 1\0").await?;
+                    write_frame(&mut s, b'Z', &[tx]).await?;
+                    continue;
+                }
+                if q.starts_with("SHOW server_version") {
+                    send_row_desc(&mut s, "server_version").await?;
+                    send_data_row(&mut s, &[Some(cfg.server_version.clone())]).await?;
+                    write_frame(&mut s, b'C', b"SHOW\0").await?;
+                    write_frame(&mut s, b'Z', &[tx]).await?;
+                    continue;
+                }
+                if q.starts_with("BEGIN") || q.starts_with("ROLLBACK TO SAVEPOINT") {
                     tx = b'T';
                 } else if q.starts_with("ROLLBACK") || q.starts_with("COMMIT") {
                     tx = b'I';
@@ -169,7 +187,9 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
             }
             b'B' if !skip_until_sync => write_frame(&mut s, b'2', &[]).await?,
             b'D' if !skip_until_sync => {
-                if cur_sql.contains("pg_has_role") {
+                if cur_sql.contains("obj_description(n.oid, 'pg_namespace')") {
+                    send_row_desc_src(&mut s, &[("nsp", 0, 0, 25), ("cmt", 0, 0, 25), ("ok", 0, 0, 16)]).await?;
+                } else if cur_sql.contains("pg_has_role") {
                     send_row_desc(&mut s, "bool").await?;
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
                     send_row_desc(&mut s, "QUERY PLAN").await?;
@@ -231,12 +251,20 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     }
                 } else if cur_sql == "SAVEPOINT fugue_cat" || cur_sql == "RELEASE SAVEPOINT fugue_cat" {
                     write_frame(&mut s, b'C', b"SAVEPOINT\0").await?;
+                } else if cur_sql.contains("obj_description(n.oid, 'pg_namespace')") {
+                    send_data_row(
+                        &mut s,
+                        &[Some("public".to_owned()), Some("pw=postgres://u:s3cr3t@h/db".to_owned()), Some("t".to_owned())],
+                    )
+                    .await?;
+                    write_frame(&mut s, b'C', b"SELECT 1\0").await?;
                 } else if cur_sql.contains("pg_has_role") {
                     if cfg.stall == StallAt::Role {
                         cfg.started.notify_waiters();
                         cfg.release.notified().await;
                     }
-                    let v = if cfg.role_powerful { "t" } else { "f" };
+                    let powerful = cfg.role_powerful_flag.as_ref().map_or(cfg.role_powerful, |f| f.load(Ordering::SeqCst));
+                    let v = if powerful { "t" } else { "f" };
                     send_data_row(&mut s, &[Some(v.to_owned())]).await?;
                     write_frame(&mut s, b'C', b"SELECT 1\0").await?;
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
@@ -340,5 +368,5 @@ fn call_of<'a>(
     cancel: CancellationToken,
     mask: Option<AgentTextMask>,
 ) -> AgentCall<'a> {
-    AgentCall { conn, workspace_id: WS, sql, limits, mask, cancel }
+    AgentCall { conn, workspace_id: WS, session_id: "sess-fake", sql, limits, mask, cancel }
 }

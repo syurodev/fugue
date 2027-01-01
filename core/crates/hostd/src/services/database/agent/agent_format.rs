@@ -8,8 +8,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 pub(crate) const DB_CONNECTIONS_TOOL: &str = "fugue_db_connections";
+pub(crate) const DB_SCHEMA_TOOL: &str = "fugue_db_schema";
 pub(crate) const DB_QUERY_TOOL: &str = "fugue_db_query";
 pub(crate) const DB_EXPLAIN_TOOL: &str = "fugue_db_explain";
+pub(crate) const DB_TEST_TOOL: &str = "fugue_db_test";
 
 /// Untrusted-data notice leading every successful database tool answer (DB-18).
 pub(crate) const DB_UNTRUSTED_NOTICE: &str =
@@ -28,7 +30,11 @@ pub(crate) struct ToolDescriptor {
 }
 
 const CONNECTIONS_SCHEMA: &str = r#"{"type":"object","properties":{},"additionalProperties":false}"#;
+const SCHEMA_SCHEMA: &str = r#"{"type":"object","properties":{"connection_id":{"type":"string"},"schema":{"type":"string"},"table":{"type":"string"},"filter":{"type":"string"},"ddl":{"type":"boolean"},"refresh":{"type":"boolean"}},"required":["connection_id"],"additionalProperties":false}"#;
 const QUERY_SCHEMA: &str = r#"{"type":"object","properties":{"connection":{"type":"string","description":"a connection id or a unique name from fugue_db_connections"},"sql":{"type":"string","maxLength":65536}},"required":["connection","sql"],"additionalProperties":false}"#;
+const TEST_SCHEMA: &str =
+    r#"{"type":"object","properties":{"connection_id":{"type":"string"}},"required":["connection_id"],"additionalProperties":false}"#;
+const HISTORY_SCHEMA: &str = r#"{"type":"object","properties":{"connection_id":{"type":"string"},"search":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":50},"scope":{"type":"string","enum":["own","all"]}},"required":["connection_id"],"additionalProperties":false}"#;
 
 pub(crate) fn descriptors() -> Vec<ToolDescriptor> {
     vec![
@@ -36,6 +42,11 @@ pub(crate) fn descriptors() -> Vec<ToolDescriptor> {
             name: DB_CONNECTIONS_TOOL,
             description: "List the database connections this session may use: id, name, engine, environment label and scope. Never a host, port, user, database, SSH data or comment.",
             input_schema: CONNECTIONS_SCHEMA,
+        },
+        ToolDescriptor {
+            name: DB_SCHEMA_TOOL,
+            description: "Inspect schemas, objects, or a table (columns, keys, indexes, foreign keys, optional DDL) of a saved PostgreSQL connection. Use \"filter\" or \"table\" to narrow truncated results.",
+            input_schema: SCHEMA_SCHEMA,
         },
         ToolDescriptor {
             name: DB_QUERY_TOOL,
@@ -46,6 +57,16 @@ pub(crate) fn descriptors() -> Vec<ToolDescriptor> {
             name: DB_EXPLAIN_TOOL,
             description: "Show the plan of ONE PostgreSQL read statement (EXPLAIN, never ANALYZE). Give the statement only (SELECT, WITH, TABLE or VALUES): options are refused.",
             input_schema: QUERY_SCHEMA,
+        },
+        ToolDescriptor {
+            name: DB_TEST_TOOL,
+            description: "Test a saved PostgreSQL connection as stored (steps and server version only; never host, user, server error text or credentials).",
+            input_schema: TEST_SCHEMA,
+        },
+        ToolDescriptor {
+            name: super::history::DB_HISTORY_TOOL,
+            description: "Read query history of a saved PostgreSQL connection. scope \"own\" (default) lists this session's entries without asking; scope \"all\" asks the user every time for one-time approval.",
+            input_schema: HISTORY_SCHEMA,
         },
     ]
 }
@@ -99,7 +120,7 @@ struct ResultData {
     error: Option<ErrorData>,
 }
 
-fn envelope(data: Value) -> (String, Value) {
+pub(super) fn envelope(data: Value) -> (String, Value) {
     let val = json!({
         "status": "ok",
         "notice": DB_UNTRUSTED_NOTICE,
@@ -180,10 +201,8 @@ fn shrink_single_row(data: &mut ResultData, max_bytes: usize) -> bool {
     }
     // Each `""` placeholder already occupies 2 JSON bytes in `min_bytes`.
     let extra_budget = max_bytes - min_bytes;
-    let mut items: Vec<(usize, usize)> = shrinkable
-        .iter()
-        .map(|&i| (i, encoded_str_len(original[i].as_deref().unwrap_or("")).saturating_sub(2)))
-        .collect();
+    let mut items: Vec<(usize, usize)> =
+        shrinkable.iter().map(|&i| (i, encoded_str_len(original[i].as_deref().unwrap_or("")).saturating_sub(2))).collect();
     items.sort_unstable_by_key(|&(_, len)| len);
     let mut caps = vec![0usize; original.len()];
     let mut remaining = extra_budget;

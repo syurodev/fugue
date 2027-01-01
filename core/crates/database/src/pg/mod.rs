@@ -282,16 +282,22 @@ async fn run_scram(stream: &mut DbStream, raw_body: &[u8], password: &[u8], leaf
     Ok(())
 }
 
-/// Runs `SELECT 1` and `SHOW server_version` using the simple query protocol, then terminates.
-pub(crate) async fn ping_and_terminate(stream: &mut DbStream, password: &[u8]) -> Result<String, WireErr> {
+/// Runs `SELECT 1` and `SHOW server_version` using the simple query protocol without cutting or
+/// terminating so callers that mask text can mask before `clean_version` truncates.
+pub(crate) async fn ping_raw(stream: &mut DbStream, password: &[u8]) -> Result<String, WireErr> {
     let one = simple_query_first_col(stream, "SELECT 1", password).await?;
     if one.as_deref() != Some(b"1") {
         return Err(WireErr::new(TestStep::Query, Code::DatabaseUnreachable));
     }
     let version_bytes = simple_query_first_col(stream, "SHOW server_version", password).await?;
-    let version_raw = version_bytes.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    Ok(version_bytes.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default())
+}
+
+/// Runs `SELECT 1` and `SHOW server_version` using the simple query protocol, then terminates.
+pub(crate) async fn ping_and_terminate(stream: &mut DbStream, password: &[u8]) -> Result<String, WireErr> {
+    let version = ping_raw(stream, password).await?;
     terminate_conn(stream).await;
-    Ok(clean_version(&version_raw))
+    Ok(clean_version(&version))
 }
 
 /// Lists databases accessible to the user. Returns `(names, ready)` where `ready` is `false`

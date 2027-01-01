@@ -14,7 +14,9 @@ pub(crate) enum TokenKind {
     Close,
     /// A string literal: `'...'`, a MySQL `"..."` or a dollar-quoted body.
     Str,
-    /// A quoted identifier, a number or punctuation.
+    /// A numeric literal (integer, decimal, exponent, hex, binary or octal).
+    Num,
+    /// A quoted identifier or punctuation.
     Other,
 }
 

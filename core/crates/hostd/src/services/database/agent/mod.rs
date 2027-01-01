@@ -1,5 +1,6 @@
-//! Host-layer database read tools for agents (`fugue_db_connections`, `fugue_db_query`,
-//! `fugue_db_explain`). Contains zero MCP types and zero vendor names (DBA-01..05).
+//! Host-layer database read tools for agents (`fugue_db_connections`, `fugue_db_schema`,
+//! `fugue_db_query`, `fugue_db_explain`, `fugue_db_test`, `fugue_db_history`). Contains zero MCP
+//! types and zero vendor names (DBA-01..05).
 //!
 //! Preparation (`prepare`) has no side effects beyond read-only lookups; execution (`execute`)
 //! checks mask readiness and vault snapshots before and after running; `call` enforces the
@@ -7,6 +8,10 @@
 
 mod agent_format;
 mod agent_limit;
+mod args;
+mod history;
+mod history_exec;
+mod schema_format;
 
 #[cfg(test)]
 mod tests;
@@ -14,20 +19,28 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_database::{AgentCall, AgentLimits, Connection, Database};
+use fugue_database::{AgentCall, AgentLimits, AgentSchemaReq, Connection, Database, Engine};
 use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{self, Code};
 use fugue_vault::{Snapshot, State as VaultState, Vault};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-pub(crate) use agent_format::{descriptors, max_args_bytes, ToolDescriptor, DB_CONNECTIONS_TOOL, DB_EXPLAIN_TOOL, DB_QUERY_TOOL};
+pub(crate) use agent_format::{
+    descriptors, max_args_bytes, ToolDescriptor, DB_CONNECTIONS_TOOL, DB_EXPLAIN_TOOL, DB_QUERY_TOOL, DB_SCHEMA_TOOL, DB_TEST_TOOL,
+};
 use agent_format::{format_connections, format_error, format_result};
 use agent_limit::AgentCallLimiter;
+use args::{optional_bool, optional_str, parse_history_args, parse_strict_object, required_str};
+pub(crate) use history::{HistoryArgs, HistoryTicketStore, TicketState, DB_HISTORY_TOOL, HISTORY_CARD_LIFETIME};
+use schema_format::{format_schema, format_test};
 
 use crate::config::LogLevel;
 use crate::log::HostLogger;
 use crate::services::transcript::Masker;
+
+const REFUSE_MYSQL: &str = "MySQL is not supported yet for agent database tools";
+const REFUSE_HISTORY_NEEDS_CARD: &str = "reading full query history requires user approval";
 
 /// Caller identity built by the host from the session token and stored record (DBA-03).
 #[derive(Clone, Debug)]
@@ -52,8 +65,12 @@ impl AgentCaller {
 /// Pure, side-effect-free plan returned by [`DbAgentTools::prepare`] (DBA-02).
 pub(crate) enum PreparedCall {
     Connections,
+    Schema { conn: Connection, schema: Option<String>, table: Option<String>, filter: String, ddl: bool, refresh: bool },
     Query { conn: Connection, sql: String },
     Explain { conn: Connection, sql: String },
+    Test { conn: Connection },
+    HistoryOwn { conn: Connection, args: HistoryArgs },
+    HistoryAll { conn: Connection, args: HistoryArgs },
 }
 
 /// Refusal produced by [`DbAgentTools::prepare`].
@@ -96,6 +113,7 @@ pub(crate) struct DbAgentTools {
     audit: Arc<dyn AuditSink>,
     limiter: AgentCallLimiter,
     limits: AgentLimits,
+    tickets: HistoryTicketStore,
 }
 
 impl DbAgentTools {
@@ -112,11 +130,19 @@ impl DbAgentTools {
         limits: AgentLimits,
     ) -> Self {
         let limiter = AgentCallLimiter::new(Arc::clone(&clock));
-        Self { db, vault, mask, clock, audit, limiter, limits }
+        Self { db, vault, mask, clock, audit, limiter, limits, tickets: HistoryTicketStore::default() }
     }
 
     pub(crate) fn descriptors() -> Vec<ToolDescriptor> {
         descriptors()
+    }
+
+    pub(crate) fn tickets(&self) -> &HistoryTicketStore {
+        &self.tickets
+    }
+
+    pub(crate) fn is_history_scope_all(raw_args: &[u8]) -> bool {
+        parse_strict_object(raw_args, DB_HISTORY_TOOL).ok().and_then(|m| parse_history_args(&m).ok()).is_some_and(|a| a.scope_all)
     }
 
     fn require_caller_and_vault(&self, caller: &AgentCaller) -> Result<Snapshot, AgentToolRefusal> {
@@ -133,6 +159,13 @@ impl DbAgentTools {
         Ok(snap)
     }
 
+    fn refuse_mysql(conn: &Connection) -> Result<(), AgentToolRefusal> {
+        if conn.engine != Engine::Postgres {
+            return Err(AgentToolRefusal { code: Code::DatabaseAgentRefused, message: REFUSE_MYSQL.to_owned() });
+        }
+        Ok(())
+    }
+
     /// Pure preparation step: validates caller, vault state, strict JSON arguments, connection
     /// visibility, and SQL classification without running any statement or consuming rate limit.
     pub(crate) async fn prepare(&self, caller: &AgentCaller, tool: &str, raw_args: &[u8]) -> Result<PreparedCall, AgentToolRefusal> {
@@ -140,6 +173,23 @@ impl DbAgentTools {
         let map = parse_strict_object(raw_args, tool)?;
         match tool {
             DB_CONNECTIONS_TOOL => Ok(PreparedCall::Connections),
+            DB_SCHEMA_TOOL => {
+                let conn_id = required_str(&map, "connection_id")?;
+                let schema = optional_str(&map, "schema")?;
+                let table = optional_str(&map, "table")?;
+                if table.as_deref().is_some_and(|t| !t.is_empty()) && schema.as_deref().is_none_or(str::is_empty) {
+                    return Err(AgentToolRefusal {
+                        code: Code::InvalidArgument,
+                        message: "schema is required when table is set".to_owned(),
+                    });
+                }
+                let filter = optional_str(&map, "filter")?.unwrap_or_default();
+                let ddl = optional_bool(&map, "ddl")?;
+                let refresh = optional_bool(&map, "refresh")?;
+                let conn = self.db.agent_resolve_connection(&caller.workspace_id, conn_id).await.map_err(refusal_of)?;
+                Self::refuse_mysql(&conn)?;
+                Ok(PreparedCall::Schema { conn, schema, table, filter, ddl, refresh })
+            }
             DB_QUERY_TOOL | DB_EXPLAIN_TOOL => {
                 let conn_ref = required_str(&map, "connection")?;
                 let sql = required_str(&map, "sql")?;
@@ -153,8 +203,32 @@ impl DbAgentTools {
                     Ok(PreparedCall::Query { conn, sql })
                 }
             }
+            DB_TEST_TOOL => {
+                let conn_id = required_str(&map, "connection_id")?;
+                let conn = self.db.agent_resolve_connection(&caller.workspace_id, conn_id).await.map_err(refusal_of)?;
+                Self::refuse_mysql(&conn)?;
+                Ok(PreparedCall::Test { conn })
+            }
+            DB_HISTORY_TOOL => {
+                let args = parse_history_args(&map)?;
+                let conn = self.db.agent_resolve_connection(&caller.workspace_id, &args.connection_id).await.map_err(refusal_of)?;
+                Self::refuse_mysql(&conn)?;
+                if args.scope_all {
+                    Ok(PreparedCall::HistoryAll { conn, args })
+                } else {
+                    Ok(PreparedCall::HistoryOwn { conn, args })
+                }
+            }
             _ => Err(AgentToolRefusal { code: Code::NotFound, message: "the tool is not available".to_owned() }),
         }
+    }
+
+    async fn text_mask(&self) -> Result<fugue_database::AgentTextMask, AgentToolResult> {
+        if self.mask.ready().await.is_err() {
+            return Err(err_result(Code::FailedPrecondition, "the secret mask is not ready", None));
+        }
+        let mask_fn = Arc::clone(&self.mask);
+        Ok(Arc::new(move |s: &str| mask_fn.redact(s).into_owned()))
     }
 
     /// Executes a prepared call, checking mask readiness and vault epoch before and after.
@@ -163,11 +237,10 @@ impl DbAgentTools {
             Ok(snap) => snap,
             Err(refusal) => return err_result(refusal.code, &refusal.message, None),
         };
-        if self.mask.ready().await.is_err() {
-            return err_result(Code::FailedPrecondition, "the secret mask is not ready", None);
-        }
-        let mask_fn = Arc::clone(&self.mask);
-        let text_mask: fugue_database::AgentTextMask = Arc::new(move |s: &str| mask_fn.redact(s).into_owned());
+        let text_mask = match self.text_mask().await {
+            Ok(m) => m,
+            Err(res) => return res,
+        };
         let outcome = match plan {
             PreparedCall::Connections => match self.db.agent_connections(&caller.workspace_id).await {
                 Ok(conns) => {
@@ -176,10 +249,31 @@ impl DbAgentTools {
                 }
                 Err(e) => refusal_result(refusal_of(e)),
             },
+            PreparedCall::Schema { conn, schema, table, filter, ddl, refresh } => {
+                let req = AgentSchemaReq {
+                    conn_id: &conn.id,
+                    workspace_id: &caller.workspace_id,
+                    schema: schema.as_deref(),
+                    table: table.as_deref(),
+                    ddl,
+                    refresh,
+                    limits: self.limits,
+                    mask: Some(text_mask),
+                    cancel,
+                };
+                match self.db.agent_schema(req).await {
+                    Ok(res) => {
+                        let (content, structured) = format_schema(res, &filter, self.limits.bytes);
+                        AgentToolResult { content, structured, is_error: false, result_code: "ok" }
+                    }
+                    Err(e) => refusal_result(refusal_of(e)),
+                }
+            }
             PreparedCall::Query { conn, sql } => {
                 let call = AgentCall {
                     conn: &conn,
                     workspace_id: &caller.workspace_id,
+                    session_id: &caller.session_id,
                     sql: &sql,
                     limits: self.limits,
                     mask: Some(text_mask),
@@ -194,6 +288,7 @@ impl DbAgentTools {
                 let call = AgentCall {
                     conn: &conn,
                     workspace_id: &caller.workspace_id,
+                    session_id: &caller.session_id,
                     sql: &sql,
                     limits: self.limits,
                     mask: Some(text_mask),
@@ -204,6 +299,18 @@ impl DbAgentTools {
                     Err(e) => refusal_result(refusal_of(e)),
                 }
             }
+            PreparedCall::Test { conn } => {
+                match self.db.agent_test(&conn.id, &caller.workspace_id, self.limits, Some(text_mask), cancel).await {
+                    Ok(res) => {
+                        let code = if res.ok { "ok" } else { "database.test_failed" };
+                        let (content, structured) = format_test(res);
+                        AgentToolResult { content, structured, is_error: false, result_code: code }
+                    }
+                    Err(e) => refusal_result(refusal_of(e)),
+                }
+            }
+            PreparedCall::HistoryOwn { conn, args } => self.run_history_own(caller, &conn, &args, &text_mask, cancel).await,
+            PreparedCall::HistoryAll { .. } => err_result(Code::FailedPrecondition, REFUSE_HISTORY_NEEDS_CARD, None),
         };
         if self.vault.snapshot() != admitted {
             return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
@@ -255,32 +362,4 @@ fn refusal_result(refusal: AgentToolRefusal) -> AgentToolResult {
 fn err_result(code: Code, message: &str, retry_after: Option<Duration>) -> AgentToolResult {
     let (content, structured) = format_error(code, message, retry_after);
     AgentToolResult { content, structured, is_error: true, result_code: code.as_str() }
-}
-
-fn parse_strict_object(raw: &[u8], tool: &str) -> Result<Map<String, Value>, AgentToolRefusal> {
-    let known: &[&str] = match tool {
-        DB_CONNECTIONS_TOOL => &[],
-        DB_QUERY_TOOL | DB_EXPLAIN_TOOL => &["connection", "sql"],
-        _ => return Err(AgentToolRefusal { code: Code::NotFound, message: "the tool is not available".to_owned() }),
-    };
-    if raw.len() > max_args_bytes() {
-        return Err(AgentToolRefusal { code: Code::InvalidArgument, message: "the tool arguments are too large".to_owned() });
-    }
-    let slice = if raw.is_empty() { b"{}" } else { raw };
-    let val: Value = serde_json::from_slice(slice)
-        .map_err(|_| AgentToolRefusal { code: Code::InvalidArgument, message: "the tool arguments are not valid JSON".to_owned() })?;
-    let Value::Object(map) = val else {
-        return Err(AgentToolRefusal { code: Code::InvalidArgument, message: "the tool arguments are not valid".to_owned() });
-    };
-    if !map.keys().all(|k| known.contains(&k.as_str())) {
-        return Err(AgentToolRefusal { code: Code::InvalidArgument, message: "the tool arguments contain an unknown field".to_owned() });
-    }
-    Ok(map)
-}
-
-fn required_str<'a>(map: &'a Map<String, Value>, key: &str) -> Result<&'a str, AgentToolRefusal> {
-    match map.get(key) {
-        Some(Value::String(s)) => Ok(s.as_str()),
-        _ => Err(AgentToolRefusal { code: Code::InvalidArgument, message: "the tool arguments do not match the schema".to_owned() }),
-    }
 }

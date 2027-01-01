@@ -74,7 +74,8 @@ async fn stalls_cancel_on_lock_lease_save_deadline_and_slot_limit_8() {
     let c_exp = f.save(conn_draft("exp-stall", srv_exp.addr.port(), "dev", vec!["public.users.email"]), "").await.unwrap();
     let tok_exp = CancellationToken::new();
     let (db, c_exp2, tok_exp2) = (Arc::clone(&f.db), c_exp.clone(), tok_exp.clone());
-    let h_exp = tokio::spawn(async move { db.agent_query(call_of(&c_exp2, "SELECT id FROM users", AgentLimits::default(), tok_exp2, None)).await });
+    let h_exp =
+        tokio::spawn(async move { db.agent_query(call_of(&c_exp2, "SELECT id FROM users", AgentLimits::default(), tok_exp2, None)).await });
     exp_started.notified().await;
     tok_exp.cancel();
     assert_eq!(tokio::time::timeout(Duration::from_secs(2), h_exp).await.unwrap().unwrap().unwrap_err().code(), Code::DatabaseAgentRefused);
