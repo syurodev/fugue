@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use gpui::{Modifiers, SharedString};
+use gpui::{Modifiers, Pixels, Point, SharedString};
 
 /// One row, as the list needs to know it. What it shows is the caller's to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,11 +23,15 @@ pub struct ListRow {
     pub expanded: Option<bool>,
     /// The cursor stops on it and a click acts on it.
     pub selectable: bool,
+    /// A press does no more than choose it: no hand pointer says it opens something.
+    pub selects_only: bool,
+    /// What a screen reader says of it. With one the row is a tree item, with its open and selected states.
+    pub spoken: Option<SharedString>,
 }
 
 impl ListRow {
     pub fn item(key: impl Into<SharedString>) -> Self {
-        Self { key: key.into(), depth: 0, group: false, expanded: None, selectable: true }
+        Self { key: key.into(), depth: 0, group: false, expanded: None, selectable: true, selects_only: false, spoken: None }
     }
 
     /// A group header. `expanded` is `None` for a group that does not fold.
@@ -42,6 +46,16 @@ impl ListRow {
 
     pub fn expandable(mut self, open: bool) -> Self {
         self.expanded = Some(open);
+        self
+    }
+
+    pub fn selects_only(mut self) -> Self {
+        self.selects_only = true;
+        self
+    }
+
+    pub fn spoken(mut self, words: impl Into<SharedString>) -> Self {
+        self.spoken = Some(words.into());
         self
     }
 
@@ -62,6 +76,8 @@ pub enum ListEvent {
     Activate { key: SharedString, modifiers: Modifiers },
     /// The row asks to be folded (`expanded: false`) or unfolded.
     Toggle { key: SharedString, expanded: bool },
+    /// The row's menu is asked for, by a right click or the menu key. `at` is where to open it, in the window.
+    Menu { key: SharedString, at: Point<Pixels> },
 }
 
 /// A key the list answers to.
@@ -360,6 +376,12 @@ impl ListModel {
         let mut events = self.move_to(ix);
         events.extend(self.activate(ix, modifiers));
         events
+    }
+
+    /// The row of `key` is pointed at without acting on it, as by a right click: the cursor goes there.
+    pub fn point_at(&mut self, key: &str) -> Vec<ListEvent> {
+        let ix = self.rows.position(key).filter(|&ix| self.rows.rows[ix].selectable);
+        ix.map(|ix| self.move_to(ix)).unwrap_or_default()
     }
 
     /// A press on the chevron of `key`.

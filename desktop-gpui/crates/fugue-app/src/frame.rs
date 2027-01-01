@@ -72,6 +72,8 @@ pub struct AppFrame {
     pub(crate) sidebar_chosen: Option<f32>,
     /// What the sidebar shows (`sidebar.rs`).
     pub(crate) section: Section,
+    /// A change of that section that is still drawn, and the section that leaves.
+    pub(crate) section_swap: Option<(ui_kit::Swap, Section)>,
     /// The slot grid: which slot shows which module, the active and the maximized slot, the sizes.
     pub(crate) grid: GridModel,
     /// The grid as it was when the store last took its sessions; a change the store refuses is taken back to it.
@@ -94,6 +96,8 @@ pub struct AppFrame {
     pub(crate) inbox: Entity<InboxSlotView>,
     pub(crate) code: Entity<CodeSlot>,
     pub(crate) database: Entity<fugue_module_database::DatabaseSlot>,
+    /// The connections in the sidebar's Database section.
+    pub(crate) database_tree: Entity<fugue_module_database::DatabaseTree>,
     pub(crate) finder: crate::file_find::Finder,
     /// The pending count the rail last drew.
     pending_seen: usize,
@@ -196,7 +200,7 @@ impl AppFrame {
         .detach();
         let inbox = cx.new(|cx| InboxSlotView::new(store.clone(), window, cx));
         let code = crate::code_slot::create(window_id, &store, window, cx);
-        let database = crate::database_slot::create(&store, cx);
+        let (database, database_tree) = crate::database_slot::create(&store, window, cx);
         let draft_store = window_state.read(cx).draft_composer().clone();
         let draft_composer = cx.new(|cx| Composer::new(draft_store, None, window, cx));
         draft_composer.update(cx, |composer, cx| composer.set_accounts(accounts_store, cx));
@@ -227,6 +231,8 @@ impl AppFrame {
             inbox,
             code,
             database,
+            database_tree,
+            section_swap: None,
             pending_seen: 0,
             draft_slot: None,
             shown_pushed: Vec::new(),
@@ -325,17 +331,6 @@ impl AppFrame {
     /// request when the link names one. The conversation stays on screen unless the grid is full.
     pub(crate) fn open_inbox(&mut self, focus: Option<String>, cx: &mut Context<Self>) {
         self.open_with(Place::Beside, SlotKind::Inbox, focus, true, cx);
-    }
-
-    pub(crate) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
-        // Behind the vault gate, no view state or layout toggles are permitted.
-        if self.gated(cx) {
-            return;
-        }
-        self.sidebar_open = !self.sidebar_open;
-        // A card hangs on a row of the sidebar: it does not outlive it.
-        self.tree.update(cx, |tree, cx| tree.dismiss_card(cx));
-        cx.notify();
     }
 
     /// The window's content with the perf probe. The window's border and shadow are `Root`'s alone: a second one

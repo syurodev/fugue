@@ -225,3 +225,15 @@ fn groups_and_parents() {
     assert!(!grouped.has_expandable_items(), "a folding header alone needs no spacer");
     assert_eq!(model(flat(&["a"])).rows().group_of(0), None);
 }
+
+#[test]
+fn pointing_at_a_row_moves_the_cursor_only_where_it_can_stand() {
+    let mut model = model(vec![ListRow::item("a"), ListRow::item("note").unselectable(), ListRow::item("b")]);
+    assert_eq!(model.point_at("b"), vec![ListEvent::Select("b".into())]);
+    assert_eq!(cursor(&model), "b");
+    // The row it is on already: nothing to say.
+    assert_eq!(model.point_at("b"), vec![]);
+    assert_eq!(model.point_at("note"), vec![]);
+    assert_eq!(model.point_at("gone"), vec![]);
+    assert_eq!(cursor(&model), "b");
+}

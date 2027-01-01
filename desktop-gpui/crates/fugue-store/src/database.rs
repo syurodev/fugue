@@ -38,14 +38,22 @@ pub enum DatabaseEvent {
 pub struct DatabaseStore {
     state: DatabaseState,
     /// `None` in demo mode: every read fails as if the host were gone.
-    host: Option<Handle>,
+    pub(crate) host: Option<Handle>,
+    /// A test stands in for the host: what is asked stays waiting until the test answers it (`database_fake.rs`).
+    #[cfg(feature = "test-support")]
+    pub(crate) held: bool,
 }
 
 impl EventEmitter<DatabaseEvent> for DatabaseStore {}
 
 impl DatabaseStore {
     pub fn new(host: Option<Handle>) -> Self {
-        Self { state: DatabaseState::default(), host }
+        Self {
+            state: DatabaseState::default(),
+            host,
+            #[cfg(feature = "test-support")]
+            held: false,
+        }
     }
 
     pub fn state(&self) -> &DatabaseState {
@@ -54,6 +62,10 @@ impl DatabaseStore {
 
     fn flush(&mut self, cx: &mut Context<Self>) {
         for command in std::mem::take(&mut self.state.commands) {
+            #[cfg(feature = "test-support")]
+            if self.held {
+                continue;
+            }
             if !self.host.as_ref().is_some_and(|host| host.send(Command::Database(command))) {
                 self.state.disconnected();
             }
@@ -64,7 +76,7 @@ impl DatabaseStore {
         cx.notify();
     }
 
-    fn run<R>(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut DatabaseState) -> R) -> R {
+    pub(crate) fn run<R>(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut DatabaseState) -> R) -> R {
         let out = change(&mut self.state);
         self.flush(cx);
         out

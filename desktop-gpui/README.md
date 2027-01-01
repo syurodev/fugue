@@ -60,11 +60,59 @@ in `slot_body`) and they follow; until then none of them shows (FUG-573). A layo
 with no view: its slot keeps its title, says the view is not in this version and offers the other modules, and the slot
 and its payload are saved again as they were.
 
-The sidebar shows the selected rail section (`Section`: Sessions, Tasks, API client, Database, ArgoCD); only
-Sessions has content today (`Section::has_view`), and a section with no view cannot be selected. Sessions hides the
-sidebar when pressed again, as in Electron (only when a Session slot is already active, else it focuses one first).
-Inbox, Accounts, Vault, Teams, SSH and Code have no section and leave it as it is. Naming trap: the rail's "Tasks" is
-`SlotKind::Workitems` (the task hub) and "Teams" is `SlotKind::Tasks` (the team board).
+The sidebar shows the selected rail section (`Section`: Sessions, Tasks, API client, Database, ArgoCD). Sessions and
+Database have content (`Section::has_view`), and a section with no view cannot be selected. One rule for both
+(`modules::press`): the rail item selects the section and brings its slot forward, and pressed again while that slot is
+the active one and the sidebar shows the section, it hides the sidebar. The Command Palette's Open never hides it
+(`modules::command`). The app starts on Sessions. Inbox, Accounts, Vault, Teams, SSH and Code have no section and leave
+it as it is. Naming trap: the rail's "Tasks" is `SlotKind::Workitems` (the task hub) and "Teams" is `SlotKind::Tasks`
+(the team board).
+
+A sidebar is a header, a bar under it and a list that takes the rest (`framed` in `sidebar.rs`). A change of section by
+the pointer moves as a module change does, with the sidebar open before and after; from the keyboard or the palette it
+is instant.
+
+### Database sidebar (FUG-529)
+
+The connections and their tree are the Database section's sidebar (`DatabaseTree` in `fugue-modules/database`, placed by
+`render_sidebar`); the slot holds only the connection form, and a start page when no form is open (New Connection, and
+Show Connections while the sidebar does not show them).
+
+- **One workspace for both.** The tree lists the workspace the Database slot holds (`database_workspace` in
+  `database_slot.rs`). New, Edit and Duplicate from the sidebar keep it; the rail item from a session of another
+  workspace changes both. While the host has listed no workspace (not yet, or it is lost) both keep the last one; a
+  host that lists none leaves both with none, which shows the global connections.
+- **Rows.** "Global" and "Workspace · name", empty groups left out; connection, database, schema, folder by kind with its
+  count, object. MySQL has its schemas directly under the connection. The store's open set is the only one
+  (`open`/`close`/`is_open`), and nothing is read before its node is open: showing the sidebar reads the saved list and
+  connects to no server. An object is only selected until FUG-453.
+- **States** are rows under the node they belong to: loading, failed (Retry, Enter Password… or Edit…, by what would put
+  it right; none where the host cannot list it at all, as for MySQL today), nothing in it, a cut list, a permission
+  note, a schema that may not be used, the locked vault (names only,
+  nothing unfolds). A user who may connect and not list (`database.query_failed`) still has the default database under
+  the failure. What was open and lost with the host is asked for again, also when the filter or a hidden tree had it
+  out of view; what lies under a folded node is left alone.
+- **Passwords.** One that is not saved is asked for in a dialog and handed to the store (`provide_password`). The host
+  takes it for the connection's id, so the dialog names `user@host:port`, and nothing is sent if the record no longer
+  points there when Connect is pressed.
+- **Marks.** The engine icon's place shows a spinner while a connection is read again and a pencil while its form is
+  open, so neither hides under the More button. A long environment label with no room for a useful part of itself is
+  not drawn; `prod` and the other short ones always are, and the tooltip says the whole of it.
+- **Screen readers.** Every row is a tree item that says its name, what it is, its label and "no access".
+- **Filter.** By name, over what is loaded, the window's own. Parents of a match are drawn open for the time of the
+  filter (with no chevron) and what is open is not changed. What is said of the list (failed, locked) stays.
+- **Keys and menus** are the virtual list's; the row menu is also behind the More button of a connection and the menu
+  key or Shift+F10.
+- **Forms.** A draft with changes is never replaced without its discard question. After a save the connection is
+  selected and scrolled to, once the list that holds it is back; after a delete the selection goes to the neighbour.
+  What cannot be opened (a form that is saving, a connection deleted elsewhere) says why and leaves the form as it is.
+  The same holds when the discard question is answered after the slot moved to another workspace or the connection
+  went: nothing is thrown away. A delete or password that is refused is said over the workspace it was sent from.
+- **Showing a place.** `DatabaseTree::reveal` takes a node or an object, opens its parents, selects it and scrolls to it
+  when it has arrived. The agent layer (FUG-514, FUG-515) uses the same function.
+- The rows are a pure function of the store and the filter (`tree/build.rs`, tests in `tree/build_tests.rs`), built on a
+  change of either and never in a frame. Tests drive the store with a played host (`fugue-store`, `database_fake.rs`,
+  feature `test-support`).
 
 ### Code slot (FUG-496)
 
@@ -913,7 +961,8 @@ its name, `fugue-desktop-gpui`, so `task run` and `measure.sh` work unchanged.
 | `fugue-modules/accounts` (package `fugue-module-accounts`) | views: account cards, quota rows, sign-in block; the pure presentation rules (login chip, window labels, URL boundary) | `fugue-store`, `ui-kit` |
 | `fugue-modules/settings` (package `fugue-module-settings`) | views: the Settings window's General, Workspaces and Host panes; the pure rules (Confirm, Save, editor sync, link pill) | `fugue-store`, `ui-kit` |
 | `fugue-modules/code` (package `fugue-module-code`) | views: the Code slot (FUG-496): tabs, path line, the code and reading views | `fugue-store`, `ui-kit`, `fugue-docview` |
-| `fugue-modules/{files,tasks,workitems,memory,workspace,ssh,api,database,argocd}` | empty scaffolds (FUG-448); each `lib.rs` names the ticket that fills it | none yet |
+| `fugue-modules/database` (package `fugue-module-database`) | views: the Database sidebar's tree (FUG-529), the connection form and its test (FUG-530) | `fugue-store`, `ui-kit` |
+| `fugue-modules/{files,tasks,workitems,memory,workspace,ssh,api,argocd}` | empty scaffolds (FUG-448); each `lib.rs` names the ticket that fills it | none yet |
 | `fugue-native` | the host process (FUG-398): executable checks, login-shell PATH, start and supervise `fugue serve`, exit-code refusals, background marker, lock and lease; no GPUI | `fugue-hostlink` |
 | `fugue-app` | frame (title bar, rail, sidebar, slot), windows, `main`, host start screens, perf, demo sample data | `fugue-modules/*`, `fugue-store`, `fugue-native`, `ui-kit` |
 
@@ -997,12 +1046,12 @@ icon_button(id, ButtonKind, Lucide, label, ControlSize, &App, on_click) -> Butto
 ## Virtual list (FUG-449)
 
 `ui_kit::VirtualList` is the one list and tree for rows that scroll: Files, Work items, Memory, a Teams channel, the API
-and Database trees. No module uses it yet. It is an entity; a module keeps one per list:
+and Database trees. The Database sidebar uses it (FUG-529). It is an entity; a module keeps one per list:
 
 ```rust
 let list = cx.new(|cx| VirtualList::new(|row, window, cx| draw(row), window, cx).sticky_headers());
 list.update(cx, |list, cx| list.set_rows(rows, cx)); // ListRow::group / item(key).depth(n).expandable(open)
-cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, Toggle */ });
+cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, Toggle, Menu */ });
 ```
 
 - The module owns the data, what is expanded and the selection. It hands over the flat rows it wants shown (a folded
@@ -1015,12 +1064,16 @@ cx.subscribe(&list, |this, list, event: &ListEvent, cx| { /* Select, Activate, T
 - Keys, only while the list itself has the focus: Up/Down or K/J, PageUp/PageDown, Home/End, Left (fold, else parent),
   Right (unfold, else first child), Enter or Space. A key with a modifier is left alone, except Enter, whose modifiers
   go to the module (and a click's do too).
+- A right click, the menu key or Shift+F10 sends `Menu` with the row and where to hang it. A row is a hover group named
+  by its key, and `RowState::cursor` says that the keyboard is on it, so a row's own button can show for both.
+- `ListRow::spoken` gives a row a name for a screen reader: it is then a tree item with its selected and open states.
+  `selects_only` leaves the hand pointer off a row whose press only chooses it.
 - Engine: gpui's `list`, which builds only the rows it draws and measures their heights then. The Kit's `virtual_list`
   needs every height up front, and its `List` and `Tree` bring their own selection and rows of one height.
 - The rules are pure (`list_model.rs`, tests in `list_model_tests.rs`).
 
 Limits: the scrollbar counts a row that was never drawn as one line high, so its thumb is a guess where rows are taller
-and settles as they are drawn; no multiple selection, drag or rename; no list roles for a screen reader, as in the other lists (only the chevron is named). `set_rows` walks all the
+and settles as they are drawn; no multiple selection, drag or rename; the list itself has no role for a screen reader, and a row only when it was given `spoken`. `set_rows` walks all the
 rows, so call it when the data changes, not each frame. The sidebar's session tree still has its own list
 (`session_tree_view.rs`); moving it would replace its key diff, list sync, key handling and row chrome (`tree_row.rs`).
 

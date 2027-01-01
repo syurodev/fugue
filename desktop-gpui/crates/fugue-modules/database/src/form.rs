@@ -41,17 +41,24 @@ use crate::draft::Draft;
 use crate::engines::engine;
 use crate::fields::{Edit, Field, Tab};
 use crate::schema_filter::Refused;
+use crate::slot::Ask;
 use crate::validate::Errors;
+pub(crate) use inputs::secret_of;
 use inputs::Inputs;
 use schema_list::SchemaList;
 
+#[derive(Clone)]
 pub enum FormEvent {
-    /// The user left the form: show the list.
+    /// The user left the form: show the start page.
     Back,
-    /// Its connection is deleted: show the list.
+    /// Its connection is deleted: show the start page.
     Removed,
     /// Show this connection instead, as after a copy.
     Open(String),
+    /// The user left the form for what was asked of the slot.
+    Then(Ask),
+    /// A save stands, of the connection with this id. The form stays.
+    Saved(String),
 }
 
 /// A save that is on its way.
@@ -198,6 +205,21 @@ impl Form {
     /// Whether the keyboard is in the form.
     pub fn holds_focus(&self, window: &Window, cx: &gpui::App) -> bool {
         self.focus.contains_focused(window, cx)
+    }
+
+    /// The saved connection the form is of; empty for a new one.
+    pub(crate) fn connection_id(&self) -> &str {
+        &self.draft.id
+    }
+
+    /// A new connection's form with nothing in it yet: asked for again, it is the one.
+    pub(crate) fn is_fresh(&self, cx: &gpui::App) -> bool {
+        !self.draft.saved() && self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value())
+    }
+
+    /// A save or a copy is on its way: nothing leaves the form until it has answered.
+    pub(crate) fn is_held(&self) -> bool {
+        !self.draft.may_leave()
     }
 
     /// The workspace the form was opened in.

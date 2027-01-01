@@ -44,6 +44,7 @@ impl AppFrame {
             || self.vault_gate.read(cx).is_composing(cx)
             || self.accounts.read(cx).is_composing(cx)
             || self.database.read(cx).is_composing(cx)
+            || self.database_tree.read(cx).is_composing(cx)
     }
 
     pub(crate) fn open_palette(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
@@ -74,7 +75,8 @@ impl AppFrame {
     /// Unfolds the workspace in the sidebar, puts the keyboard cursor on its row, scrolls to it and focuses the tree.
     fn reveal_workspace(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar_open = true;
-        self.section = Section::Sessions;
+        self.set_section(Section::Sessions, cx);
+        self.sync_modules(cx);
         self.store.update(cx, |store, cx| store.reveal_workspace(id, cx));
         self.tree.update(cx, |tree, cx| tree.reveal_cursor(cx));
         let handle = self.tree.read(cx).focus_handle().clone();

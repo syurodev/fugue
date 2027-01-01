@@ -30,7 +30,7 @@ const TABS: [(Tab, &str, &str); 4] = [
 
 /// A fixed part of the form, as wide as the fields under it.
 fn centred(part: AnyElement) -> impl IntoElement {
-    div().w_full().flex_shrink_0().child(div().w_full().max_w(px(FORM_MAX_W)).mx_auto().child(part))
+    div().w_full().flex_shrink_0().pr_1p5().child(div().w_full().max_w(px(FORM_MAX_W)).mx_auto().child(part))
 }
 
 fn keep_width(form: Entity<Form>) -> impl IntoElement {
@@ -76,9 +76,13 @@ impl Form {
         } else if self.changed_elsewhere && self.draft.is_dirty(&self.base) {
             states.push((BannerTone::Warning, CHANGED.into()));
         }
-        states.extend(self.failure.clone().map(|message| (BannerTone::Danger, message)));
-        states.extend(warnings(&self.draft).into_iter().map(|text| (BannerTone::Warning, text.into())));
-        states.into_iter().map(|(tone, text)| Banner::new(tone, text).into_any_element()).collect()
+        let banner = |(tone, text): (BannerTone, SharedString)| Banner::new(tone, text).into_any_element();
+        let failed = self.failure.clone().map(|message| {
+            let said = banner((BannerTone::Danger, message));
+            div().child(said).debug_selector(|| "database-form-failure".into()).into_any_element()
+        });
+        let risks = warnings(&self.draft).into_iter().map(|text| (BannerTone::Warning, text.into()));
+        states.into_iter().map(banner).chain(failed).chain(risks.map(banner)).collect()
     }
 }
 
@@ -98,6 +102,8 @@ impl Render for Form {
         let line = Tokens::of(cx).border_subtle;
         let column = v_flex().w_full().max_w(px(FORM_MAX_W)).mx_auto().gap_3().px_3().pt_1().pb_4();
         let column = column.children(notices).child(tab).children(self.test_panel(cx));
+        // The room on the right is the scrollbar's, which lies over the fields; the fixed parts keep it too.
+        let column = div().w_full().pr_1p5().child(column);
         let body = div().id("database-form-body").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(column);
         v_flex()
             .size_full()

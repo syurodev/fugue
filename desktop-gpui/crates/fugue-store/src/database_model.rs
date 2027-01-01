@@ -144,6 +144,11 @@ impl DatabaseState {
         self.workspaces.get(workspace_id).map_or(&DbStatus::NotRead, |w| &w.list.status)
     }
 
+    /// Whether a list of this workspace was ever read: an empty one that is read again is still empty.
+    pub fn was_listed(&self, workspace_id: &str) -> bool {
+        self.workspaces.get(workspace_id).is_some_and(|w| w.list.value().is_some())
+    }
+
     /// The listed connections, in the host's order.
     pub fn connections<'a>(&'a self, workspace_id: &str) -> impl Iterator<Item = &'a DbConnection> {
         let workspace = self.workspaces.get(workspace_id);

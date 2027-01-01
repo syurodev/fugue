@@ -52,7 +52,8 @@ impl Form {
         let save = button("database-save", "Save", ButtonKind::Primary, ControlSize::Compact)
             .loading(busy)
             .disabled(!self.can_save(cx))
-            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)));
+            .on_click(cx.listener(|this, _, window, cx| this.save(window, cx)))
+            .debug_selector(|| "database-save".into());
         h_flex()
             .w_full()
             .min_w_0()

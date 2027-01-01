@@ -247,3 +247,31 @@ fn a_password_typed_before_any_host_was_named_stays() {
         assert_eq!((draft.password_lost, draft.key_password_lost), (None, None), "{tunnel} {brings}");
     }
 }
+
+#[test]
+fn a_typed_password_follows_only_to_the_server_it_was_asked_for() {
+    let then = DbConnection {
+        engine: DbEngine::Postgres,
+        host: "db.example.internal".into(),
+        port: 5432,
+        user: "app".into(),
+        auth: DbAuth::UserPassword,
+        ssl_mode: DbSslMode::VerifyFull,
+        ssl_ca_path: "/made-up/ca.pem".into(),
+        ..DbConnection::default()
+    };
+    let same = |change: fn(&mut DbConnection)| {
+        let mut now = then.clone();
+        change(&mut now);
+        super::still_the_server(&then, &now)
+    };
+    assert!(same(|_| {}));
+    assert!(same(|c| c.name = "renamed".into()));
+    assert!(!same(|c| c.engine = DbEngine::MySql));
+    assert!(!same(|c| c.host = "other.example.internal".into()));
+    assert!(!same(|c| c.port = 5433));
+    assert!(!same(|c| c.user = "admin".into()));
+    assert!(!same(|c| c.ssh_config_id = "tunnel".into()));
+    assert!(!same(|c| c.ssl_mode = DbSslMode::Require));
+    assert!(!same(|c| c.ssl_ca_path = "/made-up/other.pem".into()));
+}

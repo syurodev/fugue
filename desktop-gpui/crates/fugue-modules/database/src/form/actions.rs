@@ -1,11 +1,12 @@
 //! What the form's buttons do, and what the store tells of it: save, read a URL, test, copy, delete and leave.
 
 use fugue_store::{DatabaseEvent, DbFailure, DbOp, DbSave, DbStatus};
-use gpui::{Context, SharedString, Task, Window};
-use ui_kit::{open_dialog, shown_file_name, DialogSpec};
+use gpui::{App, Context, Task, Window};
+use ui_kit::{open_dialog, DialogSpec};
 
 use super::inputs::{is_blank, secret_of, set_text};
 use super::{Form, FormEvent, Saving, Test};
+use crate::delete::ask_delete;
 use crate::fields::{Edit, Field};
 use crate::secret_state::Lost;
 use crate::steps::expected;
@@ -20,6 +21,11 @@ impl Form {
         self.failure = Some(message.into());
         self.scroll.set_offset(Default::default());
         cx.notify();
+    }
+
+    /// Says why something asked of this form from outside was not done.
+    pub(crate) fn refuse(&mut self, why: &'static str, cx: &mut Context<Self>) {
+        self.say_failed(why, cx);
     }
 
     /// A saved connection with nothing changed has nothing to save; a new one can always be tried, which shows
@@ -135,6 +141,8 @@ impl Form {
 
     fn saved(&mut self, result: Result<&String, &DbFailure>, password_missing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(saving) = self.saving.take() else { return };
+        // What was refused while it ran is no longer so.
+        self.failure = None;
         self.draft.apply(Edit::Saving(false));
         self.sync_paths(cx);
         let id = match result {
@@ -145,6 +153,7 @@ impl Form {
             Some(record) => self.load(record, window, cx),
             None => self.became(id),
         }
+        cx.emit(FormEvent::Saved(self.draft.id.clone()));
         if password_missing {
             self.draft.apply(Edit::NotKept { password: true, key_password: false, why: Lost::UrlNotKept });
             self.show_error(Field::Password, window, cx);
@@ -221,39 +230,55 @@ impl Form {
     }
 
     pub(super) fn ask_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = format!("Delete \u{201c}{}\u{201d}?", shown_file_name(&self.base.name));
-        let spec = DialogSpec::confirm(title, "Delete Connection")
-            .message("The connection and its stored password are removed. The database itself is not touched.")
-            .destructive();
         let form = cx.entity().downgrade();
-        let submit = move |_: &mut Window, cx: &mut gpui::App| -> Task<Result<(), SharedString>> {
+        let delete = move |cx: &mut gpui::App| {
             let sent = form.update(cx, |form, cx| {
                 let (workspace, id) = (form.workspace.0.clone(), form.draft.id.clone());
                 let sent = form.store.update(cx, |store, cx| store.delete(&workspace, &id, cx));
                 sent.map(|ticket| (form.deleting, form.deleted_here) = (Some(ticket), true))
             });
-            Task::ready(match sent {
-                Ok(Err(failure)) => Err(failure.message.into()),
-                _ => Ok(()),
-            })
+            sent.unwrap_or(Ok(()))
         };
-        open_dialog(spec, submit, window, cx);
+        ask_delete(&self.base.name, delete, window, cx);
     }
 
-    /// Leaves the form, after asking when that would throw something away: changes, or a URL typed or being read.
+    /// Leaves for the start page, after asking when that would throw something away.
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_for(FormEvent::Back, window, cx);
+    }
+
+    /// Leaves for `to`, after asking when that would throw something away: changes, or a URL typed or being read.
+    /// Nothing leaves while a save or a copy is on its way.
+    pub(crate) fn leave_for(&mut self, to: FormEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_unless(to, |_| None, window, cx);
+    }
+
+    /// `leave_for`, for a request that may not hold any more by the time the question is answered: with a reason
+    /// from `refused` then, nothing is thrown away and the form says it. Not asked when there is no question.
+    pub(crate) fn leave_unless(
+        &mut self,
+        to: FormEvent,
+        refused: impl Fn(&App) -> Option<&'static str> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.draft.may_leave() {
             return;
         }
         if self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value()) {
-            return self.leave(FormEvent::Back, window, cx);
+            return self.leave(to, window, cx);
         }
         let spec = DialogSpec::confirm("Discard your changes?", "Discard Changes")
             .message("This connection has changes that are not saved. Leaving it throws them away.")
             .destructive();
         let form = cx.entity().downgrade();
         let submit = move |window: &mut Window, cx: &mut gpui::App| {
-            form.update(cx, |form, cx| form.leave(FormEvent::Back, window, cx)).ok();
+            let why = refused(cx);
+            form.update(cx, |form, cx| match why {
+                Some(why) => form.refuse(why, cx),
+                None => form.leave(to.clone(), window, cx),
+            })
+            .ok();
             Task::ready(Ok(()))
         };
         open_dialog(spec, submit, window, cx);
