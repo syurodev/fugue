@@ -41,6 +41,7 @@ pub(crate) const REFUSE_SENSITIVE_ERROR: &str =
 #[derive(Clone, Copy, Debug)]
 pub struct AgentLimits {
     pub timeout: Duration,
+    pub host_grace: Duration,
     pub rows: usize,
     pub bytes: usize,
     pub cell_bytes: usize,
@@ -48,7 +49,13 @@ pub struct AgentLimits {
 
 impl Default for AgentLimits {
     fn default() -> Self {
-        Self { timeout: AGENT_STATEMENT_TIMEOUT, rows: AGENT_MAX_ROWS, bytes: AGENT_MAX_BYTES, cell_bytes: AGENT_MAX_CELL_BYTES }
+        Self {
+            timeout: AGENT_STATEMENT_TIMEOUT,
+            host_grace: AGENT_HOST_GRACE,
+            rows: AGENT_MAX_ROWS,
+            bytes: AGENT_MAX_BYTES,
+            cell_bytes: AGENT_MAX_CELL_BYTES,
+        }
     }
 }
 

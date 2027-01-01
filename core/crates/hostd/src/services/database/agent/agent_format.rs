@@ -175,6 +175,68 @@ pub(crate) fn format_connections(conns: Vec<AgentConnection>, redact: &dyn Fn(&s
     envelope(json!({ "connections": items }))
 }
 
+fn fit_whole_rows(data: &mut ResultData, all_rows: Vec<Vec<Option<String>>>, max_bytes: usize) -> (String, Value) {
+    data.truncated = true;
+    data.total_rows = None;
+    data.rows.clear();
+    let base = encode_result_envelope(data).0.len();
+    let mut kept = Vec::new();
+    let mut used = base;
+    for row in &all_rows {
+        let sep = usize::from(!kept.is_empty());
+        let len = serde_json::to_vec(row).map_or(usize::MAX, |b| b.len());
+        if used.saturating_add(sep).saturating_add(len) <= max_bytes {
+            kept.push(row.clone());
+            used = used.saturating_add(sep + len);
+        } else {
+            break;
+        }
+    }
+    data.rows = kept;
+    let mut encoded = encode_result_envelope(data);
+    while !data.rows.is_empty() && encoded.0.len() > max_bytes {
+        data.rows.pop();
+        encoded = encode_result_envelope(data);
+    }
+    if data.rows.is_empty() {
+        if let Some(first) = all_rows.into_iter().next() {
+            data.rows.push(first);
+            if !shrink_single_row(data, max_bytes) {
+                data.rows.clear();
+                if data.note.is_empty() {
+                    data.note = NOTE_FIRST_ROW_TOO_WIDE.to_owned();
+                }
+            }
+            encoded = encode_result_envelope(data);
+        }
+    }
+    encoded
+}
+
+fn fit_columns_linear(data: &mut ResultData, max_bytes: usize) -> (String, Value) {
+    let all_cols = std::mem::take(&mut data.columns);
+    let base = encode_result_envelope(data).0.len();
+    let mut kept = Vec::new();
+    let mut used = base;
+    for col in all_cols {
+        let sep = usize::from(!kept.is_empty());
+        let len = serde_json::to_vec(&col).map_or(usize::MAX, |b| b.len());
+        if used.saturating_add(sep).saturating_add(len) <= max_bytes {
+            kept.push(col);
+            used = used.saturating_add(sep + len);
+        } else {
+            break;
+        }
+    }
+    data.columns = kept;
+    let mut encoded = encode_result_envelope(data);
+    while !data.columns.is_empty() && encoded.0.len() > max_bytes {
+        data.columns.pop();
+        encoded = encode_result_envelope(data);
+    }
+    encoded
+}
+
 /// Frames an [`AgentResult`] under the DB-18 envelope, bounding the entire serialized JSON
 /// response (columns, types, notices, rows, notes, and envelope) to `max_bytes`.
 pub(crate) fn format_result(res: AgentResult, max_bytes: usize) -> (String, Value) {
@@ -201,23 +263,9 @@ pub(crate) fn format_result(res: AgentResult, max_bytes: usize) -> (String, Valu
         data.truncated = true;
         encoded = encode_result_envelope(&mut data);
     }
-    while data.rows.len() > 1 && encoded.0.len() > max_bytes {
-        let drop_to = (data.rows.len() / 2).max(1);
-        data.rows.truncate(drop_to);
-        data.truncated = true;
-        data.total_rows = None;
-        encoded = encode_result_envelope(&mut data);
-    }
-    if data.rows.len() == 1 && encoded.0.len() > max_bytes {
-        data.truncated = true;
-        data.total_rows = None;
-        if !shrink_single_row(&mut data, max_bytes) {
-            data.rows.clear();
-            if data.note.is_empty() {
-                data.note = NOTE_FIRST_ROW_TOO_WIDE.to_owned();
-            }
-        }
-        encoded = encode_result_envelope(&mut data);
+    if encoded.0.len() > max_bytes && !data.rows.is_empty() {
+        let all_rows = std::mem::take(&mut data.rows);
+        encoded = fit_whole_rows(&mut data, all_rows, max_bytes);
     }
     if encoded.0.len() > max_bytes {
         data.rows.clear();
@@ -227,10 +275,7 @@ pub(crate) fn format_result(res: AgentResult, max_bytes: usize) -> (String, Valu
         if data.note.is_empty() {
             data.note = NOTE_METADATA_TOO_LARGE.to_owned();
         }
-        while !data.columns.is_empty() && encoded.0.len() > max_bytes {
-            data.columns.pop();
-            encoded = encode_result_envelope(&mut data);
-        }
+        encoded = fit_columns_linear(&mut data, max_bytes);
         if encoded.0.len() > max_bytes {
             data.role_note.clear();
             if let Some(err) = data.error.as_mut() {

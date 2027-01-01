@@ -9,25 +9,30 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use super::redact::{agent_column_sensitive, agent_pattern_valid};
+use super::plan_io::{run_explain_json, ExplainJson};
+use super::redact::{agent_column_sensitive, agent_pattern_valid, lineage_overflow_note, NOTE_MALFORMED_PATTERN};
 use super::sources::{AGENT_SOURCE_TIMEOUT, MAX_AGENT_LINEAGE};
 use crate::connect::RawConn;
 use crate::model::Connection;
 use crate::pg::params::{parse_pg_text_array, PgCatalogErr, PgTx, RawRow};
-use crate::pg::query::{NextRow, StatementError};
+use crate::pg::query::StatementError;
 use crate::pg::PgSessionState;
 use crate::pool::Lease;
 use crate::transport::DbStream;
 
 /// Maximum JSON plan bytes retained from `EXPLAIN (VERBOSE, FORMAT JSON)`.
 const MAX_PLAN_BYTES: usize = 2 << 20;
-/// Maximum distinct scanned relations accepted for family lookup before failing closed.
-const MAX_PLAN_SCANS: usize = 64;
+/// Maximum distinct scanned relations accepted for family lookup (matches [`MAX_AGENT_LINEAGE`]).
+const MAX_PLAN_SCANS: usize = MAX_AGENT_LINEAGE;
 /// Maximum rows accepted from [`PG_AGENT_PLAN_RELS_SQL`] before failing closed.
-const MAX_PLAN_REL_ROWS: usize = 4096;
+const MAX_PLAN_REL_ROWS: usize = 8192;
 
-/// Resolves each scanned `(schema, relname)` to its full inheritance/partition family
-/// (`{rel} ∪ anc ∪ desc_rel ∪ desc_anc`), ancestor OIDs, overflow flag, and member column names.
+const NOTE_PLAN_TOO_LARGE: &str = "every column was redacted because the query plan exceeded the 2 MiB inspection limit";
+const NOTE_TOO_MANY_RELATIONS: &str = "every column was redacted because the query plan read more than 256 relations";
+
+/// Resolves each scanned `(schema, relname)` to its ancestor OIDs and overflow flag (`kind='r'`),
+/// plus each distinct member of every scanned relation's inheritance/partition family
+/// (`{rel} ∪ anc ∪ desc_rel ∪ desc_anc`) with its column names (`kind='m'`).
 pub(crate) const PG_AGENT_PLAN_RELS_SQL: &str = "\
 WITH RECURSIVE req(ord, nsp, rel) AS ( \
   SELECT s.ord::int, s.nsp, r.rel \
@@ -56,29 +61,28 @@ WITH RECURSIVE req(ord, nsp, rel) AS ( \
   UNION SELECT root, oid FROM desc_rel \
   UNION SELECT root, oid FROM desc_anc \
 ), over_lim(root, is_over) AS ( \
-  SELECT f.root, pg_catalog.count(*) > $3::int FROM fam f GROUP BY f.root \
-), fam_rn(root, oid, rn) AS ( \
-  SELECT root, oid, pg_catalog.row_number() OVER (PARTITION BY oid ORDER BY root) FROM fam \
+  SELECT f.root, pg_catalog.count(*) FILTER (WHERE f.oid <> f.root) > $3::int FROM fam f GROUP BY f.root \
+), members(oid) AS ( \
+  SELECT DISTINCT f.oid FROM fam f \
+  WHERE NOT EXISTS (SELECT 1 FROM over_lim o WHERE o.is_over) \
 ) \
-SELECT r.ord, r.oid::bigint, o.is_over, \
+SELECT 'r'::text, r.ord, r.oid::bigint, o.is_over, \
   COALESCE((SELECT pg_catalog.array_agg(a.oid::bigint) FROM anc a WHERE a.root = r.oid), '{}'::bigint[])::text, \
-  f.oid::bigint, n.nspname::text, c.relname::text, \
-  CASE WHEN f.rn = 1 THEN \
-    COALESCE((SELECT pg_catalog.array_agg(att.attname::text) FROM pg_catalog.pg_attribute att \
-              WHERE att.attrelid = f.oid AND att.attnum > 0 AND NOT att.attisdropped), '{}'::text[])::text \
-  ELSE NULL END \
-FROM resolved r \
-JOIN over_lim o ON o.root = r.oid \
-LEFT JOIN fam_rn f ON f.root = r.oid AND NOT o.is_over \
-LEFT JOIN pg_catalog.pg_class c ON c.oid = f.oid \
-LEFT JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
-ORDER BY r.ord, f.oid";
+  NULL::text, NULL::text, NULL::text \
+FROM resolved r JOIN over_lim o ON o.root = r.oid \
+UNION ALL \
+SELECT 'm'::text, 0, m.oid::bigint, false, NULL::text, n.nspname::text, c.relname::text, \
+  COALESCE((SELECT pg_catalog.array_agg(att.attname::text) FROM pg_catalog.pg_attribute att \
+            WHERE att.attrelid = m.oid AND att.attnum > 0 AND NOT att.attisdropped), '{}'::text[])::text \
+FROM members m \
+JOIN pg_catalog.pg_class c ON c.oid = m.oid \
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace";
 
 /// Outcome of inspecting a query's execution plan.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PlanVerdict {
     pub(crate) redact_all: bool,
-    pub(crate) lineage_overflow: bool,
+    pub(crate) note: Option<&'static str>,
 }
 
 /// Structural summary extracted from a PostgreSQL `FORMAT JSON` plan tree.
@@ -87,6 +91,7 @@ pub(crate) struct PlanCheck {
     pub(crate) scans: Vec<(String, String)>,
     pub(crate) has_disallowed: bool,
     pub(crate) has_duplicate_scan: bool,
+    pub(crate) has_unnameable_scan: bool,
 }
 
 const ALLOWED_NODES: &[&str] = &[
@@ -106,7 +111,9 @@ const ALLOWED_NODES: &[&str] = &[
     "BitmapAnd",
     "BitmapOr",
 ];
-const SCAN_NODES: &[&str] = &["Seq Scan", "Index Scan", "Index Only Scan", "Bitmap Heap Scan", "Tid Scan", "Tid Range Scan", "Sample Scan"];
+const SCAN_NODES: &[&str] =
+    &["Seq Scan", "Index Scan", "Index Only Scan", "Bitmap Heap Scan", "Tid Scan", "Tid Range Scan", "Sample Scan", "Foreign Scan"];
+const UNNAMEABLE_SCAN_NODES: &[&str] = &["Custom Scan", "Named Tuplestore Scan", "Table Function Scan", "WorkTable Scan"];
 
 fn walk_plan_node(node: &Value, out: &mut PlanCheck, seen: &mut HashSet<(String, String)>) {
     let Some(obj) = node.as_object() else {
@@ -121,9 +128,11 @@ fn walk_plan_node(node: &Value, out: &mut PlanCheck, seen: &mut HashSet<(String,
         return;
     };
     if SCAN_NODES.contains(&node_type) {
-        let (Some(schema), Some(rel)) = (obj.get("Schema").and_then(Value::as_str), obj.get("Relation Name").and_then(Value::as_str))
-        else {
+        let schema = obj.get("Schema").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let rel = obj.get("Relation Name").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let (Some(schema), Some(rel)) = (schema, rel) else {
             out.has_disallowed = true;
+            out.has_unnameable_scan = true;
             return;
         };
         let key = (schema.to_owned(), rel.to_owned());
@@ -132,6 +141,9 @@ fn walk_plan_node(node: &Value, out: &mut PlanCheck, seen: &mut HashSet<(String,
         } else {
             out.scans.push(key);
         }
+    } else if UNNAMEABLE_SCAN_NODES.contains(&node_type) {
+        out.has_disallowed = true;
+        out.has_unnameable_scan = true;
     } else if !ALLOWED_NODES.contains(&node_type) {
         out.has_disallowed = true;
     }
@@ -190,11 +202,9 @@ fn col_str(row: &RawRow, idx: usize) -> &str {
     row.get(idx).and_then(Option::as_deref).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or("")
 }
 
-#[derive(Default)]
 struct RelFamily {
     oid: u64,
     anc_oids: HashSet<u64>,
-    member_oids: Vec<u64>,
 }
 
 fn same_single_family(fams: &[RelFamily]) -> bool {
@@ -218,7 +228,7 @@ fn same_single_family(fams: &[RelFamily]) -> bool {
 async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[String]) -> PlanVerdict {
     let scans = &check.scans;
     if scans.len() > MAX_PLAN_SCANS {
-        return PlanVerdict { redact_all: true, lineage_overflow: true };
+        return PlanVerdict { redact_all: true, note: Some(NOTE_TOO_MANY_RELATIONS) };
     }
     let schemas: Vec<&str> = scans.iter().map(|(s, _)| s.as_str()).collect();
     let rels: Vec<&str> = scans.iter().map(|(_, r)| r.as_str()).collect();
@@ -249,28 +259,25 @@ async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[Str
         () = lease.cancelled() => None,
     } {
         Some(r) => r,
-        None => return PlanVerdict { redact_all: true, lineage_overflow: false },
+        None => return PlanVerdict { redact_all: true, note: None },
     };
     if rows.len() >= MAX_PLAN_REL_ROWS {
-        return PlanVerdict { redact_all: true, lineage_overflow: true };
+        return PlanVerdict { redact_all: true, note: Some(lineage_overflow_note()) };
     }
 
     let mut fams: HashMap<usize, RelFamily> = HashMap::new();
     let mut any_sensitive = false;
     for r in &rows {
-        let Ok(ord) = col_str(r, 0).parse::<usize>() else { return PlanVerdict { redact_all: true, lineage_overflow: false } };
-        let Ok(oid) = col_str(r, 1).parse::<u64>() else { return PlanVerdict { redact_all: true, lineage_overflow: false } };
-        let overflow = col_str(r, 2) == "t";
-        if overflow {
-            return PlanVerdict { redact_all: true, lineage_overflow: true };
-        }
-        let entry = fams.entry(ord).or_insert_with(|| RelFamily {
-            oid,
-            anc_oids: parse_oid_array(r.get(3).and_then(Option::as_deref)).unwrap_or_default(),
-            member_oids: Vec::new(),
-        });
-        if let Ok(member_oid) = col_str(r, 4).parse::<u64>() {
-            entry.member_oids.push(member_oid);
+        let kind = col_str(r, 0);
+        if kind == "r" {
+            let Ok(ord) = col_str(r, 1).parse::<usize>() else { return PlanVerdict { redact_all: true, note: None } };
+            let Ok(oid) = col_str(r, 2).parse::<u64>() else { return PlanVerdict { redact_all: true, note: None } };
+            if col_str(r, 3) == "t" {
+                return PlanVerdict { redact_all: true, note: Some(lineage_overflow_note()) };
+            }
+            let anc_oids = parse_oid_array(r.get(4).and_then(Option::as_deref)).unwrap_or_default();
+            fams.insert(ord, RelFamily { oid, anc_oids });
+        } else if kind == "m" {
             if let Some(Some(atts_raw)) = r.get(7) {
                 let nsp = col_str(r, 5);
                 let rel = col_str(r, 6);
@@ -286,83 +293,21 @@ async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[Str
         }
     }
     if fams.len() < scans.len() {
-        return PlanVerdict { redact_all: true, lineage_overflow: false };
+        return PlanVerdict { redact_all: true, note: None };
     }
     if !any_sensitive {
-        return PlanVerdict { redact_all: false, lineage_overflow: false };
+        return PlanVerdict::default();
     }
     if check.has_disallowed || check.has_duplicate_scan {
-        return PlanVerdict { redact_all: true, lineage_overflow: false };
+        return PlanVerdict { redact_all: true, note: None };
     }
     let fam_list: Vec<RelFamily> = fams.into_values().collect();
-    PlanVerdict { redact_all: !same_single_family(&fam_list), lineage_overflow: false }
+    PlanVerdict { redact_all: !same_single_family(&fam_list), note: None }
 }
 
-async fn run_explain_json(
-    stream: &mut DbStream,
-    state: &mut PgSessionState,
-    sql: &str,
-    password: &[u8],
-) -> Result<Option<String>, StatementError> {
-    if super::read::exec_simple_drain(stream, state, "SAVEPOINT _fugue_plan").await.is_err() {
-        return Ok(None);
-    }
-    let explain_sql = format!("EXPLAIN (VERBOSE, FORMAT JSON) {sql}");
-    let mut reader = match crate::pg::query::PgRowReader::start(stream, state, &explain_sql, password).await {
-        Ok(r) => r,
-        Err((saved, _)) => {
-            if state.tx_status == b'E' {
-                let _ =
-                    super::read::exec_simple_drain(stream, state, "ROLLBACK TO SAVEPOINT _fugue_plan; RELEASE SAVEPOINT _fugue_plan").await;
-            }
-            if let Some(err) = saved.filter(|e| e.sql_state == "57014") {
-                return Err(err);
-            }
-            return Ok(None);
-        }
-    };
-    let mut json = String::new();
-    let mut oversized = false;
-    while !reader.done {
-        match reader.next_row(stream, state, password, Some(MAX_PLAN_BYTES), None).await {
-            Ok(NextRow::Row(row)) => {
-                if let Some(cell) = row.cells.first() {
-                    if json.len().saturating_add(cell.text.len()) > MAX_PLAN_BYTES {
-                        oversized = true;
-                    } else {
-                        json.push_str(&cell.text);
-                    }
-                }
-            }
-            Ok(NextRow::Oversized) => oversized = true,
-            Ok(NextRow::End) | Ok(NextRow::Suspended) => break,
-            Err(_) => {
-                oversized = true;
-                break;
-            }
-        }
-    }
-    let sp_cmd = if state.tx_status == b'E' {
-        "ROLLBACK TO SAVEPOINT _fugue_plan; RELEASE SAVEPOINT _fugue_plan"
-    } else {
-        "RELEASE SAVEPOINT _fugue_plan"
-    };
-    let _ = super::read::exec_simple_drain(stream, state, sp_cmd).await;
-    if let Some(err) = reader.error.take() {
-        if err.sql_state == "57014" {
-            return Err(err);
-        }
-        return Ok(None);
-    }
-    if oversized || json.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(json))
-}
-
-/// Inspects the plan of `sql` before execution. Fails closed (`redact_all = true`) if any
-/// pattern is malformed, if the plan cannot be obtained or parsed, or if a sensitive relation is
-/// read alongside any disallowed node, duplicate scan, or second relation family.
+/// Inspects the plan of `sql` before execution. Fails closed if any pattern is malformed, if the
+/// plan cannot be obtained or parsed, if a node reads an unnameable relation, or if a sensitive
+/// relation is read alongside any disallowed node, duplicate scan, or second relation family.
 pub(crate) async fn inspect_plan(
     stream: &mut DbStream,
     state: &mut PgSessionState,
@@ -376,14 +321,19 @@ pub(crate) async fn inspect_plan(
         return Ok(PlanVerdict::default());
     }
     if patterns.iter().any(|p| !agent_pattern_valid(p)) {
-        return Ok(PlanVerdict { redact_all: true, lineage_overflow: false });
+        return Ok(PlanVerdict { redact_all: true, note: Some(NOTE_MALFORMED_PATTERN) });
     }
-    let Some(json) = run_explain_json(stream, state, sql, password).await? else {
-        return Ok(PlanVerdict { redact_all: true, lineage_overflow: false });
+    let json = match run_explain_json(stream, state, sql, password, MAX_PLAN_BYTES).await? {
+        ExplainJson::Ok(j) => j,
+        ExplainJson::TooLarge => return Ok(PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_TOO_LARGE) }),
+        ExplainJson::Unavailable => return Ok(PlanVerdict { redact_all: true, note: None }),
     };
     let Some(check) = evaluate_plan_json(&json) else {
-        return Ok(PlanVerdict { redact_all: true, lineage_overflow: false });
+        return Ok(PlanVerdict { redact_all: true, note: None });
     };
+    if check.has_unnameable_scan {
+        return Ok(PlanVerdict { redact_all: true, note: None });
+    }
     if check.scans.is_empty() {
         return Ok(PlanVerdict::default());
     }

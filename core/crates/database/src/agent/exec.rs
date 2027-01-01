@@ -5,6 +5,7 @@
 //! rollback/cancel + terminate, and history recording with `by_agent = true` under one deadline
 //! and cancel select.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use fugue_platform::errcode::{Code, Error};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::policy::{refuse, AgentLimits, AGENT_CLOSE_TIMEOUT, AGENT_HOST_GRACE, REFUSE_LOCKED_OR_ENDED, REFUSE_UNTRUSTED};
+use super::policy::{refuse, AgentLimits, AGENT_CLOSE_TIMEOUT, REFUSE_LOCKED_OR_ENDED, REFUSE_UNTRUSTED};
 use super::read::{exec_simple_drain, read_portal_result, ReadCtx};
 use super::redact::AgentTextMask;
 use super::role::check_pg_role;
@@ -77,12 +78,12 @@ struct SessionOutcome {
     lease_cancelled: bool,
 }
 
-async fn run_agent_session(
-    db: &Arc<Database>,
+async fn run_on_lease(
+    lease: &crate::pool::Lease,
     req: &AgentExecReq<'_>,
     active: &Mutex<Option<ActiveBackend>>,
+    stmt_sent: &AtomicBool,
 ) -> Result<SessionOutcome, Error> {
-    let lease = db.acquire(&req.conn.id, req.workspace_id).await?;
     // Always take env_label and sensitive_columns from the record the lease opened with.
     let conn = lease.handle().conn().clone();
     let (db_conn, spec) = lease.handle().open_dedicated(&req.cancel).await?;
@@ -112,14 +113,14 @@ async fn run_agent_session(
     let password = lease.handle().password().unwrap_or_default();
     let rctx = ReadCtx {
         conn: &conn,
-        lease: &lease,
+        lease,
         password: &password,
         explain: req.explain,
         is_show: req.is_show,
         limits: req.limits,
         mask: req.mask.as_ref(),
     };
-    let outcome = read_portal_result(&mut stream, &mut state, req.sql, &rctx).await;
+    let outcome = read_portal_result(&mut stream, &mut state, req.sql, &rctx, stmt_sent).await;
     Ok(SessionOutcome {
         conn,
         result: outcome.result,
@@ -132,18 +133,32 @@ async fn run_agent_session(
     })
 }
 
+async fn run_agent_session(
+    db: &Arc<Database>,
+    req: &AgentExecReq<'_>,
+    active: &Mutex<Option<ActiveBackend>>,
+    stmt_sent: &AtomicBool,
+) -> Result<SessionOutcome, Error> {
+    let lease = db.acquire(&req.conn.id, req.workspace_id).await?;
+    tokio::select! {
+        res = run_on_lease(&lease, req, active, stmt_sent) => res,
+        () = lease.cancelled() => Err(refuse(REFUSE_LOCKED_OR_ENDED)),
+    }
+}
+
 /// Runs one agent PostgreSQL statement on a fresh dedicated connection, closing it afterward.
 pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> Result<AgentResult, Error> {
     let _permit = Arc::clone(&db.agent_slots)
         .try_acquire_owned()
         .map_err(|_| Error::new(Code::Unavailable, "too many agent database statements are running; try again shortly"))?;
     let epoch_cancel = db.pools.epoch_cancel();
-    let deadline = Instant::now() + req.limits.timeout.saturating_add(AGENT_HOST_GRACE);
+    let deadline = Instant::now() + req.limits.timeout.saturating_add(req.limits.host_grace);
     let started_at = db.parts.clock.now();
     let active: Mutex<Option<ActiveBackend>> = Mutex::new(None);
+    let stmt_sent = AtomicBool::new(false);
 
     let wait_res = tokio::select! {
-        res = tokio::time::timeout_at(deadline, run_agent_session(db, &req, &active)) => match res {
+        res = tokio::time::timeout_at(deadline, run_agent_session(db, &req, &active, &stmt_sent)) => match res {
             Ok(inner) => inner,
             Err(_) => Err(Error::new(Code::DatabaseTimeout, "the statement timed out")),
         },
@@ -152,6 +167,7 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
     };
 
     let duration = db.parts.clock.now().duration_since(started_at).unwrap_or(Duration::ZERO);
+    let was_sent = stmt_sent.load(Ordering::Acquire);
     match wait_res {
         Ok(mut out) => {
             if out.capped {
@@ -162,13 +178,15 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
                 *active.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 finish_conn(out.stream, out.tx_open, out.forward).await;
             }
-            let err_code = out.result.error.as_ref().map(|e| e.code.as_str()).unwrap_or("");
-            let rows = if out.result.has_rows_affected {
-                out.result.rows_affected
-            } else {
-                i64::try_from(out.result.rows.len()).unwrap_or(i64::MAX)
-            };
-            db.record(&out.conn, Run { sql: req.sql, started_at, duration, rows, error_code: err_code, by_agent: true }).await;
+            if was_sent {
+                let err_code = out.result.error.as_ref().map(|e| e.code.as_str()).unwrap_or("");
+                let rows = if out.result.has_rows_affected {
+                    out.result.rows_affected
+                } else {
+                    i64::try_from(out.result.rows.len()).unwrap_or(i64::MAX)
+                };
+                db.record(&out.conn, Run { sql: req.sql, started_at, duration, rows, error_code: err_code, by_agent: true }).await;
+            }
             if out.lease_cancelled || epoch_cancel.is_cancelled() || req.cancel.is_cancelled() {
                 return Err(refuse(REFUSE_LOCKED_OR_ENDED));
             }
@@ -177,7 +195,10 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
         }
         Err(err) => {
             send_cancel(&active).await;
-            db.record(req.conn, Run { sql: req.sql, started_at, duration, rows: 0, error_code: err.code().as_str(), by_agent: true }).await;
+            if was_sent {
+                db.record(req.conn, Run { sql: req.sql, started_at, duration, rows: 0, error_code: err.code().as_str(), by_agent: true })
+                    .await;
+            }
             Err(err)
         }
     }

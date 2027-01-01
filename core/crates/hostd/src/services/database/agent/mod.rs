@@ -38,6 +38,8 @@ pub(crate) struct AgentCaller {
 }
 
 impl AgentCaller {
+    // TODO(FUG-731): resolve the team of a lead session opened before the team existed so lead
+    // and workers share one 30-call/min budget (DBA-10).
     fn limit_key(&self) -> &str {
         if self.team_id.is_empty() {
             &self.session_id

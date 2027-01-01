@@ -48,6 +48,10 @@ struct FakeCfg {
     stmt_err: Option<String>,
     stmt_notice: Option<String>,
     col_name: String,
+    col_count: usize,
+    col_source: (u32, i16),
+    explain_json: Option<String>,
+    plan_rels_rows: Vec<Vec<Option<String>>>,
     rows: Vec<Vec<Option<String>>>,
     error_after_row: Option<usize>,
     started: Arc<Notify>,
@@ -63,6 +67,10 @@ impl Default for FakeCfg {
             stmt_err: None,
             stmt_notice: None,
             col_name: "secret_col".to_owned(),
+            col_count: 1,
+            col_source: (0, 0),
+            explain_json: None,
+            plan_rels_rows: Vec::new(),
             rows: vec![vec![Some("v1".to_owned())]],
             error_after_row: None,
             started: Arc::new(Notify::new()),
@@ -101,18 +109,24 @@ async fn send_param(s: &mut TcpStream, k: &str, v: &str) -> std::io::Result<()> 
     write_frame(s, b'S', &b).await
 }
 
-async fn send_row_desc(s: &mut TcpStream, name: &str) -> std::io::Result<()> {
+async fn send_row_desc_src(s: &mut TcpStream, cols: &[(&str, u32, i16, u32)]) -> std::io::Result<()> {
     let mut b = Vec::new();
-    b.extend_from_slice(&1i16.to_be_bytes());
-    b.extend_from_slice(name.as_bytes());
-    b.push(0);
-    b.extend_from_slice(&0u32.to_be_bytes()); // table_oid
-    b.extend_from_slice(&0i16.to_be_bytes()); // attr_num
-    b.extend_from_slice(&25u32.to_be_bytes()); // text
-    b.extend_from_slice(&(-1i16).to_be_bytes());
-    b.extend_from_slice(&(-1i32).to_be_bytes());
-    b.extend_from_slice(&0i16.to_be_bytes());
+    b.extend_from_slice(&i16::try_from(cols.len()).unwrap().to_be_bytes());
+    for &(name, table_oid, attr_num, type_oid) in cols {
+        b.extend_from_slice(name.as_bytes());
+        b.push(0);
+        b.extend_from_slice(&table_oid.to_be_bytes());
+        b.extend_from_slice(&attr_num.to_be_bytes());
+        b.extend_from_slice(&type_oid.to_be_bytes());
+        b.extend_from_slice(&(-1i16).to_be_bytes());
+        b.extend_from_slice(&(-1i32).to_be_bytes());
+        b.extend_from_slice(&0i16.to_be_bytes());
+    }
     write_frame(s, b'T', &b).await
+}
+
+async fn send_row_desc(s: &mut TcpStream, name: &str) -> std::io::Result<()> {
+    send_row_desc_src(s, &[(name, 0, 0, 25)]).await
 }
 
 async fn send_data_row(s: &mut TcpStream, cells: &[Option<String>]) -> std::io::Result<()> {
@@ -218,8 +232,44 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     send_row_desc(&mut s, "bool").await?;
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
                     send_row_desc(&mut s, "QUERY PLAN").await?;
+                } else if cur_sql.contains("over_lim") {
+                    send_row_desc_src(
+                        &mut s,
+                        &[
+                            ("k", 0, 0, 25),
+                            ("o", 0, 0, 23),
+                            ("i", 0, 0, 20),
+                            ("v", 0, 0, 16),
+                            ("a", 0, 0, 25),
+                            ("s", 0, 0, 25),
+                            ("r", 0, 0, 25),
+                            ("c", 0, 0, 25),
+                        ],
+                    )
+                    .await?;
+                } else if cur_sql.contains("attrelid = req.rel") {
+                    send_row_desc_src(
+                        &mut s,
+                        &[
+                            ("a", 0, 0, 20),
+                            ("b", 0, 0, 23),
+                            ("c", 0, 0, 25),
+                            ("d", 0, 0, 25),
+                            ("e", 0, 0, 25),
+                            ("f", 0, 0, 25),
+                            ("g", 0, 0, 25),
+                            ("h", 0, 0, 25),
+                            ("i", 0, 0, 16),
+                            ("j", 0, 0, 25),
+                            ("k", 0, 0, 25),
+                            ("l", 0, 0, 16),
+                        ],
+                    )
+                    .await?;
                 } else {
-                    send_row_desc(&mut s, &cfg.col_name).await?;
+                    let cols: Vec<(&str, u32, i16, u32)> =
+                        (0..cfg.col_count.max(1)).map(|_| (cfg.col_name.as_str(), cfg.col_source.0, cfg.col_source.1, 25)).collect();
+                    send_row_desc_src(&mut s, &cols).await?;
                 }
             }
             b'C' => {
@@ -238,8 +288,16 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     send_data_row(&mut s, &[Some(v.to_owned())]).await?;
                     write_frame(&mut s, b'C', b"SELECT 1\0").await?;
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
-                    send_data_row(&mut s, &[Some(r#"[{"Plan":{"Node Type":"Result"}}]"#.to_owned())]).await?;
+                    let plan = cfg.explain_json.as_deref().unwrap_or(r#"[{"Plan":{"Node Type":"Result"}}]"#);
+                    send_data_row(&mut s, &[Some(plan.to_owned())]).await?;
                     write_frame(&mut s, b'C', b"EXPLAIN\0").await?;
+                } else if cur_sql.contains("over_lim") {
+                    for row in &cfg.plan_rels_rows {
+                        send_data_row(&mut s, row).await?;
+                    }
+                    write_frame(&mut s, b'C', b"SELECT 1\0").await?;
+                } else if cur_sql.contains("attrelid = req.rel") {
+                    write_frame(&mut s, b'C', b"SELECT 0\0").await?;
                 } else {
                     if cfg.stall == StallAt::Stmt {
                         cfg.started.notify_waiters();

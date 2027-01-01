@@ -163,10 +163,17 @@ pub(crate) fn normalize(draft: &Draft) -> Result<Connection, Error> {
     }
     validate_text("comment", &settings.comment, MAX_COMMENT_CHARS, true)?;
     validate_list("schema filter", &settings.schema_filter, MAX_FILTER_ENTRIES)?;
-    for entry in &mut settings.sensitive_columns {
-        *entry = entry.trim().to_owned();
-    }
     validate_list("sensitive columns", &settings.sensitive_columns, MAX_SENSITIVE_ENTRIES)?;
+    // Trim each dot-separated part and drop entries that become empty so legacy blank entries
+    // can be cleaned on save without breaking Go's empty-entry validation vector.
+    for entry in &mut settings.sensitive_columns {
+        if entry.trim().is_empty() {
+            entry.clear();
+        } else {
+            *entry = entry.split('.').map(str::trim).collect::<Vec<_>>().join(".");
+        }
+    }
+    settings.sensitive_columns.retain(|e| !e.is_empty());
     let scope = validate_scope(draft.scope_kind, &draft.workspace_id)?;
     let ssl_mode = match draft.ssl_mode {
         SslChoice::Default if is_loopback_host(&settings.host) => SslMode::Disable,

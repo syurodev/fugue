@@ -259,4 +259,26 @@ fn whole_response_envelope_is_bounded_and_explains_wide_row() {
     };
     let (etext, _) = format_result(err, limit);
     assert!(etext.len() <= limit, "error envelope exceeded {limit}: {}", etext.len());
+
+    // Round 2 item 6: 322 rows of 96 bytes keeps as many whole rows as fit instead of halving to 161.
+    let many_rows = AgentResult {
+        columns: vec![AgentColumn { name: "c".to_owned(), type_name: "text".to_owned() }],
+        rows: vec![vec![Some("r".repeat(92))]; 322],
+        total_rows: 322,
+        ..AgentResult::default()
+    };
+    let (mtext, mval) = format_result(many_rows, limit);
+    assert!(mtext.len() <= limit, "{}", mtext.len());
+    let kept = mval["data"]["row_count"].as_u64().unwrap();
+    assert!(kept > 300, "expected >300 whole rows to fit, got {kept}");
+
+    // Round 2 item 7: 1,600 columns are dropped in linear time and bounded to max_bytes.
+    let many_cols = AgentResult {
+        columns: (0..1600).map(|i| AgentColumn { name: format!("col_{i:04}"), type_name: "text".to_owned() }).collect(),
+        rows: vec![],
+        ..AgentResult::default()
+    };
+    let (ctext, cval) = format_result(many_cols, limit);
+    assert!(ctext.len() <= limit, "{}", ctext.len());
+    assert_eq!(cval["data"]["truncated"], true);
 }

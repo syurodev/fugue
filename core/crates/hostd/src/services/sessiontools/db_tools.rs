@@ -30,6 +30,7 @@ impl DbTools {
     }
 
     async fn caller_for(&self, caller: &SessionBinding) -> AgentCaller {
+        // TODO(FUG-731): resolve the team id of a lead session opened before its team existed (DBA-10).
         let (workspace_id, team_id) = match self.transcripts.records().snapshot(&caller.session_id).await {
             Ok(rec) => (rec.workspace_id, rec.team_id),
             Err(_) => (String::new(), String::new()),
@@ -71,9 +72,13 @@ impl ToolGroup for DbTools {
     ) -> BoxFuture<'a, Outcome> {
         async move {
             let Some(tokens) = self.tokens.upgrade() else {
+                let agent_caller = self.caller_for(caller).await;
+                self.tools.record_refusal(&agent_caller, tool, Code::DatabaseAgentRefused);
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
             let Some(mut rev) = tokens.revocation(caller) else {
+                let agent_caller = self.caller_for(caller).await;
+                self.tools.record_refusal(&agent_caller, tool, Code::DatabaseAgentRefused);
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
             let agent_caller = self.caller_for(caller).await;

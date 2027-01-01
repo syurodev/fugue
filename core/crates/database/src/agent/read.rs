@@ -1,5 +1,6 @@
 //! Extended-protocol portal reading, error/notice masking, row formatting, and caps for agent reads.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use fugue_platform::errcode::Code;
@@ -10,8 +11,8 @@ use tokio_util::bytes::BytesMut;
 use super::plan::{inspect_plan, PlanVerdict};
 use super::policy::{AgentLimits, AGENT_BATCH_MAX_ROWS, AGENT_CLOSE_TIMEOUT, AGENT_MAX_MESSAGE_BYTES, REFUSE_SENSITIVE_ERROR};
 use super::redact::{
-    cell_raw_text, cut_masked_cell, fit_first_row, json_cost, lineage_overflow_note, mask_text, redacted_column, sensitive_mask,
-    AgentTextMask,
+    agent_pattern_valid, cell_raw_text, cut_masked_cell, fit_first_row, json_cost, lineage_overflow_note, mask_text, redacted_column,
+    sensitive_mask, AgentTextMask, NOTE_MALFORMED_PATTERN,
 };
 use super::sources::{resolve_agent_sources, AgentColumnSource};
 use super::{AgentColumn, AgentError, AgentResult};
@@ -127,10 +128,18 @@ fn collect_notices(notices: &[String], truncated: &[bool], mask: Option<&AgentTe
         .collect()
 }
 
-pub(super) async fn read_portal_result(stream: &mut DbStream, state: &mut PgSessionState, sql: &str, rctx: &ReadCtx<'_>) -> PortalOutcome {
+pub(super) async fn read_portal_result(
+    stream: &mut DbStream,
+    state: &mut PgSessionState,
+    sql: &str,
+    rctx: &ReadCtx<'_>,
+    stmt_sent: &AtomicBool,
+) -> PortalOutcome {
     let hide = !rctx.conn.settings.sensitive_columns.is_empty();
+    let malformed = rctx.conn.settings.sensitive_columns.iter().any(|p| !agent_pattern_valid(p));
     let mut res = AgentResult { total_rows: -1, ..AgentResult::default() };
 
+    stmt_sent.store(true, Ordering::Release);
     let plan_verdict = if hide && !rctx.explain && !rctx.is_show {
         match inspect_plan(stream, state, rctx.lease, rctx.conn, sql, rctx.password).await {
             Ok(v) => v,
@@ -139,6 +148,8 @@ pub(super) async fn read_portal_result(stream: &mut DbStream, state: &mut PgSess
                 return PortalOutcome { result: res, capped: false };
             }
         }
+    } else if malformed {
+        PlanVerdict { redact_all: true, note: Some(NOTE_MALFORMED_PATTERN) }
     } else {
         PlanVerdict::default()
     };
@@ -157,7 +168,7 @@ pub(super) async fn read_portal_result(stream: &mut DbStream, state: &mut PgSess
     } else {
         vec![AgentColumnSource::default(); reader.columns.len()]
     };
-    let overflow = plan_verdict.lineage_overflow || sources.iter().any(|s| s.lineage_overflow);
+    let overflow = sources.iter().any(|s| s.lineage_overflow);
     let masks = if plan_verdict.redact_all { vec![true; reader.columns.len()] } else { sensitive_mask(rctx.conn, &sources, rctx.explain) };
     let mut used = 0usize;
     for col in &reader.columns {
@@ -167,7 +178,9 @@ pub(super) async fn read_portal_result(stream: &mut DbStream, state: &mut PgSess
     }
 
     let stop = fetch_rows(stream, state, &mut reader, rctx, &masks, &mut used, &mut res).await;
-    if overflow {
+    if let Some(note) = plan_verdict.note {
+        res.note = Some(note.to_owned());
+    } else if overflow {
         res.note = Some(lineage_overflow_note().to_owned());
     }
     if stop == StopReason::Capped {
@@ -246,6 +259,9 @@ async fn fetch_rows(
                 }
                 Ok(NextRow::Oversized) => {
                     res.truncated = true;
+                    if res.rows.is_empty() && res.note.is_none() {
+                        res.note = Some(NOTE_FIRST_ROW_TOO_WIDE.to_owned());
+                    }
                     return StopReason::Capped;
                 }
                 Ok(NextRow::Suspended) => break,

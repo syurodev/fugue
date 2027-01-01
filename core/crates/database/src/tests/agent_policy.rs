@@ -161,21 +161,30 @@ fn sensitive_mask_fail_closed_lineage_rules() {
     );
     assert_eq!(sensitive_mask(&conn, &[clean], true), vec![true]);
 
-    // Item 5: malformed patterns mask every column on the agent path.
-    for bad in ["users.email", "email", "a.b.c.d", " public.users.email", "public.users.email ", "public..email"] {
+    // Item 5 / round 2 item 2: malformed patterns (including per-part spaces) mask every column.
+    for bad in [
+        "users.email",
+        "email",
+        "a.b.c.d",
+        " public.users.email",
+        "public.users.email ",
+        "public.users. email",
+        "public . users . email",
+        "public..email",
+    ] {
         assert!(!agent_pattern_valid(bad), "pattern should be invalid: {bad:?}");
         let bad_conn = pg_conn(vec![bad]);
         let safe = src("public", "other", "id", "r");
         assert_eq!(sensitive_mask(&bad_conn, &[safe], false), vec![true], "bad pattern must fail closed: {bad:?}");
     }
 
-    // Save trims leading/trailing whitespace and rejects whitespace-only entries.
+    // Save trims each part, drops whitespace-only entries, and keeps empty "" rejected for Go parity.
     let mut trimmed = draft("trim-test");
-    trimmed.settings.sensitive_columns = vec![" public.users.email ".to_owned()];
+    trimmed.settings.sensitive_columns = vec![" public . users . email ".to_owned(), "   ".to_owned()];
     assert_eq!(normalize(&trimmed).unwrap().settings.sensitive_columns, vec!["public.users.email".to_owned()]);
-    let mut ws_only = draft("ws-only");
-    ws_only.settings.sensitive_columns = vec!["   ".to_owned()];
-    assert!(normalize(&ws_only).is_err());
+    let mut empty_entry = draft("empty-entry");
+    empty_entry.settings.sensitive_columns = vec!["".to_owned()];
+    assert!(normalize(&empty_entry).is_err());
 }
 
 #[test]
@@ -208,6 +217,18 @@ fn plan_json_walker_enforces_operator_allow_list() {
     ]}}]"#;
     let p = evaluate_plan_json(partitioned).unwrap();
     assert!(!p.has_disallowed && !p.has_duplicate_scan && p.scans.len() == 2);
+
+    // Round 2 item 1: Foreign Scan is tracked as a scan; unnamed Foreign Scan & Custom Scan set has_unnameable_scan.
+    let fscan = r#"[{"Plan":{"Node Type":"Foreign Scan","Schema":"public","Relation Name":"ft_secret"}}]"#;
+    let fc = evaluate_plan_json(fscan).unwrap();
+    assert_eq!(fc.scans, vec![("public".to_owned(), "ft_secret".to_owned())]);
+    assert!(!fc.has_unnameable_scan);
+
+    let fjoin = r#"[{"Plan":{"Node Type":"Foreign Scan"}}]"#;
+    assert!(evaluate_plan_json(fjoin).unwrap().has_unnameable_scan);
+
+    let custom = r#"[{"Plan":{"Node Type":"Custom Scan","Custom Plan Provider":"ext"}}]"#;
+    assert!(evaluate_plan_json(custom).unwrap().has_unnameable_scan);
 
     assert!(evaluate_plan_json("not json").is_none());
     assert!(evaluate_plan_json("[{}]").is_none());

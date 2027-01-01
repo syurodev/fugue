@@ -4,6 +4,7 @@
 
 mod exec;
 mod plan;
+mod plan_io;
 mod policy;
 mod read;
 mod redact;

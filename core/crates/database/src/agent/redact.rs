@@ -14,20 +14,21 @@ pub type AgentTextMask = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 const HASH_PLACEHOLDER: &str = "[secret:credential-hash]";
 const LINEAGE_OVERFLOW_NOTE: &str = "some columns were redacted because the table has more than 256 inheritance or partition relatives";
+pub(crate) const NOTE_MALFORMED_PATTERN: &str =
+    "a sensitive-column pattern on this connection is not schema.table.column, so every column is hidden";
 
 pub(crate) fn lineage_overflow_note() -> &'static str {
     LINEAGE_OVERFLOW_NOTE
 }
 
 /// Returns whether a stored sensitive-column pattern has exactly three non-empty dot-separated
-/// parts with no surrounding whitespace.
+/// parts with no surrounding whitespace on any part.
 pub(crate) fn agent_pattern_valid(pat: &str) -> bool {
-    if pat != pat.trim() {
-        return false;
-    }
     let mut segs = pat.split('.');
     match (segs.next(), segs.next(), segs.next(), segs.next()) {
-        (Some(s), Some(t), Some(c), None) => !s.is_empty() && !t.is_empty() && !c.is_empty(),
+        (Some(s), Some(t), Some(c), None) => {
+            !s.is_empty() && !t.is_empty() && !c.is_empty() && s == s.trim() && t == t.trim() && c == c.trim()
+        }
         _ => false,
     }
 }

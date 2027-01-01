@@ -186,3 +186,80 @@ async fn a_call_that_waits_holds_no_place_of_the_run_and_takes_its_wait_with_it(
     assert!(revoked.await.is_err());
     assert_eq!(sent(), 1);
 }
+
+#[derive(Default)]
+struct GuardGroup {
+    refused: Mutex<Vec<(&'static str, fugue_platform::errcode::Code)>>,
+    started: tokio::sync::Notify,
+    cancelled: tokio::sync::Notify,
+}
+
+impl ToolGroup for GuardGroup {
+    fn tools(&self) -> Vec<Tool> {
+        vec![Tool { name: NAME, description: "Guard".to_owned(), input_schema: r#"{"type":"object"}"# }]
+    }
+
+    fn available(&self, _role: &str) -> bool {
+        true
+    }
+
+    fn arguments_limit(&self, _tool: &str) -> usize {
+        4
+    }
+
+    fn on_refused<'a>(&'a self, _caller: &'a SessionBinding, tool: &'static str, code: fugue_platform::errcode::Code) -> BoxFuture<'a, ()> {
+        self.refused.lock().unwrap().push((tool, code));
+        async {}.boxed()
+    }
+
+    fn call<'a>(
+        &'a self,
+        _caller: &'a SessionBinding,
+        _tool: &'static str,
+        _arguments: Vec<u8>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
+        async move {
+            self.started.notify_waiters();
+            cancel.cancelled().await;
+            self.cancelled.notify_waiters();
+            Outcome { text: "cancelled".to_owned(), is_error: true, later: None, sent: None }
+        }
+        .boxed()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn group_refusal_calls_on_refused_and_drop_cancels_token() {
+    let host = Host::start().await;
+    let group = Arc::new(GuardGroup::default());
+    host.service.tokens().groups().add(Arc::clone(&group) as Arc<dyn ToolGroup>);
+    let (_, token) = started(&host, "start-1", PID).await;
+    let served = Served::over(&host);
+    served.attach(1, &token, Some(PID)).await.unwrap();
+    let ctx = served.connection(1, Some(PID));
+
+    // Item 14: oversized arguments through real call_tool -> call_group invoke on_refused.
+    let big = pb::CallToolRequest { name: NAME.to_owned(), arguments: b"12345".to_vec(), ..Default::default() };
+    let err = served.tools.call_tool(ctx, big).await.unwrap_err();
+    assert_eq!(err.code(), ErrorCode::InvalidArgument);
+    assert_eq!(*group.refused.lock().unwrap(), vec![(NAME, fugue_platform::errcode::Code::InvalidArgument)]);
+
+    // Item 13: dropping the real call_tool -> call_group future cancels the passed token.
+    let ok = pb::CallToolRequest { name: NAME.to_owned(), arguments: b"ok".to_vec(), ..Default::default() };
+    let cancel_wait = group.cancelled.notified();
+    tokio::pin!(cancel_wait);
+    cancel_wait.as_mut().enable();
+    {
+        let start_wait = group.started.notified();
+        tokio::pin!(start_wait);
+        start_wait.as_mut().enable();
+        let fut = served.tools.call_tool(ctx, ok);
+        tokio::pin!(fut);
+        tokio::select! {
+            _ = &mut fut => panic!("call_group returned before drop"),
+            () = start_wait => {}
+        }
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(2), cancel_wait).await.unwrap();
+}

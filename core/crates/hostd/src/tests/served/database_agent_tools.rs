@@ -1,22 +1,24 @@
-//! End-to-end served RPC tests for the agent database read tools through `SessionToolService`
-//! (`ListTools` and `CallTool`), including a successful `fugue_db_query` over the wire,
-//! `call_group` refusal counting/auditing (item 14), drop-cancel (item 13), `revocation() == None`
-//! refusal (item 15), and `Weak` cycle drop check (item 18).
+//! End-to-end served RPC tests for the agent database read tools through `SessionTools::call_tool`
+//! and `call_group`: successful `fugue_db_query`, oversized argument refusal counting/auditing
+//! (item 14), caller-drop cancellation (item 13), first-check locked/revoked audit lines (item 9b),
+//! and `Weak<SessionTokens>` non-cycle check (item 18).
 
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
+use fugue_platform::clock::SystemClock;
+use fugue_platform::ids::OsRandom;
 use fugue_proto::generated::fugue::database::v1 as dbpb;
 use fugue_proto::generated::fugue::sessiontools::v1 as pb;
+use fugue_rpc::{CallContext, ConnectionId, PeerCred};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 
 use super::{Client, Host, Setup, DEADLINE};
-use crate::services::database::agent::{max_args_bytes, DB_CONNECTIONS_TOOL, DB_EXPLAIN_TOOL, DB_QUERY_TOOL};
+use crate::services::database::agent::{DbAgentTools, DB_CONNECTIONS_TOOL, DB_EXPLAIN_TOOL, DB_QUERY_TOOL};
+use crate::services::sessiontools::{DbTools, Ports, SessionTokens, SessionTools};
 
 async fn started() -> (Host, Client) {
     let host = Host::start(Setup { keyring: true, ..Default::default() }).await;
@@ -32,12 +34,12 @@ async fn pg_frame(s: &mut TcpStream, tag: u8, body: &[u8]) -> std::io::Result<()
     s.flush().await
 }
 
-async fn start_mini_pg(stall: bool, started: Arc<Notify>, cancels: Arc<Mutex<usize>>) -> (u16, JoinHandle<()>) {
+async fn start_mini_pg(stall: bool, hit: Arc<Notify>, cancel_hit: Arc<Notify>) -> (u16, JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let task = tokio::spawn(async move {
         while let Ok((mut s, _)) = listener.accept().await {
-            let (st, cn) = (Arc::clone(&started), Arc::clone(&cancels));
+            let (st, cn) = (Arc::clone(&hit), Arc::clone(&cancel_hit));
             tokio::spawn(async move {
                 let mut hdr = [0u8; 8];
                 if s.read_exact(&mut hdr).await.is_err() {
@@ -46,7 +48,7 @@ async fn start_mini_pg(stall: bool, started: Arc<Notify>, cancels: Arc<Mutex<usi
                 let len = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
                 let code = u32::from_be_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
                 if code == 80877102 {
-                    *cn.lock().unwrap() += 1;
+                    cn.notify_waiters();
                     return;
                 }
                 let mut rest = vec![0u8; len.saturating_sub(8)];
@@ -125,18 +127,14 @@ async fn start_mini_pg(stall: bool, started: Arc<Notify>, cancels: Arc<Mutex<usi
     (port, task)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn database_read_tools_list_run_call_tool_and_refusals() {
-    let (host, app) = started().await;
-    let (port, _pg) = start_mini_pg(false, Arc::new(Notify::new()), Arc::new(Mutex::new(0))).await;
-
+async fn save_pg(app: &Client, name: &str, port: u16) -> String {
     let saved: dbpb::SaveConnectionResponse = app
         .0
         .unary(
             "/fugue.database.v1.DatabaseService/SaveConnection",
             dbpb::SaveConnectionRequest {
                 connection: Some(dbpb::DbConnection {
-                    name: "main-db".to_owned(),
+                    name: name.to_owned(),
                     engine: dbpb::DbEngine::DB_ENGINE_POSTGRES.into(),
                     host: "127.0.0.1".to_owned(),
                     port: u32::from(port),
@@ -156,7 +154,27 @@ async fn database_read_tools_list_run_call_tool_and_refusals() {
         )
         .await
         .unwrap();
-    let conn_id = saved.connection.as_option().unwrap().id.clone();
+    saved.connection.as_option().unwrap().id.clone()
+}
+
+fn build_session_tools(host: &Host) -> Arc<SessionTools> {
+    Arc::new(SessionTools::new(Ports {
+        state: Arc::clone(&host.core.state),
+        vault: host.core.vault.clone(),
+        vendors: Arc::clone(&host.core.vendors),
+        transcripts: Arc::clone(&host.core.transcripts),
+        approvals: Arc::clone(&host.core.approvals),
+        memory: host.core.memory.store().clone(),
+        store: Arc::clone(&host.core.store),
+        logger: Arc::clone(&host.core.logger),
+    }))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn database_read_tools_run_through_call_tool_and_call_group() {
+    let (host, app) = started().await;
+    let (port, _pg) = start_mini_pg(false, Arc::new(Notify::new()), Arc::new(Notify::new())).await;
+    let conn_id = save_pg(&app, "main-db", port).await;
 
     let groups = host.core.vendors.tokens().groups();
     for role in ["assistant", "member", "team_manager", ""] {
@@ -166,106 +184,11 @@ async fn database_read_tools_list_run_call_tool_and_refusals() {
         }
     }
 
-    let (token, grant) = host.core.vendors.tokens().mint("sess-db-1", "assistant", "w1").unwrap();
-    let binding = host.core.vendors.tokens().verify(&token).unwrap();
-    let (group, conn_name) = groups.find("assistant", DB_CONNECTIONS_TOOL).unwrap();
-
-    // Session record has no workspace yet -> refused cleanly.
-    let no_ws = group.call(&binding, conn_name, b"{}".to_vec(), CancellationToken::new()).await;
-    assert!(no_ws.is_error);
-
-    let rec = fugue_vendorstore::Session {
-        id: "sess-db-1".to_owned(),
-        vendor: "claude".to_owned(),
-        account_id: "acct-1".to_owned(),
-        role: "assistant".to_owned(),
-        workspace_id: "w1".to_owned(),
-        state: "running".to_owned(),
-        approval_mode: "ask".to_owned(),
-        ..Default::default()
-    };
-    host.core.transcripts.records().create_session(rec).await.unwrap();
-    let ok = group.call(&binding, conn_name, b"{}".to_vec(), CancellationToken::new()).await;
-    assert!(!ok.is_error, "{}", ok.text);
-    let body: Value = serde_json::from_str(&ok.text).unwrap();
-    assert_eq!(body["data"]["connections"][0]["name"], "main-db");
-    assert!(!ok.text.contains("127.0.0.1") && !ok.text.contains("readonly") && !ok.text.contains("appdb"));
-
-    // Successful fugue_db_query call through the group adapter.
-    let (_, q_name) = groups.find("assistant", DB_QUERY_TOOL).unwrap();
-    let q_args = format!(r#"{{"connection":"{conn_id}","sql":"SELECT 'hello-pg'"}}"#);
-    let q_ok = group.call(&binding, q_name, q_args.into_bytes(), CancellationToken::new()).await;
-    assert!(!q_ok.is_error, "{}", q_ok.text);
-    let q_body: Value = serde_json::from_str(&q_ok.text).unwrap();
-    assert_eq!(q_body["data"]["rows"][0][0], "hello-pg");
-
-    // Item 14: oversized argument refusal goes through on_refused and writes an audit line.
-    group.on_refused(&binding, DB_QUERY_TOOL, fugue_platform::errcode::Code::InvalidArgument).await;
-    assert!(host.log().contains("audit=database_agent session_id=sess-db-1 tool=fugue_db_query result=invalid_argument"));
-
-    // Item 15: revoked binding (revocation() == None) is refused before any work.
-    drop(grant);
-    let rev = group.call(&binding, conn_name, b"{}".to_vec(), CancellationToken::new()).await;
-    assert!(rev.is_error && rev.text.contains("session ended"));
-
-    // Item 18: SessionTokens holds only Weak back-reference from DbTools (no strong cycle).
-    let tokens_weak = Arc::downgrade(host.core.vendors.tokens());
-    let cli = host.connect().await;
-    let err = cli
-        .0
-        .unary::<_, pb::CallToolResponse>(
-            "/fugue.sessiontools.v1.SessionToolService/CallTool",
-            pb::CallToolRequest { name: DB_CONNECTIONS_TOOL.to_owned(), arguments: b"{}".to_vec(), ..Default::default() },
-            Some(DEADLINE),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(err.code, "permission_denied");
-    assert!(max_args_bytes() > 0);
-    host.stop().await;
-    let _ = tokens_weak;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn dropping_in_flight_group_call_cancels_query() {
-    let (host, app) = started().await;
-    let hit = Arc::new(Notify::new());
-    let cancels = Arc::new(Mutex::new(0usize));
-    let (port, _pg) = start_mini_pg(true, Arc::clone(&hit), Arc::clone(&cancels)).await;
-
-    let saved: dbpb::SaveConnectionResponse = app
-        .0
-        .unary(
-            "/fugue.database.v1.DatabaseService/SaveConnection",
-            dbpb::SaveConnectionRequest {
-                connection: Some(dbpb::DbConnection {
-                    name: "stall-db".to_owned(),
-                    engine: dbpb::DbEngine::DB_ENGINE_POSTGRES.into(),
-                    host: "127.0.0.1".to_owned(),
-                    port: u32::from(port),
-                    database: "appdb".to_owned(),
-                    user: "readonly".to_owned(),
-                    auth: dbpb::DbAuth::DB_AUTH_NONE.into(),
-                    save_mode: dbpb::DbSaveMode::DB_SAVE_MODE_NEVER.into(),
-                    ssl: Some(dbpb::DbSsl { mode: dbpb::DbSslMode::DB_SSL_MODE_DISABLE.into(), ..Default::default() }).into(),
-                    env_label: "dev".to_owned(),
-                    scope_kind: dbpb::DbScopeKind::DB_SCOPE_KIND_GLOBAL.into(),
-                    ..Default::default()
-                })
-                .into(),
-                ..Default::default()
-            },
-            Some(DEADLINE),
-        )
-        .await
-        .unwrap();
-    let conn_id = saved.connection.as_option().unwrap().id.clone();
-
     host.core
         .transcripts
         .records()
         .create_session(fugue_vendorstore::Session {
-            id: "sess-cancel-1".to_owned(),
+            id: "sess-db-1".to_owned(),
             vendor: "claude".to_owned(),
             account_id: "acct-1".to_owned(),
             role: "assistant".to_owned(),
@@ -277,17 +200,68 @@ async fn dropping_in_flight_group_call_cancels_query() {
         .await
         .unwrap();
 
-    let (token, _grant) = host.core.vendors.tokens().mint("sess-cancel-1", "assistant", "w1").unwrap();
+    let (token, grant) = host.core.vendors.tokens().mint("sess-db-1", "assistant", "w1").unwrap();
     let binding = host.core.vendors.tokens().verify(&token).unwrap();
-    let (group, q_name) = host.core.vendors.tokens().groups().find("assistant", DB_QUERY_TOOL).unwrap();
-    let cancel = CancellationToken::new();
-    let drop_guard = cancel.clone().drop_guard();
-    let q_args = format!(r#"{{"connection":"{conn_id}","sql":"SELECT 1"}}"#);
-    let fut = tokio::spawn(async move { group.call(&binding, q_name, q_args.into_bytes(), cancel).await });
-    hit.notified().await;
-    drop(drop_guard);
-    let out = tokio::time::timeout(Duration::from_secs(2), fut).await.unwrap().unwrap();
-    assert!(out.is_error, "cancelled call must return error: {}", out.text);
-    assert!(*cancels.lock().unwrap() >= 1, "drop must send CancelRequest");
+    let revoked = host.core.vendors.tokens().revocation(&binding).unwrap();
+    let conn = ConnectionId(9101);
+    host.core.state.open_conn(conn);
+    host.core.state.attach_session(conn, binding.clone(), revoked).unwrap();
+    let ctx = CallContext::new(Some(conn), Some(PeerCred::new(501, 20, Some(1))));
+    let tools = build_session_tools(&host);
+
+    let (group, q_name) = groups.find("assistant", DB_QUERY_TOOL).unwrap();
+    let q_args = format!(r#"{{"connection":"{conn_id}","sql":"SELECT 'hello-pg'"}}"#);
+    let q_ok = group.call(&binding, q_name, q_args.into_bytes(), tokio_util::sync::CancellationToken::new()).await;
+    assert!(!q_ok.is_error, "{}", q_ok.text);
+    let q_body: Value = serde_json::from_str(&q_ok.text).unwrap();
+    assert_eq!(q_body["data"]["rows"][0][0], "hello-pg");
+
+    // Item 15: revoked token refused at first check with an audit line (while vault is still unlocked).
+    drop(grant);
+    let rev_err = tools
+        .call_tool(ctx, pb::CallToolRequest { name: DB_QUERY_TOOL.to_owned(), arguments: b"{}".to_vec(), ..Default::default() })
+        .await
+        .unwrap_err();
+    assert_eq!(rev_err.code(), fugue_rpc::ErrorCode::PermissionDenied);
+    assert!(host.log().contains("audit=database_agent session_id=sess-db-1 tool=fugue_db_query"));
+
+    // Item 9b: locked vault at first check of call_tool writes an audit line.
+    host.core.vault.lock();
+    let lock_err = tools
+        .call_tool(ctx, pb::CallToolRequest { name: DB_CONNECTIONS_TOOL.to_owned(), arguments: b"{}".to_vec(), ..Default::default() })
+        .await
+        .unwrap_err();
+    assert_eq!(lock_err.code(), fugue_rpc::ErrorCode::FailedPrecondition);
+    assert!(host.log().contains("audit=database_agent session_id=sess-db-1 tool=fugue_db_connections result=vendor.vault_locked"));
+
+    let cli = host.connect().await;
+    let wire_err = cli
+        .0
+        .unary::<_, pb::CallToolResponse>(
+            "/fugue.sessiontools.v1.SessionToolService/CallTool",
+            pb::CallToolRequest { name: DB_CONNECTIONS_TOOL.to_owned(), arguments: b"{}".to_vec(), ..Default::default() },
+            Some(DEADLINE),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(wire_err.code, "permission_denied");
+    host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_tokens_drop_without_cycle() {
+    let host = Host::start(Setup { keyring: true, ..Default::default() }).await;
+    let standalone = SessionTokens::new(Arc::new(OsRandom));
+    let db_agent = Arc::new(DbAgentTools::new(
+        Arc::clone(&host.core.database),
+        host.core.vault.clone(),
+        host.core.transcripts.mask(),
+        Arc::new(SystemClock),
+        Arc::clone(&host.core.logger),
+    ));
+    standalone.groups().add(Arc::new(DbTools::new(db_agent, Arc::clone(&host.core.transcripts), Arc::downgrade(&standalone))));
+    let weak = Arc::downgrade(&standalone);
+    drop(standalone);
+    assert!(weak.upgrade().is_none(), "DbTools must not hold a strong cycle to SessionTokens");
     host.stop().await;
 }

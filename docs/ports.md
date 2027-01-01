@@ -2368,14 +2368,21 @@ Agent database read tools (FUG-731, part A):
     `current_user` and `session_user` for direct superuser, superuser role membership, and the
     four privileged server roles.
   - When a connection has sensitive patterns, the host runs `EXPLAIN (VERBOSE, FORMAT JSON)` in a
-    savepoint inside the same `READ ONLY` transaction before executing a query (never returned).
-    If any scanned relation or its inheritance/partition family (including ancestors of
-    descendants) holds a sensitive column, values are shown only when the plan reads that single
-    relation family through allow-listed operators; joins, duplicate scans, subplans, unknown
-    nodes, failed/unparseable plans, or malformed stored patterns redact every column. This does
-    not cover a server function that reads sensitive data internally.
-  - `Save` trims sensitive-column pattern entries; the agent path treats any pattern without
-    three non-empty dot-separated parts (or surrounding whitespace) as matching every column.
+    savepoint inside the same `READ ONLY` transaction before executing a query (never returned,
+    read without the 64 KiB cell cap up to 2 MiB and 256 scanned relations). `Foreign Scan` is
+    checked against the patterns like other scans; if a node reads a relation the walker cannot
+    name (such as a pushed-down foreign join or `Custom Scan`) and any pattern is set, every column
+    is redacted. If any scanned relation or its inheritance/partition family (including ancestors
+    of descendants) holds a sensitive column, values are shown only when the plan reads that
+    single relation family through allow-listed operators; joins, duplicate scans, subplans,
+    unknown nodes, failed/unparseable plans, or malformed stored patterns redact every column.
+    Each refusal cause (malformed pattern, plan over 2 MiB, more than 256 relations, lineage over
+    256) adds a fixed note without echoing the pattern. This does not cover a server function
+    that reads sensitive data internally. A materialized view copied from a sensitive table has no
+    inheritance link to the base table, so sensitive-column patterns must also name the copy.
+  - `Save` trims each dot-separated part of sensitive-column pattern entries and drops entries
+    that become blank; the agent path treats any pattern without three non-empty parts with no
+    surrounding spaces as matching every column.
   - The whole serialized JSON response (including columns, types, notices, and envelope) is
     bounded to 32 KiB; when the row or byte cap stops reading, the host drops the single-use
     connection and sends `CancelRequest` instead of draining.
