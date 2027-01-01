@@ -10,7 +10,7 @@ use super::*;
 use crate::frame::FrameInit;
 use crate::{grid_keys, sample_data};
 
-fn demo(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext) {
+pub(super) fn demo(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_component::init(cx);
         ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
@@ -30,7 +30,7 @@ fn demo(cx: &mut TestAppContext) -> (Entity<AppFrame>, &mut VisualTestContext) {
 }
 
 /// The active slot shows this session, as after a click on it in the sidebar.
-fn show(frame: &Entity<AppFrame>, session: &str, cx: &mut VisualTestContext) {
+pub(super) fn show(frame: &Entity<AppFrame>, session: &str, cx: &mut VisualTestContext) {
     frame.update(cx, |frame, cx| {
         let slot = frame.grid.active();
         assert!(frame.grid.set_session(slot, session));
@@ -39,13 +39,13 @@ fn show(frame: &Entity<AppFrame>, session: &str, cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
-fn press(cx: &mut VisualTestContext, rail: &'static str) {
+pub(super) fn press(cx: &mut VisualTestContext, rail: &'static str) {
     let at = cx.debug_bounds(rail).unwrap().center();
     cx.simulate_click(at, Modifiers::none());
     cx.run_until_parked();
 }
 
-fn workspace(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> String {
+pub(super) fn workspace(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> String {
     frame.read_with(cx, |frame, cx| frame.database.read(cx).workspace_id().to_owned())
 }
 

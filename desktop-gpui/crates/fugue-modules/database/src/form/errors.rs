@@ -85,6 +85,7 @@ impl Form {
     /// `part`, which is scrolled into view when the keyboard was sent to `field`.
     pub(super) fn at(&self, field: Field, part: impl IntoElement) -> AnyElement {
         let seek = (self.wanted == Some(field)).then(|| ui_kit::bring_into_view(self.scroll.clone(), self.reveal.clone()));
-        div().relative().w_full().min_w_0().child(part).children(seek).into_any_element()
+        let place = div().relative().w_full().min_w_0().debug_selector(move || super::general::control_id(field).to_string());
+        place.child(part).children(seek).into_any_element()
     }
 }

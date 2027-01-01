@@ -1,8 +1,10 @@
-//! The Database module: the start screen of the Database slot, with the connections of the workspace, and the form
-//! of one connection with its test (FUG-530).
+//! The Database module: the connections of the workspace with their tree, in the sidebar (FUG-529), and the
+//! Database slot with the form of one connection and its test (FUG-530).
 //!
-//! - `DatabaseSlot` is an `Entity` that observes the store's `DatabaseStore`; it shows the list or the form, never
-//!   both, and never sees the host link or a wire type.
+//! - `DatabaseSlot` is an `Entity` that observes the store's `DatabaseStore`; it shows the start page or the form,
+//!   never both, and never sees the host link or a wire type.
+//! - `DatabaseTree` is the view the sidebar places. What opens in the slot it asks the window for (`TreeEvent`).
+//!   What it lists is made by pure functions with unit tests (`tree/build.rs`, `tree/catalog.rs`).
 //! - What is pure has unit tests and no GPUI: the draft and its rules (`draft`, `url`, `sending`), its validation
 //!   (`validate`), the schema filter (`schema_filter`) and the lines of a test (`steps`). An engine is a row of
 //!   `engines`.
@@ -11,10 +13,11 @@
 //! - A password is typed into a masked input and becomes a `SecretText` when sent; it is never in the draft.
 //!
 //! Purpose: draw what `fugue-store` holds for database connections and hand the user's gestures back to the store.
-//! Owner: the database module (FUG-530).
+//! Owner: the database module (FUG-529, FUG-530).
 //! Callers: `fugue-app`.
 
 mod chip;
+mod delete;
 mod draft;
 mod engines;
 mod fields;
@@ -25,8 +28,10 @@ mod sending;
 mod slot;
 mod start;
 mod steps;
+mod tree;
 mod url;
 mod validate;
 mod words;
 
-pub use slot::DatabaseSlot;
+pub use slot::{DatabaseSlot, SlotEvent};
+pub use tree::{DatabaseTree, TreeEvent, TreeTarget};

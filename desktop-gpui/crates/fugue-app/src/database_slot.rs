@@ -1,16 +1,32 @@
-//! The window's Database slot: it is told whether it is on screen, whether the app is locked and which workspace it
-//! was opened from (FUG-530).
+//! The window's Database slot and the tree of connections in its sidebar (FUG-529, FUG-530). Both are told which
+//! workspace they are for, whether they are on screen and whether the app is locked; what one asks of the other
+//! passes through here.
 
-use fugue_module_database::DatabaseSlot;
-use fugue_store::{SessionStore, SlotKind};
+use fugue_module_database::{DatabaseSlot, DatabaseTree, SlotEvent, TreeEvent, TreeTarget};
+use fugue_store::{DbNodeKey, Opened, SessionStore, SlotKind};
 use gpui::prelude::*;
-use gpui::{Context, Entity};
+use gpui::{Context, Entity, Window};
 
 use crate::frame::AppFrame;
+use crate::modules::Section;
 
-pub(crate) fn create(store: &Entity<SessionStore>, cx: &mut Context<AppFrame>) -> Entity<DatabaseSlot> {
+pub(crate) fn create(
+    store: &Entity<SessionStore>,
+    window: &mut Window,
+    cx: &mut Context<AppFrame>,
+) -> (Entity<DatabaseSlot>, Entity<DatabaseTree>) {
     let database = store.read(cx).database().clone();
-    cx.new(|cx| DatabaseSlot::new(database, cx))
+    let slot = cx.new(|cx| DatabaseSlot::new(database.clone(), cx));
+    let tree = cx.new(|cx| DatabaseTree::new(database, window, cx));
+    cx.subscribe_in(&tree, window, |this, _, event: &TreeEvent, window, cx| this.tree_asked(event, window, cx)).detach();
+    cx.subscribe_in(&slot, window, |this, _, event: &SlotEvent, window, cx| this.slot_told(event, window, cx)).detach();
+    // The row of the connection whose form is open is marked.
+    cx.observe(&slot, |this, slot, cx| {
+        let open = slot.read(cx).open_connection(cx);
+        this.database_tree.update(cx, |tree, cx| tree.set_marked(open, cx));
+    })
+    .detach();
+    (slot, tree)
 }
 
 impl AppFrame {
@@ -18,6 +34,59 @@ impl AppFrame {
     pub(crate) fn sync_modules(&mut self, cx: &mut Context<Self>) {
         self.sync_code(cx);
         self.sync_database(cx);
+    }
+
+    /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
+    pub(crate) fn tree_asked(&mut self, event: &TreeEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.database_forward(cx) {
+            return;
+        }
+        self.database.update(cx, |slot, cx| match event {
+            TreeEvent::New => slot.new_connection(window, cx),
+            TreeEvent::Edit(id) => slot.edit_connection(id.clone(), window, cx),
+            TreeEvent::Duplicate(id) => slot.duplicate_connection(id.clone(), window, cx),
+        });
+    }
+
+    /// Opens or focuses the slot for the workspace the sidebar shows. Unlike a press of the rail item, this does not
+    /// take the workspace of the session the person comes from.
+    fn database_forward(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.gated(cx) {
+            return false;
+        }
+        if let Some((id, _)) = self.database_workspace(cx) {
+            self.grid.set_database_workspace(&id);
+        }
+        if self.grid.open_kind(self.grid.active(), SlotKind::Database) == Opened::Refused {
+            return false;
+        }
+        self.database_opened(None, cx);
+        self.grid_changed(cx);
+        true
+    }
+
+    fn slot_told(&mut self, event: &SlotEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            SlotEvent::ShowConnections => {
+                let pointer = !window.last_input_was_keyboard();
+                let (was, was_open) = (self.section, self.sidebar_open);
+                self.section = Section::Database;
+                if !self.sidebar_open {
+                    self.toggle_sidebar(cx);
+                }
+                self.section_changed(pointer && was_open, was, cx);
+                self.sync_modules(cx);
+                cx.notify();
+            }
+            SlotEvent::Saved { workspace, id } => {
+                let target = TreeTarget::Node(DbNodeKey::Connection { id: id.clone() });
+                self.database_tree.update(cx, |tree, cx| {
+                    if tree.workspace_id() == workspace {
+                        tree.reveal(target, window, cx);
+                    }
+                });
+            }
+        }
     }
 
     fn sync_database(&mut self, cx: &mut Context<Self>) {
@@ -35,7 +104,10 @@ impl AppFrame {
             // This pass saved the layout before the modules were synced. Nothing is written when it did not change.
             self.save_layout(cx);
         }
-        self.database.update(cx, |slot, cx| slot.sync(open, locked, workspace, cx));
+        // One workspace for the slot and for the tree beside it.
+        let listed = self.sidebar_open && self.section == Section::Database;
+        self.database.update(cx, |slot, cx| slot.sync(open, listed, locked, workspace.clone(), cx));
+        self.database_tree.update(cx, |tree, cx| tree.sync(listed, locked, workspace, cx));
     }
 
     /// The workspace the slot was opened from, while the tree has it; else the active session's, else the one in view.
@@ -87,3 +159,7 @@ impl AppFrame {
 #[cfg(test)]
 #[path = "database_slot_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "database_sidebar_tests.rs"]
+mod sidebar_tests;

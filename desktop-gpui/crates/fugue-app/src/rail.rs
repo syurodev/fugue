@@ -11,7 +11,7 @@ use ui_kit::{icon_button, presence, sliding_wash, ButtonKind, ControlSize, Token
 use fugue_store::SlotKind;
 
 use crate::frame::AppFrame;
-use crate::modules::{has_view, press};
+use crate::modules::{command, has_view, press, Press};
 use ui_kit::{px, screen_px};
 
 /// As wide as its button: the frame's gap on both sides is all the room the rail needs.
@@ -73,12 +73,20 @@ pub(crate) fn rail_place(kind: SlotKind) -> Option<usize> {
 }
 
 impl AppFrame {
-    /// A rail item, or the palette command that stands for it (`modules::press` says what happens).
+    /// A rail item (`modules::press` says what happens).
     pub(crate) fn rail_pressed(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
+        self.take_press(kind, press(kind, self.section, self.sidebar_open, self.grid.active_kind()), cx);
+    }
+
+    /// The palette command that stands for a rail item.
+    pub(crate) fn rail_command(&mut self, kind: SlotKind, cx: &mut Context<Self>) {
+        self.take_press(kind, command(kind, self.section, self.sidebar_open, self.grid.active_kind()), cx);
+    }
+
+    fn take_press(&mut self, kind: SlotKind, next: Press, cx: &mut Context<Self>) {
         if self.gated(cx) || !has_view(kind) {
             return;
         }
-        let next = press(kind, self.section, self.sidebar_open, self.grid.active_kind());
         if next.section.has_view() {
             self.section = next.section;
         }
@@ -88,6 +96,8 @@ impl AppFrame {
         if next.open_slot {
             self.open_kind(kind, cx);
         }
+        // The sidebar may show another section now.
+        self.sync_modules(cx);
         cx.notify();
     }
 

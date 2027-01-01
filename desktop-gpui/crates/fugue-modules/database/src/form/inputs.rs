@@ -74,7 +74,7 @@ fn row(value: impl Into<String>, label: impl Into<SharedString>) -> Choice {
 }
 
 /// A secret's text, read from the input's own buffer into a `SecretText`: one copy, and no `String` of it.
-pub(super) fn secret_of(input: &Entity<InputState>, cx: &App) -> SecretText {
+pub(crate) fn secret_of(input: &Entity<InputState>, cx: &App) -> SecretText {
     let rope = input.read(cx).text();
     SecretText::from_chunks(rope.len(), rope.chunks())
 }

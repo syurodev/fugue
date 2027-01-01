@@ -239,7 +239,7 @@ pub(crate) static COMMANDS: [CommandSpec; 22] = [
         keywords: "sql tables connections",
         shortcut: None,
         enabled: |f| module(f, SlotKind::Database),
-        run: |frame, cx| frame.rail_pressed(SlotKind::Database, cx),
+        run: |frame, cx| frame.rail_command(SlotKind::Database, cx),
     },
     CommandSpec {
         id: "open-api",

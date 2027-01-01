@@ -39,7 +39,7 @@ impl Section {
     /// True for a section this version can draw; the others are never selected, so a module whose slot comes before its
     /// sidebar leaves the sidebar as it is.
     pub(crate) fn has_view(self) -> bool {
-        matches!(self, Self::Sessions)
+        matches!(self, Self::Sessions | Self::Database)
     }
 }
 
@@ -52,18 +52,24 @@ pub(crate) struct Press {
     pub(crate) open_slot: bool,
 }
 
-/// The press of the rail item of `kind` (the palette's "Open" commands press it too). As in Electron, Sessions switches
-/// the sidebar and hides it when pressed again; it also brings its slot forward, so it hides the sidebar only when a
-/// Session slot is already the active one.
+/// The press of the rail item of `kind`. As in Electron, an item with a sidebar section shows it and brings its slot
+/// forward; pressed again while that slot is the active one and the sidebar shows the section, it hides the sidebar.
 pub(crate) fn press(kind: SlotKind, section: Section, sidebar_open: bool, active: SlotKind) -> Press {
-    let own = Section::of(kind);
-    let same = own == Some(section) && sidebar_open;
-    match own {
-        Some(Section::Sessions) => {
-            let hide = same && active == SlotKind::Session;
-            Press { section: Section::Sessions, sidebar_open: !hide, open_slot: !hide }
+    match Section::of(kind) {
+        Some(own) if own.has_view() => {
+            let hide = own == section && sidebar_open && active == kind;
+            Press { section: own, sidebar_open: !hide, open_slot: !hide }
         }
-        _ => Press { section: own.unwrap_or(section), sidebar_open, open_slot: true },
+        own => Press { section: own.unwrap_or(section), sidebar_open, open_slot: true },
+    }
+}
+
+/// The palette's "Open" command: a press of the item that never hides anything.
+pub(crate) fn command(kind: SlotKind, section: Section, sidebar_open: bool, active: SlotKind) -> Press {
+    let next = press(kind, section, sidebar_open, active);
+    match next.open_slot {
+        true => next,
+        false => Press { sidebar_open: true, open_slot: true, ..next },
     }
 }
 

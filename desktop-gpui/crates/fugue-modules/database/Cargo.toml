@@ -1,6 +1,6 @@
 [package]
 name = "fugue-module-database"
-description = "Database module views: the start screen of the Database slot and the connection form with its test (FUG-530)"
+description = "Database module views: the connections and their tree, and the connection form with its test (FUG-529, FUG-530)"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -11,6 +11,9 @@ fugue-store.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
+
+[dev-dependencies]
+fugue-store = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

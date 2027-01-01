@@ -37,3 +37,17 @@ fn the_modules_with_a_view_are_the_ones_built() {
     assert!(built.into_iter().all(has_view));
     assert!(![SlotKind::Api, SlotKind::Memory].into_iter().any(has_view));
 }
+
+#[test]
+fn database_shows_its_sidebar_and_hides_it_when_pressed_again_in_its_slot() {
+    use SlotKind::{Database, Inbox};
+    let shown = Press { section: Section::Database, sidebar_open: true, open_slot: true };
+    let hidden = Press { section: Section::Database, sidebar_open: false, open_slot: false };
+    assert_eq!(press(Database, Section::Sessions, true, Database), shown, "another section shows");
+    assert_eq!(press(Database, Section::Database, true, Inbox), shown, "its slot comes forward first");
+    assert_eq!(press(Database, Section::Database, true, Database), hidden);
+    assert_eq!(press(Database, Section::Database, false, Database), shown, "a hidden sidebar comes back");
+    // The palette's command hides nothing.
+    assert_eq!(command(Database, Section::Database, true, Database), shown);
+    assert_eq!(command(Database, Section::Sessions, false, Inbox), shown);
+}

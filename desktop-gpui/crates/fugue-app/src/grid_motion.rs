@@ -152,7 +152,10 @@ impl AppFrame {
         let pointer = !window.last_input_was_keyboard();
         self.wash_slides.set(pointer);
         let lead = self.grid.active();
+        let (was, was_open) = (self.section, self.sidebar_open);
         self.travel(pointer, lead, window, cx, change);
+        // A sidebar that opens or closes slides; one that stays open and changes what it shows swaps.
+        self.section_changed(pointer && was_open && self.sidebar_open, was, cx);
     }
 
     /// Where the model has the slots in the area as it was last laid out, beside the sidebar when it is open. Both widths

@@ -1,11 +1,16 @@
-//! What a database engine is to the form: one row of a table. The views and the draft ask the row and never
-//! compare an engine's name, so a new engine is a new row.
+//! What a database engine is to the form and the tree: one row of a table. The views and the draft ask the row
+//! and never compare an engine's name, so a new engine is a new row.
 
 use fugue_store::DbEngine;
+use gpui_kit_assets::IconName as Lucide;
 
 pub struct Engine {
     pub id: DbEngine,
     pub label: &'static str,
+    /// The mark of a connection in the tree.
+    pub icon: Lucide,
+    /// The tree has databases between a connection and its schemas.
+    pub database_level: bool,
     pub default_port: u32,
     /// The scheme a read URL is shown with.
     pub url_scheme: &'static str,
@@ -24,6 +29,8 @@ pub const ENGINES: &[Engine] = &[
     Engine {
         id: DbEngine::Postgres,
         label: "PostgreSQL",
+        icon: Lucide::Database,
+        database_level: true,
         default_port: 5432,
         url_scheme: "postgresql",
         url_ssl_param: Some("sslmode"),
@@ -36,6 +43,8 @@ pub const ENGINES: &[Engine] = &[
     Engine {
         id: DbEngine::MySql,
         label: "MySQL",
+        icon: Lucide::Cylinder,
+        database_level: false,
         default_port: 3306,
         url_scheme: "mysql",
         url_ssl_param: None,

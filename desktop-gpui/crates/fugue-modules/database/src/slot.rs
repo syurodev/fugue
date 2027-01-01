@@ -1,13 +1,13 @@
-//! `DatabaseSlot`: which page the slot shows, the list or one connection's form, and the change from one to the
-//! other. It asks for the list when the slot is open and the app is not locked.
+//! `DatabaseSlot`: which page the slot shows, the start page or one connection's form, and the change from one to
+//! the other. The connections themselves are in the sidebar (`tree`), which asks this slot to open forms. The list
+//! is read when the slot is open and the app is not locked.
 
-use fugue_store::{DatabaseStore, DbStatus};
+use fugue_store::{DatabaseEvent, DatabaseStore, DbStatus};
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Context, Entity, FocusHandle, Render, SharedString, Subscription, Window};
+use gpui::{div, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Render, SharedString, Subscription, Window};
 use ui_kit::{screen_px, Leaves, Swap};
 
 use crate::form::{Form, FormEvent};
-use crate::start::StartList;
 
 enum Page {
     Start,
@@ -24,6 +24,30 @@ impl Page {
     }
 }
 
+/// What the sidebar asks the slot for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Ask {
+    New,
+    Edit(String),
+    Duplicate(String),
+}
+
+/// What the slot tells the window.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SlotEvent {
+    /// The start page asks for the connections in the sidebar.
+    ShowConnections,
+    /// A save or a copy stands: this connection is the one to show in the tree.
+    Saved { workspace: String, id: String },
+}
+
+/// A copy the sidebar asked for, on its way.
+struct Copying {
+    ticket: u64,
+    workspace: (String, SharedString),
+    _answer: Subscription,
+}
+
 pub struct DatabaseSlot {
     pub(crate) store: Entity<DatabaseStore>,
     /// The workspace the slot was opened from: its id and name, both empty with none.
@@ -31,58 +55,78 @@ pub struct DatabaseSlot {
     page: Page,
     /// The change of page that is still drawn, and the page that leaves, if one does.
     leaving: Option<(Swap, Option<Page>)>,
-    /// Made at the first draw, which has the window.
-    pub(crate) start_list: Option<StartList>,
     /// The slot is in the grid.
     open: bool,
     locked: bool,
+    /// The sidebar shows the connections.
+    pub(crate) listed_beside: bool,
+    copying: Option<Copying>,
+    /// Why a copy asked from the sidebar was not made.
+    pub(crate) failure: Option<SharedString>,
     focus: FocusHandle,
     form_events: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
 }
 
+impl EventEmitter<SlotEvent> for DatabaseSlot {}
+
 impl DatabaseSlot {
     pub fn new(store: Entity<DatabaseStore>, cx: &mut Context<Self>) -> Self {
-        let observe = cx.observe(&store, |this: &mut Self, _, cx| {
-            this.refresh_start(cx);
-            cx.notify();
-        });
+        let observe = cx.observe(&store, |_, _, cx| cx.notify());
         Self {
             store,
             workspace: Default::default(),
             page: Page::Start,
             leaving: None,
-            start_list: None,
             open: false,
             locked: false,
+            listed_beside: false,
+            copying: None,
+            failure: None,
             focus: cx.focus_handle(),
             form_events: None,
             _subscriptions: vec![observe],
         }
     }
 
-    /// The workspace whose connections the slot lists; empty with none.
+    /// The workspace the slot was opened from; empty with none.
     pub fn workspace_id(&self) -> &str {
         &self.workspace.0
     }
 
-    /// Follows the app: whether the slot is on screen, whether the app is locked and its workspace. A form
-    /// that is open keeps the workspace it was opened in, and empties its secret fields itself when the vault locks.
-    pub fn sync(&mut self, open: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
+    /// The saved connection whose form is on screen, with the workspace it was opened in.
+    pub fn open_connection(&self, cx: &App) -> Option<(String, String)> {
+        let Page::Form(form) = &self.page else { return None };
+        let form = self.open.then(|| form.read(cx))?;
+        let id = form.connection_id();
+        (!id.is_empty()).then(|| (form.workspace().0, id.to_owned()))
+    }
+
+    /// Follows the app: whether the slot is on screen, whether the sidebar shows the connections, whether the app
+    /// is locked and its workspace. A form that is open keeps the workspace it was opened in, and empties its
+    /// secret fields itself when the vault locks.
+    pub fn sync(&mut self, open: bool, listed_beside: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
         let workspace = workspace.map_or_else(Default::default, |(id, name)| (id, SharedString::from(name)));
         let changed = self.workspace != workspace;
         // No id is not another workspace: a lost host lists none for a while.
         let moved = !workspace.0.is_empty() && self.workspace.0 != workspace.0;
         self.workspace = workspace;
         self.locked = locked;
+        if std::mem::replace(&mut self.listed_beside, listed_beside) != listed_beside {
+            cx.notify();
+        }
         if moved {
+            self.failure = None;
             self.drop_untouched_form(cx);
         }
         // Closed, or given to another module: the form waits as it was, without its secrets.
-        if std::mem::replace(&mut self.open, open) && !open {
-            self.leaving = None;
-            if let Page::Form(form) = &self.page {
-                form.update(cx, |form, cx| form.hidden(cx));
+        if std::mem::replace(&mut self.open, open) != open {
+            cx.notify();
+            if !open {
+                self.leaving = None;
+                if let Page::Form(form) = &self.page {
+                    form.update(cx, |form, cx| form.hidden(cx));
+                }
             }
         }
         let unread = *self.store.read(cx).state().list_status(&self.workspace.0) == DbStatus::NotRead;
@@ -90,12 +134,11 @@ impl DatabaseSlot {
             self.read_list(cx);
         }
         if changed {
-            self.refresh_start(cx);
             cx.notify();
         }
     }
 
-    /// A form of another workspace with nothing to lose does not stay over this one's list.
+    /// A form of another workspace with nothing to lose does not stay over this one.
     fn drop_untouched_form(&mut self, cx: &mut Context<Self>) {
         let Page::Form(form) = &self.page else { return };
         if form.read(cx).workspace().0 != self.workspace.0 && form.clone().update(cx, |form, cx| form.discard_if_untouched(cx)) {
@@ -124,9 +167,85 @@ impl DatabaseSlot {
         }
     }
 
-    /// Opens the form of a listed connection, or of a new one, and gives it the keyboard.
-    pub(crate) fn open_form(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.open_form_in(self.workspace.clone(), id, true, window, cx)
+    /// Opens the form of a new connection.
+    pub fn new_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask(Ask::New, window, cx);
+    }
+
+    /// Opens the form of a saved connection.
+    pub fn edit_connection(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask(Ask::Edit(id), window, cx);
+    }
+
+    /// Copies a saved connection and opens the form of the copy.
+    pub fn duplicate_connection(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask(Ask::Duplicate(id), window, cx);
+    }
+
+    /// A form with something to lose asks before it makes way.
+    fn ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        self.failure = None;
+        let Page::Form(form) = &self.page else { return self.answer(ask, window, cx) };
+        let form = form.clone();
+        let read = form.read(cx);
+        let here = read.workspace().0 == self.workspace.0;
+        let on_it = match &ask {
+            Ask::New => here && read.is_fresh(cx),
+            Ask::Edit(id) => here && read.connection_id() == id,
+            Ask::Duplicate(_) => false,
+        };
+        if on_it {
+            form.update(cx, |form, cx| form.focus(window, cx));
+        } else {
+            form.update(cx, |form, cx| form.leave_for(FormEvent::Then(ask), window, cx));
+        }
+    }
+
+    /// Does what was asked, with no form in the way.
+    fn answer(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
+        match ask {
+            Ask::New => {
+                self.open_form_in(self.workspace.clone(), None, true, window, cx);
+            }
+            Ask::Edit(id) => {
+                if !self.open_form_in(self.workspace.clone(), Some(id), true, window, cx) {
+                    self.back_to_start(true, window, cx);
+                }
+            }
+            Ask::Duplicate(id) => {
+                self.back_to_start(true, window, cx);
+                self.copy(id, window, cx);
+            }
+        }
+    }
+
+    fn copy(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let workspace = self.workspace.clone();
+        match self.store.update(cx, |store, cx| store.duplicate(&workspace.0, &id, cx)) {
+            Ok(ticket) => {
+                let answer = cx.subscribe_in(&self.store, window, Self::copied);
+                self.copying = Some(Copying { ticket, workspace, _answer: answer });
+            }
+            Err(failure) => self.failure = Some(failure.message.into()),
+        }
+        cx.notify();
+    }
+
+    fn copied(&mut self, _: &Entity<DatabaseStore>, event: &DatabaseEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let DatabaseEvent::Settled { ticket, result, .. } = event else { return };
+        let Some(copying) = self.copying.take_if(|copying| copying.ticket == *ticket) else { return };
+        match result {
+            Ok(id) => {
+                cx.emit(SlotEvent::Saved { workspace: copying.workspace.0.clone(), id: id.clone() });
+                // A form opened meanwhile stays.
+                if self.open && matches!(self.page, Page::Start) {
+                    let had = self.focus.contains_focused(window, cx);
+                    self.open_form_in(copying.workspace, Some(id.clone()), had, window, cx);
+                }
+            }
+            Err(failure) => self.failure = Some(failure.message.into()),
+        }
+        cx.notify();
     }
 
     /// False for a connection whose details are not known: a form of it would save an empty one.
@@ -148,27 +267,35 @@ impl DatabaseSlot {
         };
         let store = self.store.clone();
         let form = cx.new(|cx| Form::new(store, workspace, record, window, cx));
-        self.form_events = Some(cx.subscribe_in(&form, window, |this, form, event: &FormEvent, window, cx| {
-            // What ends by itself, once a delete or a copy answers, moves the keyboard only if it was in the form
-            // of a slot that is on screen.
-            let had = this.open && form.read(cx).holds_focus(window, cx);
-            match event {
-                FormEvent::Back => this.back_to_start(true, window, cx),
-                FormEvent::Removed => this.back_to_start(had, window, cx),
-                // The copy opens where its original is, whatever the slot lists by now.
-                FormEvent::Open(id) => {
-                    let workspace = form.read(cx).workspace();
-                    if !this.open_form_in(workspace, Some(id.clone()), had, window, cx) {
-                        this.back_to_start(had, window, cx);
-                    }
-                }
-            }
-        }));
+        self.form_events = Some(cx.subscribe_in(&form, window, Self::form_told));
         self.show(Page::Form(form.clone()), true, window, cx);
         if take_focus {
             form.update(cx, |form, cx| form.focus(window, cx));
         }
         true
+    }
+
+    fn form_told(&mut self, form: &Entity<Form>, event: &FormEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // What ends by itself, once a delete or a copy answers, moves the keyboard only if it was in the form
+        // of a slot that is on screen.
+        let had = self.open && form.read(cx).holds_focus(window, cx);
+        match event {
+            FormEvent::Back => self.back_to_start(true, window, cx),
+            FormEvent::Removed => self.back_to_start(had, window, cx),
+            // The copy opens where its original is, whatever the slot is for by now.
+            FormEvent::Open(id) => {
+                let workspace = form.read(cx).workspace();
+                cx.emit(SlotEvent::Saved { workspace: workspace.0.clone(), id: id.clone() });
+                if !self.open_form_in(workspace, Some(id.clone()), had, window, cx) {
+                    self.back_to_start(had, window, cx);
+                }
+            }
+            FormEvent::Then(ask) => self.answer(ask.clone(), window, cx),
+            FormEvent::Saved(id) => {
+                cx.emit(SlotEvent::Saved { workspace: form.read(cx).workspace().0, id: id.clone() });
+                cx.notify();
+            }
+        }
     }
 
     fn back_to_start(&mut self, take_focus: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -182,6 +309,10 @@ impl DatabaseSlot {
     fn show(&mut self, page: Page, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(page, Page::Start) {
             self.form_events = None;
+        }
+        // The start page over itself is not a change.
+        if self.page.is(&page) {
+            return;
         }
         let was = std::mem::replace(&mut self.page, page);
         // The keyboard stays instant.
@@ -218,12 +349,6 @@ impl DatabaseSlot {
 
 impl Render for DatabaseSlot {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.start_list.is_none() {
-            let (list, opened) = StartList::new(window, cx);
-            self.start_list = Some(list);
-            self._subscriptions.push(opened);
-            self.refresh_start(cx);
-        }
         let at = self.leaving.as_ref().and_then(|(swap, _)| swap.at(window, cx));
         if at.is_none() {
             self.leaving = None;
