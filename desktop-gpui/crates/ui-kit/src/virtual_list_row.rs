@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    canvas, div, point, size, AnyElement, App, Bounds, ClickEvent, FocusHandle, Hsla, MouseButton, Pixels, Role, SharedString, WeakEntity,
-    Window,
+    canvas, div, point, size, AnyElement, App, Bounds, ClickEvent, FocusHandle, Hsla, MouseButton, MouseDownEvent, Pixels, Role,
+    SharedString, WeakEntity, Window,
 };
 use gpui_component::h_flex;
 
@@ -32,6 +32,8 @@ pub(crate) struct Frame {
     pub cursor: Option<SharedString>,
     pub selected: Option<SharedString>,
     pub focused: bool,
+    /// The list or something in one of its rows has the keyboard.
+    pub holds_focus: bool,
     pub render: RenderRow,
     pub list: WeakEntity<VirtualList>,
     pub focus: FocusHandle,
@@ -47,7 +49,8 @@ pub(crate) struct Frame {
 pub(crate) fn row_element(frame: &Frame, ix: usize, stuck: bool, window: &mut Window, cx: &mut App) -> AnyElement {
     let Some(row) = frame.rows.get(ix) else { return div().into_any_element() };
     let selected = frame.selected.as_ref() == Some(&row.key);
-    let content = (frame.render)(&RowState { row, selected, sticky: stuck }, window, cx);
+    let under_cursor = frame.holds_focus && frame.cursor.as_ref() == Some(&row.key);
+    let content = (frame.render)(&RowState { row, selected, sticky: stuck, cursor: under_cursor }, window, cx);
     let el = chrome(frame, row, selected, stuck, content, cx);
     let last = ix + 1 == frame.rows.len() && !stuck;
     let reveal = (!stuck && frame.reveal.borrow().as_ref() == Some(&row.key)).then(|| reveal_probe(frame, ix, row.key.clone()));
@@ -115,8 +118,10 @@ fn chrome(frame: &Frame, row: &ListRow, selected: bool, stuck: bool, content: An
     let hover = t.fill_soft;
     let (list, focus, key) = (frame.list.clone(), frame.focus.clone(), row.key.clone());
     let selectable = row.selectable;
+    let (menu_list, menu_focus, menu_key) = (list.clone(), focus.clone(), key.clone());
     h_flex()
         .id(row.key.clone())
+        .group(row.key.clone())
         .w_full()
         .min_h(px(ROW_H))
         .pl(px(8.0 + INDENT * f32::from(row.depth)))
@@ -130,7 +135,14 @@ fn chrome(frame: &Frame, row: &ListRow, selected: bool, stuck: bool, content: An
         .border_color(if under_cursor { ring } else { ring.opacity(0.0) })
         .when_some(fill, |el, fill| el.bg(fill))
         .when(selectable, |el| {
-            el.cursor_pointer().when(!selected, |el| el.hover(|style| style.bg(hover))).on_click(move |event: &ClickEvent, window, cx| {
+            el.on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                window.focus(&menu_focus, cx);
+                menu_list.update(cx, |list, cx| list.menu_of(&menu_key, event.position, cx)).ok();
+            })
+            .cursor_pointer()
+            .when(!selected, |el| el.hover(|style| style.bg(hover)))
+            .on_click(move |event: &ClickEvent, window, cx| {
                 let modifiers = event.modifiers();
                 // A field inside the row keeps the focus it took.
                 if !focus.contains_focused(window, cx) {

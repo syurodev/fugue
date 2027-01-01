@@ -86,7 +86,8 @@ pub(crate) fn footer(shell: &Entity<Shell>, cx: &App) -> AnyElement {
         .font_weight(FontWeight::MEDIUM)
         .loading(busy)
         .disabled(blocked)
-        .on_click(move |_, window, cx| submit(&pressed, window, cx));
+        .on_click(move |_, window, cx| submit(&pressed, window, cx))
+        .debug_selector(|| "dialog-action".into());
     let (watched, entered) = (shell.clone(), shell.clone());
     h_flex()
         .w_full()

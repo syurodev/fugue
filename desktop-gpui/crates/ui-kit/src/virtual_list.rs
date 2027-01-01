@@ -6,9 +6,12 @@
 //! and answers the [`ListEvent`]s. The list draws indent, chevron, hover, selection and the cursor ring.
 //!
 //! Keys, only while the list itself has the focus (so a field inside a row or near the list keeps its own): up/down
-//! or K/J, PageUp/PageDown, Home/End, left (fold, or go to the parent), right (unfold, or go in), Enter or Space.
+//! or K/J, PageUp/PageDown, Home/End, left (fold, or go to the parent), right (unfold, or go in), Enter or Space, and
+//! the menu key or Shift+F10, which asks for the row's menu as a right click does.
 //!
-//! Owner: the Kit layer (FUG-449). Callers: none yet.
+//! A row is a hover group named by its key, so what is drawn in it can show on hover.
+//!
+//! Owner: the Kit layer (FUG-449). Callers: the Database tree (FUG-529).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -17,12 +20,13 @@ use std::time::Instant;
 
 use gpui::prelude::*;
 use gpui::{
-    div, list, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, Hsla, KeyDownEvent, ListAlignment, ListOffset, ListState,
-    Modifiers, Pixels, SharedString, Window,
+    div, list, point, AnyElement, App, Context, EventEmitter, FocusHandle, Focusable, Hsla, KeyDownEvent, ListAlignment, ListOffset,
+    ListState, Modifiers, Pixels, Point, SharedString, Window,
 };
 use gpui_component::scroll::Scrollbar;
 use gpui_component::Theme;
 
+use crate::context_menu::is_menu_key;
 use crate::list_model::{ListEvent, ListKey, ListModel, ListRow, Rows};
 use crate::px;
 use crate::state_change::{next_press, Press};
@@ -40,6 +44,9 @@ pub struct RowState<'a> {
     pub selected: bool,
     /// The copy of a group header that stays at the top.
     pub sticky: bool,
+    /// The keyboard is in the list, or in a control of this row, and the cursor is here: a control that shows on
+    /// hover shows now too.
+    pub cursor: bool,
 }
 
 /// Draws the content of one row. Called only for rows that are drawn (and again each frame), so it should look its
@@ -177,6 +184,10 @@ impl VirtualList {
         if !self.focus.is_focused(window) {
             return;
         }
+        if is_menu_key(event) {
+            cx.stop_propagation();
+            return self.menu_at_cursor(cx);
+        }
         let keystroke = &event.keystroke;
         let Some(key) = ListKey::from_keystroke(&keystroke.key, keystroke.modifiers) else { return };
         cx.stop_propagation();
@@ -186,6 +197,35 @@ impl VirtualList {
             self.reveal(&cursor, cx);
         }
         self.emit(events, cx);
+    }
+
+    fn menu_at_cursor(&mut self, cx: &mut Context<Self>) {
+        let Some(key) = self.model.cursor().cloned() else { return };
+        let Some(ix) = self.model.rows().position(&key) else { return };
+        // A row that was scrolled away is brought back, and its menu opens at the top of the list.
+        let view = self.list.viewport_bounds();
+        let at = match self.list.bounds_for_item(ix).filter(|row| row.bottom() > view.top() && row.top() < view.bottom()) {
+            Some(row) => point(row.left() + px(ROW_H), row.bottom()),
+            None => point(view.left() + px(ROW_H), view.top() + px(ROW_H)),
+        };
+        self.reveal(&key, cx);
+        self.emit(vec![ListEvent::Menu { key, at }], cx);
+    }
+
+    /// A right click on the row of `key`.
+    pub(crate) fn menu_of(&mut self, key: &SharedString, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let mut events = self.model.point_at(key);
+        if self.model.cursor() == Some(key) {
+            events.push(ListEvent::Menu { key: key.clone(), at });
+        }
+        self.emit(events, cx);
+    }
+
+    /// The caller folded or unfolded `key` on an `Activate`: its chevron turns as on a press of its own.
+    pub fn pressed(&mut self, key: &SharedString) {
+        let mut presses = self.presses.borrow_mut();
+        let press = next_press(presses.get(key).copied(), Instant::now());
+        presses.insert(key.clone(), press);
     }
 
     pub(crate) fn click(&mut self, key: &str, modifiers: Modifiers, cx: &mut Context<Self>) {
@@ -210,9 +250,7 @@ impl VirtualList {
     fn emit(&mut self, events: Vec<ListEvent>, cx: &mut Context<Self>) {
         for event in events {
             if let ListEvent::Toggle { key, .. } = &event {
-                let mut presses = self.presses.borrow_mut();
-                let press = next_press(presses.get(key).copied(), Instant::now());
-                presses.insert(key.clone(), press);
+                self.pressed(key);
             }
             cx.emit(event);
         }
@@ -248,6 +286,7 @@ impl Render for VirtualList {
             cursor: self.model.cursor().cloned(),
             selected: self.model.selected().cloned(),
             focused: self.focus.is_focused(window),
+            holds_focus: self.focus.contains_focused(window, cx),
             render: self.render.clone(),
             list: cx.weak_entity(),
             focus: self.focus.clone(),

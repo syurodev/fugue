@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use gpui::{Modifiers, SharedString};
+use gpui::{Modifiers, Pixels, Point, SharedString};
 
 /// One row, as the list needs to know it. What it shows is the caller's to draw.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +62,8 @@ pub enum ListEvent {
     Activate { key: SharedString, modifiers: Modifiers },
     /// The row asks to be folded (`expanded: false`) or unfolded.
     Toggle { key: SharedString, expanded: bool },
+    /// The row's menu is asked for, by a right click or the menu key. `at` is where to open it, in the window.
+    Menu { key: SharedString, at: Point<Pixels> },
 }
 
 /// A key the list answers to.
@@ -360,6 +362,12 @@ impl ListModel {
         let mut events = self.move_to(ix);
         events.extend(self.activate(ix, modifiers));
         events
+    }
+
+    /// The row of `key` is pointed at without acting on it, as by a right click: the cursor goes there.
+    pub fn point_at(&mut self, key: &str) -> Vec<ListEvent> {
+        let ix = self.rows.position(key).filter(|&ix| self.rows.rows[ix].selectable);
+        ix.map(|ix| self.move_to(ix)).unwrap_or_default()
     }
 
     /// A press on the chevron of `key`.
