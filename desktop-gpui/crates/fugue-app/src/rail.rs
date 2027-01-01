@@ -15,8 +15,8 @@ use crate::modules::{has_view, press};
 use ui_kit::{px, screen_px};
 
 /// As wide as its button: the frame's gap on both sides is all the room the rail needs.
-pub const RAIL_WIDTH: f32 = 32.0;
-/// The rail's buttons and icons are larger than a compact control's: they are the app's main navigation.
+pub const RAIL_WIDTH: f32 = 28.0;
+/// The rail's buttons are as wide as the rail, and its icons larger than a compact control's: the app's main navigation.
 pub(crate) const RAIL_BUTTON: f32 = RAIL_WIDTH;
 const RAIL_ICON: f32 = 20.0;
 
