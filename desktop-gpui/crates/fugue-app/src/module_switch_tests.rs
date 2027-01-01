@@ -226,7 +226,7 @@ fn a_switch_holds_through_a_slot_movement_and_the_close_of_its_slot(cx: &mut Tes
 #[gpui::test]
 fn the_picture_takes_no_focus_and_the_wash_stands_on_its_items(cx: &mut TestAppContext) {
     let (frame, slot, cx) = demo(cx);
-    let pitch = cx.update(|window, _| f32::from(ui_kit::px(ui_kit::ControlSize::Compact.height())) + f32::from(window.rem_size()) / 4.0);
+    let pitch = cx.update(|window, _| f32::from(ui_kit::px(crate::rail::RAIL_BUTTON)) + f32::from(window.rem_size()) / 4.0);
     let top =
         |selector, cx: &mut VisualTestContext| f32::from(cx.debug_bounds(selector).unwrap_or_else(|| panic!("no {selector}")).origin.y);
     let first = top("rail-sessions", cx);
