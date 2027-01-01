@@ -6,7 +6,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext};
 
 use super::review_tests::{asking, change, sent};
 use super::sidebar_tests::*;
-use super::tests::{show, workspace};
+use super::tests::workspace;
 use super::*;
 
 /// The slot moved to the other workspace while a dialog is open.
@@ -143,10 +143,7 @@ fn a_write_of_the_tree_that_fails_after_a_move_is_said_in_its_own_workspace(cx: 
     press(cx, "rail-database");
     pick(cx, BETA, DELETE);
     click(cx, "dialog-action");
-    press(cx, "rail-sessions");
-    show(&frame, "sess-gemini-tokens", cx);
-    press(cx, "rail-database");
-    assert_eq!(listed(&frame, cx), DESKTOP);
+    move_to(&frame, DESKTOP, cx);
     let database = store(&frame, cx);
     assert!(database.update(cx, |store, cx| store.fake_written(Err("database.not_found"), cx)));
     cx.run_until_parked();

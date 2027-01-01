@@ -87,7 +87,9 @@ fn a_password_does_not_go_to_a_server_the_dialog_did_not_name(cx: &mut TestAppCo
 fn a_password_too_long_for_the_host_is_said_and_stays_in_its_field(cx: &mut TestAppContext) {
     let (frame, cx) = seeded(cx);
     asking(&frame, cx);
-    cx.simulate_input(&"a".repeat(4097));
+    // Pasted: typing it a key at a time draws a frame for each.
+    cx.update(|_, cx| ui_kit::copy_text("a".repeat(4097), cx));
+    cx.simulate_keystrokes("ctrl-v");
     click(cx, "dialog-action");
     assert_eq!(sent(&frame, cx), None);
     assert!(asked(cx));
