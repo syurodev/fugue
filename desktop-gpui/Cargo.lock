@@ -1792,6 +1792,7 @@ dependencies = [
  "ashpd 0.13.13",
  "fugue-module-accounts",
  "fugue-module-code",
+ "fugue-module-database",
  "fugue-module-session",
  "fugue-module-settings",
  "fugue-module-vault",
@@ -1880,6 +1881,13 @@ dependencies = [
 [[package]]
 name = "fugue-module-database"
 version = "0.0.0"
+dependencies = [
+ "fugue-store",
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
+ "ui-kit",
+]
 
 [[package]]
 name = "fugue-module-memory"

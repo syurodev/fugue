@@ -207,7 +207,9 @@ fn the_largest_grid_fits_the_write_limit() {
         ]
     };
     let columns = (0..3).map(|i| ColumnSnapshot { weight: 0.9876543 + i as f32 * 0.0123, rows: rows(i * 2) }).collect();
-    let grid = GridModel::restore(GridSnapshot { columns, active: 5, maximized: Some(5), code: Default::default() }).unwrap();
+    let grid =
+        GridModel::restore(GridSnapshot { columns, active: 5, maximized: Some(5), code: Default::default(), database_workspace: None })
+            .unwrap();
     assert_eq!(grid.shown_sessions().len(), 6);
     let bytes = encode(&grid, Some(&"p".repeat(MAX_PANE_KEY_BYTES))).unwrap();
     assert!(bytes.len() <= MAX_LAYOUT_WRITE_BYTES, "{}", bytes.len());
@@ -223,4 +225,19 @@ fn a_preset_layout_round_trips() {
     let back = restored(&encode(&grid, None).unwrap()).grid;
     assert_eq!(back.columns().len(), 2);
     assert_eq!(back.shown_sessions(), grid.shown_sessions());
+}
+
+#[test]
+fn the_database_slots_workspace_is_saved_and_a_bad_one_is_not() {
+    let mut grid = grid_with(&["sess-a"]);
+    grid.open_beside_active(SlotKind::Database);
+    grid.set_database_workspace("ws-2");
+    assert_eq!(restored(&encode(&grid, None).unwrap()).grid.database_workspace(), Some("ws-2"));
+    // Closing the slot keeps it: the next opening from nowhere goes back there.
+    grid.close(grid.active());
+    assert_eq!(restored(&encode(&grid, None).unwrap()).grid.database_workspace(), Some("ws-2"));
+    grid.set_database_workspace("not an id");
+    assert_eq!(restored(&encode(&grid, None).unwrap()).grid.database_workspace(), None);
+    let raw = br#"{"schema_version":1,"columns":[{"slots":[{"kind":"database"}]}],"database_workspace":"a b"}"#;
+    assert_eq!(restored(raw).grid.database_workspace(), None);
 }

@@ -6,21 +6,21 @@
 //! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-app`.
 
 use gpui::prelude::*;
-use gpui::{div, App, ClickEvent, ElementId, SharedString, Window};
+use gpui::{div, App, ClickEvent, ElementId, Pixels, SharedString, Window};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _, Size};
+use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
-use crate::px;
 use crate::rows::{running_dot, ACTION_REST_OPACITY};
 use crate::state_change::{presence, SwapIcon};
 use crate::theme::{Tokens, RADIUS_CONTROL, ROW_BUTTON};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
+use crate::{px, screen_px};
 use gpui::Entity;
 
 /// Height of a `Default` control: inputs, buttons, selects, search.
@@ -256,6 +256,15 @@ pub fn checkbox(
         .on_click(move |checked, window, cx| on_change(*checked, window, cx))
 }
 
+/// The checkbox's mark alone, for a row that takes the press itself and says what it is: no focus of its own, no
+/// name, no click.
+pub fn check_mark(id: impl Into<ElementId>, checked: bool, disabled: bool) -> Checkbox {
+    let mark = Checkbox::new(id).checked(checked).disabled(disabled).tab_stop(false).role(gpui_base::RoleOverride::Presentational);
+    // The Kit keeps the focus off the mark for the left button only: any other press gave it the keyboard, and the
+    // list around it lost its keys.
+    mark.on_any_mouse_down(|_, window, _| window.prevent_default())
+}
+
 /// An on/off switch with an accessible name; `on_change` gets the requested state.
 pub fn switch(
     id: impl Into<ElementId>,
@@ -285,15 +294,42 @@ pub fn textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
     Styled::text_size(Textarea::new(state), px(size.text_size()))
 }
 
+/// The Kit's own side padding inside a multi-line field's text area, which a style cannot change and which does not
+/// zoom with the rest.
+const TEXTAREA_INSET: f32 = 10.0;
+
+/// `textarea` for a form, among one-line fields: its text starts where theirs does.
+pub fn form_textarea(state: &Entity<TextareaState>, size: ControlSize) -> Textarea {
+    Styled::px(textarea(state, size), beside_inset(px(size.padding_x())))
+}
+
+/// What is left of a field's side padding beside the text area's own inset. At a small scale the inset alone is
+/// wider than the padding: nothing is left then, never less.
+fn beside_inset(padding: Pixels) -> Pixels {
+    (padding - screen_px(TEXTAREA_INSET)).max(screen_px(0.0))
+}
+
 /// A drop-down of the given items.
 pub fn select<D>(state: &Entity<SelectState<D>>, size: ControlSize) -> Select<D>
 where
     D: SearchableListDelegate + 'static,
     <D::Item as SearchableListItem>::Value: PartialEq + Clone,
 {
-    Styled::text_size(Styled::rounded(Styled::h(Select::new(state), px(size.height())), px(RADIUS_CONTROL)), px(size.text_size()))
+    let select = Styled::px(Styled::h(Select::new(state), px(size.height())), px(size.padding_x()));
+    Styled::text_size(Styled::rounded(select, px(RADIUS_CONTROL)), px(size.text_size()))
 }
 
 #[cfg(test)]
 #[path = "controls_toggle_tests.rs"]
 mod toggle_tests;
+
+#[cfg(test)]
+mod inset_tests {
+    use super::*;
+
+    #[test]
+    fn a_text_area_is_never_padded_below_nothing() {
+        assert_eq!(beside_inset(screen_px(9.6)), screen_px(0.0));
+        assert_eq!(beside_inset(screen_px(15.0)), screen_px(5.0));
+    }
+}

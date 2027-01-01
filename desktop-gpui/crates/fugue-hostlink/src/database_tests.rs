@@ -217,3 +217,20 @@ fn a_line_break_in_a_database_name_is_written_out() {
         assert_eq!((database.name.as_str(), database.display.as_str()), (name, shown));
     }
 }
+
+#[test]
+fn an_ssh_configuration_is_taken_as_a_choice_and_nothing_more() {
+    let config = crate::pb::ssh::SshConfig {
+        id: "s1".to_owned(),
+        name: "bastion".to_owned(),
+        host: "bastion.example.internal".to_owned(),
+        user: "jump".to_owned(),
+        scope_kind: crate::pb::ssh::SshScopeKind::Workspace as i32,
+        ..Default::default()
+    };
+    let choice = DbSshChoice::from(config.clone());
+    assert_eq!((choice.id.as_str(), choice.name.as_str(), choice.scope), ("s1", "bastion", DbScope::Workspace));
+    let unknown = DbSshChoice::from(crate::pb::ssh::SshConfig { scope_kind: 99, ..config });
+    assert_eq!(unknown.scope, DbScope::Unknown);
+    assert!(!format!("{choice:?}").contains("bastion"));
+}

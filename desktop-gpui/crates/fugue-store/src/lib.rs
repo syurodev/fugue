@@ -4,7 +4,7 @@
 //! Purpose: hold what the views show and turn hostlink updates into model changes. It is the only layer
 //! that sees the hostlink; the views get the types they need re-exported from here.
 //! Owner: the store layer (FUG-389, FUG-400).
-//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-app`.
+//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-database`, `fugue-app`.
 
 mod accounts;
 mod accounts_errors;
@@ -80,6 +80,8 @@ mod controls_store;
 mod database;
 mod database_actions;
 mod database_errors;
+mod database_form;
+mod database_lists;
 mod database_model;
 mod database_read;
 #[cfg(test)]
@@ -118,11 +120,11 @@ mod hold;
 pub use database::{DatabaseEvent, DatabaseStore};
 pub use database_actions::{DbTestRun, DbWrite};
 pub use database_errors::{database_step_failure, database_warning_text, DbFailure, DbOp};
-pub use database_model::DatabaseState;
+pub use database_model::{DatabaseState, DbWithheld};
 pub use database_read::{DbNodeKey, DbRead, DbStatus};
 pub use fugue_hostlink::{
     DbAuth, DbConnection, DbEngine, DbIdent, DbNodeContent, DbObject, DbObjectKind, DbParsedUrl, DbSave, DbSaveMode, DbSchema, DbScope,
-    DbSecrets, DbSslMode, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,
+    DbSecrets, DbSshChoice, DbSslMode, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,
 };
 pub use hold::{near, AppMove};
 pub use row_motion::Top;

@@ -44,6 +44,7 @@ pub(crate) fn ticket(command: &DatabaseCommand) -> u64 {
         | C::ProvidePassword { ticket, .. }
         | C::Test { ticket, .. }
         | C::Node { ticket, .. }
+        | C::SshChoices { ticket, .. }
         | C::Refresh { ticket, .. } => *ticket,
     }
 }

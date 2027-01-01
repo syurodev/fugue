@@ -118,6 +118,7 @@ pub const LIST_DATABASES: &str = "/fugue.database.v1.DatabaseService/ListDatabas
 pub const LIST_SCHEMAS: &str = "/fugue.database.v1.DatabaseService/ListSchemas";
 pub const LIST_OBJECTS: &str = "/fugue.database.v1.DatabaseService/ListObjects";
 pub const REFRESH_SCHEMA: &str = "/fugue.database.v1.DatabaseService/RefreshSchema";
+pub const LIST_SSH_CONFIGS: &str = "/fugue.ssh.v1.SshConfigService/List";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,6 +285,8 @@ pub const ROWS: &[Row] = &[
     row(LIST_SCHEMAS, CallKind::Unary, 2048),
     row(LIST_OBJECTS, CallKind::Unary, 2048),
     row(REFRESH_SCHEMA, CallKind::Unary, 2048),
+    // The SSH configurations a connection may tunnel through (FUG-530), read only: a workspace id.
+    row(LIST_SSH_CONFIGS, CallKind::Unary, 256),
 ];
 
 /// Passes only an exact path with the call kind it is listed under and a request within its cap. Runs

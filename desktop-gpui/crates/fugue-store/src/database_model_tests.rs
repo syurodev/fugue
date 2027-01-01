@@ -1,6 +1,6 @@
 //! The rules on late answers, the locked vault and the lost host.
 
-use fugue_hostlink::{DbSave, DbScope, DbSecrets, DbSslMode, DbStep, DbStepStatus, DbTestResult, DbTestStep, SecretText};
+use fugue_hostlink::{DbListing, DbSave, DbScope, DbSecrets, DbSslMode, DbStep, DbStepStatus, DbTestResult, DbTestStep, SecretText};
 use tokio::sync::oneshot::{self, error::TryRecvError};
 
 use super::*;

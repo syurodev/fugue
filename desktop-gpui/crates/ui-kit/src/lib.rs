@@ -2,13 +2,14 @@
 //!
 //! Purpose: the one place that holds colour values, plus the builders every module draws with.
 //! Owner: the Kit layer (FUG-389).
-//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-settings`, `fugue-app`.
+//! Callers: `fugue-module-session`, `fugue-module-accounts`, `fugue-module-vault`, `fugue-module-settings`, `fugue-module-database`, `fugue-app`.
 
 mod appear;
 mod arriving;
 mod attachment;
 mod banner;
 mod brand;
+mod checklist;
 mod clipboard;
 mod closable_tabs;
 mod code_asked;
@@ -39,6 +40,7 @@ mod dialog_view;
 mod dialogs;
 mod draw_end;
 mod fonts;
+mod form;
 mod glide;
 mod grammars;
 mod grow;
@@ -67,6 +69,7 @@ mod section;
 mod spring;
 mod state_change;
 mod step_slider;
+mod swatch;
 mod system_open;
 mod tab_bar;
 mod tab_face;
@@ -93,6 +96,7 @@ pub use attachment::{
 };
 pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
+pub use checklist::{CheckRow, CheckState};
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
 pub use code_asked::code_highlights;
@@ -111,13 +115,15 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, checkbox, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows, row_icon_button, search_input,
-    select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize, CONTROL_H, CONTROL_H_COMPACT,
+    button, check_mark, checkbox, form_textarea, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows,
+    row_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize,
+    CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use fonts::{load_fonts, FONT_FILES};
+pub use form::{field_error, field_row, FormField};
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
@@ -146,10 +152,11 @@ pub use rows::{
     COLUMN, COMPOSER_GAP, COMPOSER_MAX_W, GAP_MESSAGE, GAP_QUIET, GAP_THOUGHT, GUTTER, LINE_BODY, LINE_CAPTION, LINE_QUIET, LINE_SM,
 };
 pub use scale::{px, scale, screen_px, set_scale};
-pub use scroll::{centered_scroll, scroll_y, scrollbar_for};
+pub use scroll::{bring_into_view, centered_scroll, scroll_y, scrollbar_for};
 pub use section::{EmptyState, SectionCard, SettingRow};
 pub use state_change::{chevron_slot, presence, state_dot, Chevron, Press};
 pub use step_slider::{step_slider, Steps, STEP_SLIDER_H};
+pub use swatch::{color_dot, swatch_color, SwatchPicker, SWATCHES};
 pub use system_open::{open_approved, reveal, HostApproval, LocalPath, COPY_PATH, OPEN_WITH_DEFAULT, SHOW_IN_FILES};
 pub use tab_bar::MenuBuilder;
 pub use tab_model::{ClosableTab, TabHistory};

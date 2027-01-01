@@ -22,6 +22,14 @@ impl AppFrame {
             .map(|ws| (ws.id.clone(), ws.name.clone()))
     }
 
+    pub(crate) fn vault_opened(&mut self, cx: &mut Context<Self>) {
+        let workspace = self.vault_workspace(cx);
+        self.vault_slot.update(cx, |view, cx| {
+            view.set_workspace(workspace, cx);
+            view.opened(cx);
+        });
+    }
+
     /// The views of the session `slot` shows.
     pub(crate) fn slot_views(&self, slot: SlotId) -> Option<&SessionViews> {
         self.session_views.get(self.grid.session_in(slot)?)
@@ -102,7 +110,7 @@ impl AppFrame {
     pub(crate) fn grid_changed(&mut self, cx: &mut Context<Self>) {
         self.touch_layout(cx);
         self.sync_sessions(cx);
-        self.sync_code(cx);
+        self.sync_modules(cx);
         cx.notify();
     }
 

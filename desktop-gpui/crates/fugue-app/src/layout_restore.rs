@@ -18,7 +18,7 @@ impl AppFrame {
         cx.subscribe(&self.layout.clone(), |this, _, _: &LayoutEvent, cx| {
             this.try_restore(cx);
             this.sync_sessions(cx);
-            this.sync_code(cx);
+            this.sync_modules(cx);
             cx.notify();
         })
         .detach();

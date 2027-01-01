@@ -50,6 +50,7 @@ const KEY_MAXIMIZED: &str = "maximized";
 const KEY_PANE: &str = "settings_pane";
 const KEY_SIDEBAR: &str = "sidebar_width";
 const KEY_CODE: &str = "code";
+const KEY_DATABASE_WORKSPACE: &str = "database_workspace";
 
 /// A grid and the Settings pane read from a document.
 #[derive(Debug)]
@@ -192,6 +193,10 @@ fn document(snapshot: &GridSnapshot, code: &CodeState, settings_pane: Option<&st
         // Whole pixels, as the Electron client wrote it.
         doc.insert(KEY_SIDEBAR.into(), json!(width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX).round() as u32));
     }
+    // An opaque id of the host, held to the same shape as a session's.
+    if let Some(id) = snapshot.database_workspace.as_deref().filter(|id| is_session_id(id)) {
+        doc.insert(KEY_DATABASE_WORKSPACE.into(), json!(id));
+    }
     if let Some(code) = code.to_value() {
         doc.insert(KEY_CODE.into(), code);
     }
@@ -228,7 +233,9 @@ fn read_snapshot(doc: &Map<String, Value>) -> Option<GridSnapshot> {
         columns.push(ColumnSnapshot { weight: share(column.get(KEY_WEIGHT)), rows });
     }
     let code = doc.get(KEY_CODE).map(CodeState::from_value).unwrap_or_default();
-    Some(GridSnapshot { code, columns, active: index(doc.get(KEY_ACTIVE)).unwrap_or(0), maximized: index(doc.get(KEY_MAXIMIZED)) })
+    let database_workspace = doc.get(KEY_DATABASE_WORKSPACE).and_then(Value::as_str).filter(|id| is_session_id(id)).map(str::to_owned);
+    let (active, maximized) = (index(doc.get(KEY_ACTIVE)).unwrap_or(0), index(doc.get(KEY_MAXIMIZED)));
+    Some(GridSnapshot { code, database_workspace, columns, active, maximized })
 }
 
 /// What the stored `bytes` say. Never fails: whatever cannot be used is the default.

@@ -8,14 +8,16 @@
 use zeroize::Zeroize;
 
 use super::client::HostClient;
-use super::database::{DbConnection, DbListing, DbParsedUrl};
+use super::database::{DbConnection, DbListing, DbParsedUrl, DbSshChoice};
 use super::database_catalog::{DbIdent, DbNodeContent, DbTestResult, DbTestStep};
 use super::error::LinkError;
 use super::methods::{
     DELETE_CONNECTION_RPC, DUPLICATE_CONNECTION_RPC, GET_CONNECTION_RPC, LIST_CONNECTIONS_RPC, LIST_DATABASES_RPC, LIST_OBJECTS_RPC,
-    LIST_SCHEMAS_RPC, PARSE_CONNECTION_URL_RPC, PROVIDE_PASSWORD_RPC, REFRESH_SCHEMA_RPC, SAVE_CONNECTION_RPC, TEST_CONNECTION_RPC,
+    LIST_SCHEMAS_RPC, LIST_SSH_CONFIGS_RPC, PARSE_CONNECTION_URL_RPC, PROVIDE_PASSWORD_RPC, REFRESH_SCHEMA_RPC, SAVE_CONNECTION_RPC,
+    TEST_CONNECTION_RPC,
 };
 use super::pb::database as pb;
+use super::pb::ssh as ssh_pb;
 use super::vault::{SecretText, Wipe, WipeOnDrop};
 
 /// What was typed into a form and is not part of the connection. `None` keeps what the host holds.
@@ -36,12 +38,26 @@ pub struct DbSave {
     pub clear_key_password: bool,
 }
 
-/// The read one tree node needs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// The read one tree node needs, or the form of a saved connection.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum DbNodeRead {
-    Databases { id: String },
-    Schemas { id: String, database: String },
-    Objects { id: String, database: String, schema: String },
+    Databases {
+        id: String,
+    },
+    Schemas {
+        id: String,
+        database: String,
+    },
+    Objects {
+        id: String,
+        database: String,
+        schema: String,
+    },
+    /// Every schema the server has, without the connection's filter, so that a form can offer a hidden one.
+    AllSchemas {
+        id: String,
+        database: String,
+    },
 }
 
 impl Wipe for pb::SaveConnectionRequest {
@@ -108,6 +124,10 @@ pub(crate) fn provide_request(workspace_id: String, id: String, secrets: DbSecre
 
 pub(crate) fn url_request(url: SecretText) -> WipeOnDrop<pb::ParseConnectionUrlRequest> {
     WipeOnDrop(pb::ParseConnectionUrlRequest { url: url.into_string() })
+}
+
+fn schemas_request(workspace_id: String, id: String, database: String, ignore_filter: bool) -> pb::ListSchemasRequest {
+    pb::ListSchemasRequest { id, workspace_id, database, ignore_filter }
 }
 
 fn connection_of(connection: Option<pb::DbConnection>) -> Result<DbConnection, LinkError> {
@@ -181,15 +201,8 @@ impl HostClient {
                 let response = self.unary(&LIST_DATABASES_RPC, &pb::ListDatabasesRequest { id, workspace_id }).await?;
                 DbNodeContent::Databases(response.databases.into_iter().map(DbIdent::of).collect())
             }
-            DbNodeRead::Schemas { id, database } => {
-                let request = pb::ListSchemasRequest { id, workspace_id, database, ignore_filter: false };
-                let response = self.unary(&LIST_SCHEMAS_RPC, &request).await?;
-                DbNodeContent::Schemas {
-                    database_name: DbIdent::of(response.database_name),
-                    schemas: response.schemas.into_iter().map(Into::into).collect(),
-                    warnings: response.warnings.into_iter().map(Into::into).collect(),
-                }
-            }
+            DbNodeRead::Schemas { id, database } => self.db_schemas(schemas_request(workspace_id, id, database, false)).await?,
+            DbNodeRead::AllSchemas { id, database } => self.db_schemas(schemas_request(workspace_id, id, database, true)).await?,
             DbNodeRead::Objects { id, database, schema } => {
                 let request = pb::ListObjectsRequest { id, workspace_id, database, schema };
                 let response = self.unary(&LIST_OBJECTS_RPC, &request).await?;
@@ -199,6 +212,21 @@ impl HostClient {
                 }
             }
         })
+    }
+
+    async fn db_schemas(&self, request: pb::ListSchemasRequest) -> Result<DbNodeContent, LinkError> {
+        let response = self.unary(&LIST_SCHEMAS_RPC, &request).await?;
+        Ok(DbNodeContent::Schemas {
+            database_name: DbIdent::of(response.database_name),
+            schemas: response.schemas.into_iter().map(Into::into).collect(),
+            warnings: response.warnings.into_iter().map(Into::into).collect(),
+        })
+    }
+
+    /// The SSH configurations of the workspace and the global ones.
+    pub(crate) async fn list_db_ssh_choices(&self, workspace_id: String) -> Result<Vec<DbSshChoice>, LinkError> {
+        let response = self.unary(&LIST_SSH_CONFIGS_RPC, &ssh_pb::ListRequest { workspace_id }).await?;
+        Ok(response.configs.into_iter().map(DbSshChoice::from).collect())
     }
 
     /// Drops the host's cache of the schema, or of the whole database when `schema` is empty.

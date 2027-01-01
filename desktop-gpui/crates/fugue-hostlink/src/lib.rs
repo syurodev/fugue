@@ -102,7 +102,7 @@ pub use controls::{
     MAX_MCP_SERVERS,
 };
 pub use controls_link::{refused as controls_refused, ControlFailure, ControlsCommand, ControlsUpdate};
-pub use database::{DbConnection, DbListing, DbParsedUrl};
+pub use database::{DbConnection, DbListing, DbParsedUrl, DbSshChoice};
 pub use database_calls::{DbNodeRead, DbSave, DbSecrets};
 pub use database_catalog::{
     DbIdent, DbNodeContent, DbObject, DbObjectKind, DbSchema, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,

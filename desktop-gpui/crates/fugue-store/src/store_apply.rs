@@ -68,6 +68,16 @@ impl SessionStore {
         }
     }
 
+    /// Makes the pane of `session_id` say it is of `workspace_id`, as the host does.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn place_pane(&mut self, session_id: &str, workspace_id: &str, cx: &mut Context<Self>) {
+        let Some(pane) = self.panes.get(session_id) else { return };
+        let mut state = fugue_hostlink::SessionComposer::default();
+        state.session.workspace_id = workspace_id.to_owned();
+        let update = ComposerUpdate::State { seq: u64::MAX, session_id: session_id.to_owned(), result: Ok(Box::new(state)) };
+        pane.composer.update(cx, |composer, cx| composer.apply(update, cx));
+    }
+
     /// The Code slot's reads, links and watched files (FUG-496).
     pub fn send_code(&self, commands: impl IntoIterator<Item = CodeCommand>) {
         let Some(host) = &self.host else { return };

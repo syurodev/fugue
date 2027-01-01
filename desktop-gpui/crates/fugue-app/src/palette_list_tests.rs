@@ -58,7 +58,7 @@ fn titles(listing: &Listing) -> Vec<&str> {
 #[test]
 fn an_empty_command_query_lists_everything_in_registry_order() {
     let listing = command_listing(&open(), "");
-    assert_eq!(listing.rows.len(), 16);
+    assert_eq!(listing.rows.len(), 17);
     assert_eq!(listing.rows[0].title, "New session");
     assert_eq!(listing.notice, None);
 }

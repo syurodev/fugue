@@ -11,6 +11,7 @@ mod approval_motion_tests;
 mod code_slot;
 mod colour_child;
 mod composer_storage;
+mod database_slot;
 #[cfg(test)]
 mod demo_turn_tests;
 mod diagram_draw;

@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use crate::database::DatabaseEvent;
 use crate::database_errors::{failure, DbFailure, DbOp};
-use crate::database_model::{has_details, DatabaseState};
+use crate::database_model::DatabaseState;
 use crate::database_read::{DbNodeKey, DbRead, DbStatus};
 
 /// A test has six steps; more from a newer host are not kept without end.
@@ -201,8 +201,10 @@ impl DatabaseState {
     fn learn_written(&mut self, record: &DbConnection) {
         let sees = |workspace_id: &String| record.scope != DbScope::Workspace || *workspace_id == record.workspace_id;
         for workspace_id in self.workspaces.keys().filter(|id| sees(id)).cloned().collect::<Vec<_>>() {
-            let known = self.connection(&workspace_id, &record.id).and_then(DbRead::value).is_some_and(has_details);
-            self.learn(&workspace_id, record.clone());
+            let known = self.detailed(&workspace_id, &record.id).is_some();
+            // The answer may be from before a lock this state has heard of only through a list.
+            let withheld = self.is_withheld(&workspace_id);
+            self.learn_as(&workspace_id, record.clone(), withheld);
             // A tree opened by names has no record to compare with, and was read with the old settings.
             if !known {
                 self.changed(&workspace_id, &record.id);

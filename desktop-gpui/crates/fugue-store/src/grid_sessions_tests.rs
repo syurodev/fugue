@@ -350,3 +350,37 @@ fn grid_sessions_another_session_placed_in_the_slot_replaces_the_left_one() {
     grid.open_kind(slot, SlotKind::Session);
     assert_eq!(grid.session_in(slot), Some("z"));
 }
+
+#[test]
+fn grid_sessions_the_recent_session_is_the_one_focused_last_under_any_focus() {
+    let mut grid = with_sessions(&["a", "b"]);
+    let (first, second) = (grid.slots()[0].id, grid.slots()[1].id);
+    assert!(grid.focus(first));
+    let other = split(&mut grid, second, Split::Down);
+    grid.open_kind(other, SlotKind::Database);
+    assert_eq!((grid.active_session(), grid.recent_session()), (None, Some("a")));
+    assert!(grid.focus(second));
+    assert!(grid.focus(other));
+    assert_eq!(grid.recent_session(), Some("b"));
+    assert!(grid.close(second));
+    assert_eq!(grid.recent_session(), Some("a"));
+}
+
+#[test]
+fn grid_sessions_the_first_slot_is_in_the_focus_order_before_any_focus() {
+    let mut grid = GridModel::new();
+    let first = grid.active();
+    assert!(grid.set_session(first, "a"));
+    let other = split(&mut grid, first, Split::Right);
+    assert!(grid.focus(other));
+    assert_eq!(grid.recent_session(), Some("a"));
+}
+
+#[test]
+fn grid_sessions_a_session_left_for_another_module_is_still_the_recent_one() {
+    let mut grid = GridModel::new();
+    let slot = grid.active();
+    assert!(grid.set_session(slot, "a"));
+    grid.open_kind(slot, SlotKind::Inbox);
+    assert_eq!((grid.active_session(), grid.recent_session()), (None, Some("a")));
+}

@@ -11,7 +11,7 @@ fn column(rows: Vec<RowSnapshot>) -> ColumnSnapshot {
 }
 
 fn restored(columns: Vec<ColumnSnapshot>, active: usize, maximized: Option<usize>) -> Option<GridModel> {
-    let grid = GridModel::restore(GridSnapshot { columns, active, maximized, code: Default::default() });
+    let grid = GridModel::restore(GridSnapshot { columns, active, maximized, code: Default::default(), database_workspace: None });
     if let Some(grid) = &grid {
         check(grid);
         assert_eq!(grid.is_consistent(), Ok(()));

@@ -43,6 +43,7 @@ impl AppFrame {
             || self.vault_slot.read(cx).is_composing(cx)
             || self.vault_gate.read(cx).is_composing(cx)
             || self.accounts.read(cx).is_composing(cx)
+            || self.database.read(cx).is_composing(cx)
     }
 
     pub(crate) fn open_palette(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
