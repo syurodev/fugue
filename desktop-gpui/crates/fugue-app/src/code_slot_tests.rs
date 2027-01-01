@@ -114,7 +114,7 @@ fn the_line_of_the_tab_in_view_is_kept_when_the_slot_goes_to_another_workspace(c
             CodeCommand::Read { owner, at, .. } => Some((owner, at)),
             _ => None,
         })
-        .expect("the slot reads the file in view");
+        .unwrap();
     // The host's answer, so that the slot draws the file and knows the line the person is at.
     let content: String = (0..200).map(|n| format!("// line {n}\n")).collect();
     let read = FileRead {
@@ -136,7 +136,7 @@ fn the_line_of_the_tab_in_view_is_kept_when_the_slot_goes_to_another_workspace(c
     }
     cx.run_until_parked();
     let line = frame.read_with(cx, |frame, cx| frame.code.read(cx).position(frame.grid.code().jumps(), cx).map(|(_, line)| line));
-    let line = line.expect("the file is in view");
+    let line = line.unwrap();
     // What the tab was last told differs from where the person is now.
     frame.update(cx, |frame, _| frame.grid.code_mut().set_scroll(line + 40));
     frame.update(cx, |frame, cx| frame.slot_opened(SlotKind::Code, Some("ws-desktop".into()), None, true, cx));

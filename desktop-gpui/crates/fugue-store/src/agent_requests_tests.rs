@@ -67,7 +67,7 @@ fn a_request_is_handed_out_once_and_the_count_is_bounded() {
     }
     assert_eq!(held.iter().count(), MAX_HELD);
     assert!(held.take("0", 0).is_none(), "the oldest gave way");
-    assert_eq!(held.take("5", 0).map(|request| request.request_id), Some("5".to_owned()));
+    assert_eq!(held.take("5", 0).map(|request| request.request_id.clone()), Some("5".to_owned()));
     assert!(held.take("5", 0).is_none());
     assert!(held.clear());
     assert!(!held.clear());

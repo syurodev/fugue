@@ -282,7 +282,7 @@ fn what_a_screen_was_given_goes_with_the_lock_but_not_with_a_vault_that_is_only_
     let shown = |window: &Window, cx: &mut TestAppContext| {
         window.agent.read_with(cx, |agent, _| agent.shown("a").map(|shown| shown.session_label.clone()))
     };
-    window.agent.update(cx, |agent, cx| agent.record_shown(Rc::new(request("a", "ws-a", 9_000)), cx));
+    window.agent.update(cx, |agent, cx| agent.record_shown(Rc::new(*request("a", "ws-a", 9_000)), cx));
     link(&rig, false, cx);
     link(&rig, true, cx);
     // An answer that is not the status, before the status: the gate is closed, nothing says that it locked.

@@ -34,6 +34,8 @@ const UNKNOWN: &str = "This version cannot show what the agent asked for.";
 type Show = Box<dyn Fn(Rc<AgentRequest>, &mut Window, &mut App)>;
 type Unsaved = Box<dyn Fn(&AgentRequest, &App) -> bool>;
 type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<SharedString>>;
+type Showing = Box<dyn Fn(&App) -> Option<String>>;
+type Follow = Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>;
 
 /// A registered view, and what it draws.
 pub(crate) struct Screen {
@@ -42,10 +44,10 @@ pub(crate) struct Screen {
     show: Show,
     holds_unsaved: Unsaved,
     saved: Saved,
-    showing: Box<dyn Fn(&App) -> Option<String>>,
+    showing: Showing,
     lock: Box<dyn Fn(&mut App)>,
     /// Calls `forget_unshown` when the view notifies.
-    follow: Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>,
+    follow: Follow,
 }
 
 // The line of the first module's view in `table` is its first caller outside the tests.
