@@ -6,9 +6,9 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use gpui::prelude::*;
-use gpui::{font, px, App, FontFeatures, TestAppContext, TestDispatcher, TextRun, WindowTextSystem};
+use gpui::{font, App, FontFeatures, TestAppContext, TestDispatcher, TextRun, WindowTextSystem};
 use gpui_component::{ActiveTheme as _, ThemeMode};
-use ui_kit::{CellTone, ColumnHead, DataGrid, GridCell, GridSource};
+use ui_kit::{px, CellTone, ColumnHead, DataGrid, GridCell, GridSource};
 
 /// The largest number of a signed 64-bit column.
 const LONG: &str = "9223372036854775807";
