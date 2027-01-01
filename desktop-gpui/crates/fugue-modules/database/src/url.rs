@@ -32,9 +32,13 @@ impl Draft {
         if !parsed.ssl_key_path.is_empty() {
             self.key_path = parsed.ssl_key_path;
         }
+        // What was said of an earlier password is over: this URL brings its own.
+        if parsed.password_present {
+            self.password_lost = None;
+        }
         // The host never gives a URL's password to a connection through a tunnel.
         if parsed.password_present && tunnel {
-            (self.held_lost, self.password_typed) = (true, false);
+            self.held_lost = true;
         } else if parsed.password_present {
             let floor = match parsed.ssl_mode {
                 DbSslMode::Default => default_ssl(&self.host, tunnel),
@@ -51,6 +55,11 @@ impl Draft {
             }
         }
         self.url = self.plain_url();
+    }
+
+    /// Whether the URL's input holds text that was not read: it may have a password in it.
+    pub(crate) fn holds_unread_url(&self, input: &str) -> bool {
+        !input.is_empty() && input != self.url
     }
 
     /// The draft as a URL with no password in it.

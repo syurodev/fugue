@@ -25,6 +25,8 @@ pub enum Lost {
     Closed,
     /// A save was meant to keep the password of a pasted URL and the host did not have it any more.
     UrlNotKept,
+    /// A URL that was read, or a newer record, moved the form to another server.
+    Moved,
 }
 
 impl Lost {
@@ -37,6 +39,12 @@ impl Lost {
             (Self::Locked, SecretKind::KeyPassword) => "The vault locked and the key password was cleared. Enter it again.",
             (Self::Closed, SecretKind::Password) => "The password was cleared when the slot was closed. Enter it again.",
             (Self::Closed, SecretKind::KeyPassword) => "The key password was cleared when the slot was closed. Enter it again.",
+            (Self::Moved, SecretKind::Password) => {
+                "The server changed, so the typed password was cleared. Check the server before you type it again."
+            }
+            (Self::Moved, SecretKind::KeyPassword) => {
+                "The server changed, so the typed key password was cleared. Check the server before you type it again."
+            }
             (Self::UrlNotKept, _) => "Saved without a password: the one from the URL was not kept. Enter it, then save.",
         }
     }
@@ -55,7 +63,8 @@ const MOVED: &str = "The stored password is not used after a change of server, u
 const KEPT_ELSEWHERE: &str = "Changing where it is kept drops the stored password. Type it again to keep it.";
 const KEY_MOVED: &str = "The stored key password is not used after a change of server, user, tunnel or SSL. Type it.";
 const KEY_KEPT_ELSEWHERE: &str = "Changing where it is kept drops the stored key password. Type it again to keep it.";
-const URL_LOST: &str = "The password of a URL is not used through an SSH tunnel, or after a change of server or SSL. Type it.";
+const URL_LOST: &str = "The password of a URL is not used through an SSH tunnel, or after a change of type, server or SSL. Type it.";
+const MOVED_URL_LOST: &str = "The server changed, so the typed password was cleared, and the URL's own is not used here. Type it.";
 const NEVER_REMOVES: &str = "The stored password is removed when you save.";
 const NEVER_REMOVES_KEY: &str = "The stored key password is removed when you save.";
 
@@ -87,6 +96,24 @@ impl Draft {
         at(self) == at(saved) && rank(self.ssl_mode) >= rank(saved.ssl_mode)
     }
 
+    /// A typed secret belongs to the server it was typed for. When something other than the user's own typing
+    /// moves the draft to another one (a URL that was read, a newer record taken over), the typed secrets go and
+    /// their fields say why. The form empties the input of a secret that is not typed any more.
+    pub(crate) fn moved_by(&mut self, change: impl FnOnce(&mut Self)) {
+        let before = self.clone();
+        change(self);
+        if self.same_endpoint(&before) {
+            return;
+        }
+        if before.password_typed {
+            // The held password of a URL takes its place, and then the field says that.
+            (self.password_typed, self.password_lost) = (false, self.held.is_none().then_some(Lost::Moved));
+        }
+        if before.key_password_typed {
+            (self.key_password_typed, self.key_password_lost) = (false, Some(Lost::Moved));
+        }
+    }
+
     /// Whether a save that brings no secret keeps those the host holds for `saved`: same endpoint, and kept in the
     /// same place. The host drops them when "where it is kept" changes.
     pub(crate) fn keeps_stored(&self, saved: &Draft) -> bool {
@@ -104,7 +131,9 @@ impl Draft {
 
     pub(crate) fn password_words(&self, saved: &Draft) -> SecretWords {
         if let Some(lost) = self.password_lost.filter(|_| !self.password_typed) {
-            return SecretWords { error: Some(lost.words(SecretKind::Password)), dismiss: true, ..Default::default() };
+            let both = lost == Lost::Moved && self.held_lost;
+            let error = if both { MOVED_URL_LOST } else { lost.words(SecretKind::Password) };
+            return SecretWords { error: Some(error), dismiss: true, ..Default::default() };
         }
         let help = |text| SecretWords { help: Some(text), ..Default::default() };
         if self.held.is_some() && !self.password_typed {

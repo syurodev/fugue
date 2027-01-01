@@ -34,8 +34,8 @@ impl Form {
             return column.child(user).into_any_element();
         }
         let words = self.draft.password_words(&self.base);
-        let input =
-            text_input(&self.inputs.password, ControlSize::Default).aria_label("Password").disabled(busy || self.draft.clear_password);
+        // Enabled also while the stored one is to be removed: typing takes that tick away.
+        let input = text_input(&self.inputs.password, ControlSize::Default).aria_label("Password").disabled(busy);
         let password = FormField::new("Password", input).error(words.error.or_else(|| self.error(Field::Password)));
         let password = match words.help {
             Some(help) => password.help(help),

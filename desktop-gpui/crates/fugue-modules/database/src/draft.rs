@@ -62,6 +62,8 @@ pub struct Draft {
     /// A typed secret that is gone though nobody removed it: said at its field until typed again or dismissed.
     pub password_lost: Option<Lost>,
     pub key_password_lost: Option<Lost>,
+    /// Why the host refused the name, until it is changed. It stops no save: the host decides again.
+    pub name_refused: Option<&'static str>,
     /// A save is on its way: nothing changes until it answers, or the change would be lost under "Saved".
     pub saving: bool,
     /// The SSL mode was chosen, so a change of host or tunnel no longer moves it.
@@ -143,6 +145,7 @@ impl Draft {
             held_lost: false,
             password_lost: None,
             key_password_lost: None,
+            name_refused: None,
             saving: false,
             ssl_chosen: true,
         }
@@ -161,7 +164,8 @@ impl Draft {
         let held_before = self.held.clone();
         let (mut moved_server, mut chose_ssl) = (false, false);
         match edit {
-            Edit::Name(text) => self.name = text,
+            Edit::Name(text) => (self.name, self.name_refused) = (text, None),
+            Edit::NameRefused(why) => self.name_refused = Some(why),
             Edit::Color(color) => self.color = color,
             Edit::Engine(id) => self.switch_engine(id),
             Edit::Host(text) => (self.host, moved_server) = (text, true),
@@ -210,7 +214,7 @@ impl Draft {
             }
             Edit::Schemas(filter) => self.schema_filter = filter,
             Edit::Sensitive(text) => self.sensitive = text,
-            Edit::Url(parsed) => return self.read_url(*parsed),
+            Edit::Url(parsed) => return self.moved_by(|draft| draft.read_url(*parsed)),
             Edit::Gone(why) => self.secrets_gone(why),
             Edit::NotKept { password, key_password, why } => {
                 if password {
@@ -224,7 +228,7 @@ impl Draft {
             Edit::Dismiss(SecretKind::KeyPassword) => self.key_password_lost = None,
             Edit::Saving(saving) => self.saving = saving,
             Edit::Stored(id) => self.id = id,
-            Edit::Record { record, untouched } => return self.take_record(&record, untouched),
+            Edit::Record { record, untouched } => return self.moved_by(|draft| draft.take_record(&record, untouched)),
         }
         if moved_server && !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, !self.ssh_config_id.is_empty());
@@ -252,14 +256,23 @@ impl Draft {
     /// A newer saved record under a form with changes. A form whose settings are untouched (only a secret was
     /// typed) takes the new ones; otherwise the user's stay, and only what the host says of the secrets moves.
     fn take_record(&mut self, record: &DbConnection, untouched: bool) {
-        if !untouched {
+        if untouched {
+            let was = std::mem::replace(self, Self::of(record));
+            (self.password_typed, self.key_password_typed) = (was.password_typed, was.key_password_typed);
+            (self.clear_password, self.clear_key_password) = (was.clear_password, was.clear_key_password);
+            (self.password_lost, self.key_password_lost) = (was.password_lost, was.key_password_lost);
+            self.name_refused = was.name_refused.filter(|_| was.name == self.name);
+        } else {
             (self.has_password, self.has_key_password) = (record.has_password, record.has_key_password);
-            return;
         }
-        let was = std::mem::replace(self, Self::of(record));
-        (self.password_typed, self.key_password_typed) = (was.password_typed, was.key_password_typed);
-        (self.clear_password, self.clear_key_password) = (was.clear_password, was.clear_key_password);
-        (self.password_lost, self.key_password_lost) = (was.password_lost, was.key_password_lost);
+        // A secret the record does not have is not there to be removed.
+        self.clear_password &= self.has_password;
+        self.clear_key_password &= self.has_key_password;
+    }
+
+    /// Whether a newer record is simply loaded: nothing here would be lost by it, or it says what the form says.
+    pub(crate) fn takes_whole(&self, saved: &Draft, record: &DbConnection) -> bool {
+        !self.is_dirty(saved) || !self.is_dirty(&Self::of(record))
     }
 
     /// Takes a newer saved record for a form with changes, and moves `saved` (what they are compared with) to it.
@@ -267,7 +280,7 @@ impl Draft {
     pub(crate) fn follow(&mut self, saved: &mut Draft, record: DbConnection) -> bool {
         let next = Self::of(&record);
         let untouched = self.settings() == saved.settings();
-        let changed = !untouched && next.settings() != saved.settings();
+        let changed = !untouched && next.settings() != saved.settings() && next.settings() != self.settings();
         self.apply(Edit::Record { record: Box::new(record), untouched });
         *saved = next;
         changed
@@ -302,7 +315,9 @@ impl Draft {
         if !to.client_cert {
             (self.cert_path, self.key_path, self.key_password_typed, self.clear_key_password) = Default::default();
         }
-        (self.url, self.held, self.held_lost) = (String::new(), None, false);
+        self.url.clear();
+        // The password of a URL was for the other type, and the field says that it is gone.
+        self.lose_held();
     }
 }
 

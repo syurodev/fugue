@@ -3,11 +3,11 @@
 use fugue_store::{DbConnection, DbStatus};
 use gpui::{Context, Window};
 
-use super::{Asked, Form, FormEvent};
+use super::{Form, FormEvent};
 use crate::draft::Draft;
 use crate::fields::Edit;
 use crate::secret_state::Lost;
-use crate::words::ENV_PRESETS;
+use crate::words::is_custom_label;
 
 impl Form {
     pub(super) fn store_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -26,8 +26,7 @@ impl Form {
             self.scroll.scroll_to_bottom();
         }
         if self.draft.saved() {
-            let read = state.connection(&self.workspace.0, &self.draft.id);
-            let gone = read.is_some_and(|read| read.value().is_none() && matches!(read.status(), DbStatus::Failed(_)));
+            let gone = state.is_deleted(&self.workspace.0, &self.draft.id);
             // A record of names only, from a locked host, is not taken.
             match state.detailed(&self.workspace.0, &self.draft.id).cloned() {
                 Some(record) if self.seen.as_ref() != Some(&record) => self.record_changed(record, window, cx),
@@ -59,12 +58,16 @@ impl Form {
         if self.saving.is_some() {
             return;
         }
-        if !self.draft.is_dirty(&self.base) {
+        if self.draft.takes_whole(&self.base, &record) {
             return self.load(record, window, cx);
         }
         let before = self.draft.clone();
         self.changed_elsewhere |= self.draft.follow(&mut self.base, record.clone());
         self.seen = Some(record);
+        // A label taken from the record may be one of the user's own, or no longer one.
+        if before.env_label != self.draft.env_label {
+            self.custom_label = is_custom_label(&self.draft.env_label);
+        }
         self.drop_test(cx);
         self.sync_inputs(Some(&before), window, cx);
     }
@@ -72,7 +75,7 @@ impl Form {
     fn record_gone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.gone = true;
         self.drop_test(cx);
-        if self.deleting.is_some() || !self.draft.is_dirty(&self.base) {
+        if self.deleted_here || !self.draft.is_dirty(&self.base) {
             self.leave(FormEvent::Back, window, cx);
         } else {
             // Nothing can be saved any more, so no secret is of use.
@@ -102,8 +105,8 @@ impl Form {
     /// Puts the draft into every field from the start, with the secret ones empty.
     pub(super) fn sync_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.touched.clear();
-        self.asked = Asked::Nothing;
-        self.custom_label = !self.draft.env_label.is_empty() && !ENV_PRESETS.contains(&self.draft.env_label.as_str());
+        self.asked = Default::default();
+        self.custom_label = is_custom_label(&self.draft.env_label);
         self.empty_secrets(window, cx);
         self.sync_inputs(None, window, cx);
         self.refresh(cx);

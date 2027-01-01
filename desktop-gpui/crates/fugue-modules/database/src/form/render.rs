@@ -69,7 +69,7 @@ impl Form {
         if self.store.read(cx).state().is_withheld(&self.workspace.0) {
             states.push((BannerTone::Warning, LOCKED.into()));
         }
-        if self.gone {
+        if self.said_gone() {
             states.push((BannerTone::Danger, DELETED.into()));
         } else if self.changed_elsewhere && self.draft.is_dirty(&self.base) {
             states.push((BannerTone::Warning, CHANGED.into()));

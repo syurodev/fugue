@@ -19,6 +19,7 @@ const MAX_COMMENT_CHARS: usize = 1000;
 const MAX_PATTERN_BYTES: usize = 512;
 pub const MAX_FILTER_ENTRIES: usize = 64;
 const MAX_SENSITIVE_ENTRIES: usize = 256;
+const MAX_SECRET_BYTES: usize = 4096;
 
 /// The form's own rule for a sensitive column; the host takes any text, so a test does not ask for it.
 const THREE_PARTS: &str = "Give every line three parts: schema.table.column.";
@@ -162,6 +163,25 @@ pub fn test_errors(d: &Draft, ssh: &[DbSshChoice]) -> Errors {
         out.push((Field::Password, PASSWORD_TO_TEST));
     }
     out
+}
+
+/// The secrets the host would refuse, by the bytes their inputs hold: said at once, and before anything is sent.
+pub fn secret_errors(d: &Draft, password_bytes: usize, key_password_bytes: usize) -> Errors {
+    let mut out = Errors::new();
+    if d.sign_in == DbAuth::UserPassword && password_bytes > MAX_SECRET_BYTES {
+        out.push((Field::Password, "Use at most 4,096 bytes."));
+    }
+    if d.takes_key_password() && key_password_bytes > MAX_SECRET_BYTES {
+        out.push((Field::KeyPassword, "Use at most 4,096 bytes."));
+    }
+    out
+}
+
+/// The error said under a setting now. `left`: the field was left, or a save was asked for. An error that only
+/// stops a test is said once a test was asked for, also after a save.
+pub fn said(found: &Errors, stopping: &Errors, field: Field, tested: bool, left: bool) -> Option<&'static str> {
+    let stopped = error_of(stopping, field).filter(|_| tested);
+    stopped.or_else(|| error_of(found, field).filter(|_| left))
 }
 
 /// An error that is said at once, before the field is left or a save is asked for.

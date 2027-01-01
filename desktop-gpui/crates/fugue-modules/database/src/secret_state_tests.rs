@@ -166,3 +166,74 @@ fn a_form_with_only_a_typed_password_takes_the_newer_settings() {
     assert!(!draft.follow(&mut base, newer));
     assert_eq!((draft.name.as_str(), draft.password_typed), ("Renamed", true));
 }
+
+/// What the host answers for a URL that names a server, with or without a password of its own.
+fn url(host: &str, password: bool) -> Edit {
+    let pending_id = if password { "pending-1".into() } else { String::new() };
+    let read = DbParsedUrl { host: host.into(), user: "app".into(), password_present: password, pending_id, ..Default::default() };
+    Edit::Url(Box::new(read))
+}
+
+/// A new form with a server, a tunnel or none, and a typed password.
+fn typed_for(host: &str, tunnel: &str) -> Draft {
+    let edits = [Edit::Host(host.into()), Edit::User("app".into()), Edit::SshConfig(tunnel.into()), Edit::Password(true)];
+    with(Draft::new("ws"), edits)
+}
+
+#[test]
+fn a_url_that_moves_to_another_server_drops_the_typed_password_and_says_why() {
+    let new = Draft::new("ws");
+    for (tunnel, brings, said) in [
+        ("", false, Lost::Moved.words(SecretKind::Password)),
+        ("ssh-1", false, Lost::Moved.words(SecretKind::Password)),
+        ("ssh-1", true, MOVED_URL_LOST),
+    ] {
+        let draft = with(typed_for("old.example.internal", tunnel), [url("new.example.internal", brings)]);
+        assert!(!draft.password_typed, "{tunnel} {brings}");
+        assert_eq!(draft.password_words(&new).error, Some(said), "{tunnel} {brings}");
+    }
+    // The URL's own password takes the place of the typed one, and the field says that.
+    let held = with(typed_for("old.example.internal", ""), [url("new.example.internal", true)]);
+    assert!(!held.password_typed && held.password_lost.is_none());
+    assert_eq!(held.password_words(&new).help, Some("The password of the URL will be used."));
+    // The same server: what was typed is still for it, through a tunnel also when the URL brings one.
+    for (tunnel, brings) in [("", false), ("ssh-1", false), ("ssh-1", true)] {
+        let draft = with(typed_for("db.example.internal", tunnel), [url("db.example.internal", brings)]);
+        assert!(draft.password_typed && draft.password_lost.is_none(), "{tunnel} {brings}");
+    }
+}
+
+#[test]
+fn a_url_that_brings_a_password_ends_what_was_said_of_a_lost_one() {
+    let lost = with(typed_for("db.example.internal", ""), [Edit::Gone(Lost::Locked)]);
+    assert_eq!(lost.password_lost, Some(Lost::Locked));
+    assert_eq!(with(lost.clone(), [url("db.example.internal", true)]).password_lost, None);
+    let tunnelled = with(lost, [Edit::SshConfig("ssh-1".into()), url("db.example.internal", true)]);
+    assert_eq!(tunnelled.password_lost, None);
+    assert_eq!(tunnelled.password_words(&Draft::new("ws")).error, Some(URL_LOST));
+}
+
+#[test]
+fn a_newer_record_for_another_server_drops_both_typed_secrets() {
+    let secrets = || edited([Edit::Password(true), Edit::KeyPassword(true)]);
+    for newer in [
+        DbConnection { host: "other.example.internal".into(), ..record() },
+        DbConnection { port: 6432, ..record() },
+        DbConnection { user: "someone".into(), ..record() },
+        DbConnection { ssh_config_id: "ssh-1".into(), ..record() },
+        DbConnection { ssl_mode: DbSslMode::Disable, ..record() },
+    ] {
+        let (mut base, mut draft) = (saved(), secrets());
+        assert!(!draft.follow(&mut base, newer));
+        assert!(!draft.password_typed && !draft.key_password_typed);
+        assert_eq!((draft.password_lost, draft.key_password_lost), (Some(Lost::Moved), Some(Lost::Moved)));
+        assert_eq!(draft.password_words(&base).error, Some(Lost::Moved.words(SecretKind::Password)));
+    }
+    // The same server under other settings, and changes of the form's own that stay: nothing is dropped.
+    let (mut base, mut draft) = (saved(), secrets());
+    assert!(!draft.follow(&mut base, DbConnection { comment: "theirs".into(), ..record() }));
+    assert!(draft.password_typed && draft.key_password_typed && draft.password_lost.is_none());
+    let (mut base, mut draft) = (saved(), edited([Edit::Comment("mine".into()), Edit::Password(true)]));
+    assert!(draft.follow(&mut base, DbConnection { host: "other.example.internal".into(), ..record() }));
+    assert!(draft.password_typed && draft.host == "db.example.internal");
+}

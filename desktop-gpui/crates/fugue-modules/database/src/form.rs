@@ -60,11 +60,10 @@ struct Saving {
 }
 
 /// What was asked of the whole form, which decides the errors that show before their field was left.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Asked {
-    Nothing,
-    Test,
-    Save,
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    test: bool,
+    save: bool,
 }
 
 struct Test {
@@ -91,6 +90,8 @@ pub struct Form {
     /// What stops a save, and a test, as of the last change.
     found: Errors,
     stopping: Errors,
+    /// The secrets that are too long for the host.
+    long: Errors,
     custom_label: bool,
     schema_list: SchemaList,
     saving: Option<Saving>,
@@ -104,8 +105,10 @@ pub struct Form {
     saved_note: bool,
     /// The record was changed elsewhere under changes made here.
     changed_elsewhere: bool,
-    /// The connection was deleted elsewhere: nothing can be saved over it.
+    /// The connection was deleted: nothing can be saved over it.
     gone: bool,
+    /// It was deleted from this form, which is leaving: nothing is said of it.
+    deleted_here: bool,
     window: AnyWindowHandle,
     width: f32,
     scroll: ScrollHandle,
@@ -148,9 +151,10 @@ impl Form {
             tab: Tab::General,
             inputs,
             touched: HashSet::new(),
-            asked: Asked::Nothing,
+            asked: Asked::default(),
             found: Errors::new(),
             stopping: Errors::new(),
+            long: Errors::new(),
             custom_label: false,
             schema_list,
             saving: None,
@@ -163,6 +167,7 @@ impl Form {
             saved_note: false,
             changed_elsewhere: false,
             gone: false,
+            deleted_here: false,
             window: window.window_handle(),
             width: 0.0,
             scroll: ScrollHandle::new(),
@@ -202,6 +207,11 @@ impl Form {
         self.sync_inputs(Some(&before), window, cx);
         self.refresh(cx);
         cx.notify();
+    }
+
+    /// Whether the form says that its connection was deleted by someone else.
+    fn said_gone(&self) -> bool {
+        self.gone && !self.deleted_here
     }
 
     /// The database the schemas are read of: the saved one, which is what the host opens for them.

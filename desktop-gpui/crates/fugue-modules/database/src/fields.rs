@@ -120,6 +120,8 @@ pub enum Edit {
         key_password: bool,
         why: Lost,
     },
+    /// The host refused the name of a save, with these words.
+    NameRefused(&'static str),
     /// The user read what was said of a lost secret and wants it gone.
     Dismiss(SecretKind),
     /// A save left, or answered.
@@ -137,6 +139,7 @@ impl Edit {
     /// What the app tells the form, as opposed to what a person (or an agent) fills in: these also apply while a
     /// save is on its way.
     pub(crate) fn is_of_the_app(&self) -> bool {
-        matches!(self, Self::Gone(_) | Self::NotKept { .. } | Self::Saving(_) | Self::Record { .. } | Self::Stored(_))
+        let secrets = matches!(self, Self::Gone(_) | Self::NotKept { .. });
+        secrets || matches!(self, Self::NameRefused(_) | Self::Saving(_) | Self::Record { .. } | Self::Stored(_))
     }
 }

@@ -22,6 +22,28 @@ fn with(edits: impl IntoIterator<Item = Edit>) -> Draft {
     draft
 }
 
+#[test]
+fn a_secret_over_the_hosts_limit_is_an_error_at_its_field() {
+    let draft = with([Edit::KeyPath("/etc/client.key".into()), Edit::CertPath("/etc/client.pem".into())]);
+    assert!(secret_errors(&draft, 4096, 4096).is_empty());
+    let both = secret_errors(&draft, 4097, 4097);
+    assert!(error_of(&both, Field::Password).is_some() && error_of(&both, Field::KeyPassword).is_some());
+    // A secret that is not sent is not looked at.
+    assert!(secret_errors(&with([Edit::SignIn(DbAuth::NoAuth)]), 4097, 4097).is_empty());
+    assert!(error_of(&secret_errors(&valid(), 1, 4097), Field::KeyPassword).is_none());
+}
+
+#[test]
+fn an_error_of_a_test_alone_is_said_also_after_a_save() {
+    let removing = with([Edit::ClearPassword(true)]);
+    let (found, stopping) = (errors(&removing, &[]), test_errors(&removing, &[]));
+    assert!(said(&found, &stopping, Field::Password, true, true).is_some());
+    assert_eq!(said(&found, &stopping, Field::Password, false, true), None);
+    let found = errors(&Draft::new("ws"), &[]);
+    assert!(said(&found, &Errors::new(), Field::Host, false, true).is_some());
+    assert_eq!(said(&found, &Errors::new(), Field::Host, false, false), None);
+}
+
 fn wrong(draft: &Draft, field: Field) -> bool {
     error_of(&errors(draft, &[]), field).is_some()
 }

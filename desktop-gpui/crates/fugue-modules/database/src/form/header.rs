@@ -63,7 +63,7 @@ impl Form {
             .child(back)
             .child(name)
             .children(done)
-            .children((saved && !self.gone).then(|| self.record_actions(cx)))
+            .children((saved && !self.said_gone()).then(|| self.record_actions(cx)))
             .child(save)
             .into_any_element()
     }

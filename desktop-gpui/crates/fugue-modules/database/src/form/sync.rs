@@ -1,13 +1,14 @@
 //! The draft shown in the inputs and selects. One function does it, so that no field can show something else
-//! than what is saved and tested. `set_value` tells nobody, so this changes nothing in the draft. The secret
-//! inputs are not its business.
+//! than what is saved and tested. `set_value` tells nobody, so this changes nothing in the draft. A secret input
+//! is only ever emptied here, when the draft's rules dropped its secret.
 
 use gpui::{Context, Entity, Window};
 use gpui_component::input::InputState;
 
-use super::inputs::{set_text, Choices, CUSTOM};
+use super::inputs::{is_blank, set_text, Choices, CUSTOM};
 use super::Form;
 use crate::draft::Draft;
+use crate::secret_state::SecretKind;
 use crate::words::ENV_PRESETS;
 
 /// The value of the environment drop-down for a label.
@@ -34,6 +35,15 @@ fn choose(select: &Entity<Choices>, value: Option<String>, window: &mut Window, 
 impl Form {
     /// `before` is the draft as it was before the change that is to be shown, or nothing to show it all.
     pub(super) fn sync_inputs(&mut self, before: Option<&Draft>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(before) = before {
+            let password = (before.password_typed && !self.draft.password_typed, SecretKind::Password, self.inputs.password.clone());
+            let key = before.key_password_typed && !self.draft.key_password_typed;
+            for (dropped, which, input) in [password, (key, SecretKind::KeyPassword, self.inputs.key_password.clone())] {
+                if dropped && !is_blank(&input, cx) {
+                    self.empty_secret(which, window, cx);
+                }
+            }
+        }
         let draft = self.draft.clone();
         let custom = if self.custom_label { draft.env_label.as_str() } else { "" };
         let texts: [(&Entity<InputState>, &str); 6] = [
@@ -67,12 +77,16 @@ impl Form {
         }
         // The URL's input holds what the user is pasting until the draft's URL changes: a read one, or none.
         if before.is_none_or(|before| before.url != draft.url) {
-            let url = self.inputs.url.clone();
-            set_text(&url, &draft.url, window, cx);
-            // A read URL has no password in it, so it can be seen.
-            url.update(cx, |input, cx| input.set_masked(draft.url.is_empty(), window, cx));
+            self.show_url(window, cx);
         }
         self.sync_selects(window, cx);
+    }
+
+    /// Puts the draft's URL into its input. A read URL has no password in it, so it can be seen.
+    pub(super) fn show_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (url, text) = (self.inputs.url.clone(), self.draft.url.clone());
+        set_text(&url, &text, window, cx);
+        url.update(cx, |input, cx| input.set_masked(text.is_empty(), window, cx));
     }
 
     /// The drop-downs and the placeholders follow the draft.

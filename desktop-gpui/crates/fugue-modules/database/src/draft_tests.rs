@@ -228,3 +228,55 @@ fn a_key_password_goes_only_with_a_key() {
     let keyed = apply(new(), [Edit::KeyPath("/etc/client.key".into())]);
     assert!(keyed.secrets(SecretText::new(String::new()), typed()).key_password.is_some());
 }
+
+#[test]
+fn a_record_that_says_what_the_form_says_is_loaded_and_is_no_change_elsewhere() {
+    let base = Draft::of(&saved());
+    let theirs = DbConnection { comment: "same".into(), ..saved() };
+    let mine = apply(base.clone(), [Edit::Comment("same".into())]);
+    assert!(mine.takes_whole(&base, &theirs));
+    assert!(base.clone().takes_whole(&base, &DbConnection { comment: "other".into(), ..saved() }));
+    assert!(!mine.takes_whole(&base, &DbConnection { comment: "other".into(), ..saved() }));
+    // A typed secret would go with a load, and saving replaces nothing.
+    let (mut seen, mut typed) = (base.clone(), apply(mine, [Edit::Password(true)]));
+    assert!(!typed.takes_whole(&seen, &theirs));
+    assert!(!typed.follow(&mut seen, theirs));
+    assert!(typed.password_typed);
+}
+
+#[test]
+fn removing_a_secret_ends_when_the_newer_record_has_none() {
+    let bare = DbConnection { has_password: false, has_key_password: false, ..saved() };
+    let removing = [Edit::ClearPassword(true), Edit::ClearKeyPassword(true)];
+    for edits in [removing.to_vec(), [removing.to_vec(), vec![Edit::Comment("mine".into())]].concat()] {
+        let (mut base, mut draft) = (Draft::of(&saved()), apply(Draft::of(&saved()), edits));
+        draft.follow(&mut base, bare.clone());
+        assert!(!draft.clear_password && !draft.clear_key_password);
+    }
+}
+
+#[test]
+fn another_engine_says_that_the_password_of_the_url_is_gone() {
+    let draft = apply(pasted(), [Edit::Engine(DbEngine::MySql)]);
+    assert!(draft.held.is_none() && draft.held_lost);
+    assert!(draft.password_words(&new()).error.is_some());
+    assert!(!apply(new(), [Edit::Engine(DbEngine::MySql)]).held_lost);
+}
+
+#[test]
+fn a_refused_name_is_said_until_the_name_changes() {
+    let refused = apply(Draft::of(&saved()), [Edit::Saving(true), Edit::NameRefused("taken"), Edit::Saving(false)]);
+    assert_eq!(refused.name_refused, Some("taken"));
+    let later = apply(refused.clone(), [Edit::Comment("x".into()), Edit::Host("h.example.internal".into())]);
+    assert_eq!(later.name_refused, Some("taken"));
+    assert_eq!(apply(refused, [Edit::Name("Orders 2".into())]).name_refused, None);
+}
+
+#[test]
+fn only_text_that_was_not_read_counts_as_an_unread_url() {
+    let draft = pasted();
+    assert!(!draft.holds_unread_url(""));
+    assert!(!draft.holds_unread_url(&draft.url));
+    assert!(draft.holds_unread_url("postgres://x"));
+    assert!(!new().holds_unread_url(""));
+}

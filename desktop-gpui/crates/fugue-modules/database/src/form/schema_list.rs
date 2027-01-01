@@ -5,16 +5,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_store::{database_warning_text, DbNodeContent, DbRead, DbStatus};
+use fugue_store::{DbNodeContent, DbRead, DbStatus};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, Role, SharedString, Subscription, Window};
 use gpui_component::h_flex;
-use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{lucide, px, ListEvent, ListRow, RowState, Tokens, VirtualList, ICON_MD, ROW_H, TEXT_BODY};
+use ui_kit::{check_mark, px, ListEvent, ListRow, RowState, Tokens, VirtualList, ROW_H, TEXT_BODY};
 
 use super::Form;
 use crate::fields::Edit;
 use crate::schema_filter::{marks, own_entries, toggled};
+use crate::words::schema_warning;
 
 /// The most of the list that shows before it scrolls.
 const LIST_MAX_H: f32 = 320.0;
@@ -47,10 +47,9 @@ pub(super) struct SchemaList {
 fn draw(rows: &Rows, state: &RowState, cx: &App) -> AnyElement {
     let rows = rows.borrow();
     let Some(row) = rows.get(&state.row.key) else { return div().into_any_element() };
-    let t = Tokens::of(cx);
-    let (fg, muted, tick) = (t.fg, t.fg_muted, t.status_info);
-    let icon = if row.shown { Lucide::SquareCheck } else { Lucide::Square };
-    let ink = if row.held || !row.shown { muted } else { tick };
+    let fg = Tokens::of(cx).fg;
+    // The row takes the press; the mark only shows the state, faded for one a pattern holds.
+    let mark = check_mark(SharedString::from(format!("database-tick-{}", state.row.key)), row.shown, row.held);
     let said = format!("{}, {}", row.label, if row.shown { "shown" } else { "hidden" });
     h_flex()
         .id(state.row.key.clone())
@@ -60,7 +59,7 @@ fn draw(rows: &Rows, state: &RowState, cx: &App) -> AnyElement {
         .min_w_0()
         .gap_2()
         .items_center()
-        .child(lucide(icon, ICON_MD, cx).text_color(ink).flex_shrink_0())
+        .child(mark)
         .child(div().flex_1().min_w_0().truncate().text_size(px(TEXT_BODY)).text_color(fg).child(row.label.clone()))
         .into_any_element()
 }
@@ -104,7 +103,7 @@ impl Form {
         let (mut names, mut warned, mut opened) = (Vec::new(), Vec::new(), database.clone());
         if let Some(DbNodeContent::Schemas { database_name, schemas, warnings }) = read.and_then(DbRead::value) {
             names = schemas.iter().map(|schema| (schema.name.name.clone(), schema.name.display.clone())).collect();
-            warned = warnings.iter().map(|warning| database_warning_text(warning.code)).collect();
+            warned = warnings.iter().map(|warning| schema_warning(warning.code)).collect();
             // `database.schema` entries are matched with the database the server opened.
             if !database_name.name.is_empty() {
                 opened = database_name.name.clone();

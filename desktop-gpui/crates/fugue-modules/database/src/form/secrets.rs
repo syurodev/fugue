@@ -20,6 +20,8 @@ impl Form {
         set_text(&input, "", window, cx);
         input.update(cx, |input, cx| input.set_masked(true, window, cx));
         self.draft.apply(edit);
+        // What was said of the emptied text's length is over.
+        self.refresh(cx);
     }
 
     /// Empties every field that holds a secret, the URL's too while it was not read.
@@ -33,7 +35,7 @@ impl Form {
 
     /// The secrets go without the user asking, and the form says so where one was typed.
     pub(super) fn forget_secrets(&mut self, why: Lost, window: &mut Window, cx: &mut Context<Self>) {
-        let unread = self.inputs.url.read(cx).value() != self.draft.url.as_str();
+        let unread = self.draft.holds_unread_url(&self.inputs.url.read(cx).value());
         self.draft.apply(Edit::Gone(why));
         self.empty_secrets(window, cx);
         if unread {

@@ -3,9 +3,10 @@
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Window};
 
-use super::{Asked, Form};
+use super::inputs::Inputs;
+use super::Form;
 use crate::fields::Field;
-use crate::validate::{error_of, errors, said_at_once, test_errors};
+use crate::validate::{error_of, errors, said, said_at_once, secret_errors, test_errors};
 
 impl Form {
     /// What is drawn from the draft and the store, worked out once for each change and not for each frame.
@@ -14,6 +15,10 @@ impl Form {
         let choices = state.ssh_choices(&self.workspace.0).and_then(|read| read.value()).map_or(&[][..], Vec::as_slice);
         self.found = errors(&self.draft, choices);
         self.stopping = test_errors(&self.draft, choices);
+        let Inputs { password, key_password, .. } = &self.inputs;
+        self.long = secret_errors(&self.draft, password.read(cx).text().len(), key_password.read(cx).text().len());
+        self.found.extend(self.long.iter().copied());
+        self.stopping.extend(self.long.iter().copied());
         self.sync_paths(cx);
         self.refresh_schemas(cx);
     }
@@ -21,9 +26,10 @@ impl Form {
     /// The error of a setting as it is said now: at once for some, otherwise after it was left, after a save, or
     /// after a test that it stops.
     pub(super) fn error(&self, field: Field) -> Option<&'static str> {
-        let stopped = error_of(&self.stopping, field).filter(|_| self.asked == Asked::Test);
-        let left = self.asked == Asked::Save || self.touched.contains(&field) || said_at_once(&self.draft, field);
-        stopped.or_else(|| error_of(&self.found, field).filter(|_| left))
+        let refused = self.draft.name_refused.filter(|_| field == Field::Name);
+        let left = self.asked.save || self.touched.contains(&field) || said_at_once(&self.draft, field);
+        let settled = refused.or_else(|| error_of(&self.long, field));
+        settled.or_else(|| said(&self.found, &self.stopping, field, self.asked.test, left))
     }
 
     /// The path fields draw their own error and are told of it, and of a save on its way.

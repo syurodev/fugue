@@ -74,11 +74,9 @@ impl Form {
             return None;
         }
         let busy = self.draft.saving;
-        let input = text_input(&self.inputs.key_password, ControlSize::Default)
-            .aria_label("Client Key Password")
-            .disabled(busy || self.draft.clear_key_password);
+        let input = text_input(&self.inputs.key_password, ControlSize::Default).aria_label("Client Key Password").disabled(busy);
         let words = self.draft.key_password_words(&self.base);
-        let field = FormField::new("Client Key Password", input).error(words.error);
+        let field = FormField::new("Client Key Password", input).error(words.error.or_else(|| self.error(Field::KeyPassword)));
         let field = match words.help {
             Some(help) => field.help(help),
             None => field,

@@ -5,9 +5,9 @@ use gpui::{Context, SharedString, Task, Window};
 use ui_kit::{open_dialog, shown_file_name, DialogSpec};
 
 use super::inputs::{is_blank, secret_of, set_text};
-use super::{Asked, Form, FormEvent, Saving, Test};
+use super::{Form, FormEvent, Saving, Test};
 use crate::fields::{Edit, Field};
-use crate::secret_state::{Lost, SecretKind};
+use crate::secret_state::Lost;
 use crate::steps::expected;
 
 impl Form {
@@ -35,7 +35,7 @@ impl Form {
         if !self.can_save(cx) {
             return;
         }
-        self.asked = Asked::Save;
+        self.asked.save = true;
         self.refresh(cx);
         cx.notify();
         if let Some((field, _)) = self.found.first() {
@@ -66,7 +66,13 @@ impl Form {
     fn save_failed(&mut self, failure: &DbFailure, saving: &Saving, window: &mut Window, cx: &mut Context<Self>) {
         // The host gives the password of a URL to one save only, also to one that then fails.
         self.draft.apply(Edit::NotKept { password: saving.password, key_password: saving.key_password, why: Lost::SaveFailed });
-        self.say_failed(failure.message, cx);
+        // A name that is taken is said under its field, until the name changes.
+        if failure.code == "database.name_taken" {
+            self.draft.apply(Edit::NameRefused(failure.message));
+            cx.notify();
+        } else {
+            self.say_failed(failure.message, cx);
+        }
         let wrong = match (failure.code.as_str(), saving.password, saving.key_password) {
             ("database.name_taken", ..) => Some(Field::Name),
             ("database.db_not_found", ..) => Some(Field::Database),
@@ -96,7 +102,10 @@ impl Form {
                     self.deleting = None;
                     match result {
                         Ok(_) => self.leave(FormEvent::Back, window, cx),
-                        Err(failure) => self.fail(failure, cx),
+                        Err(failure) => {
+                            self.deleted_here = false;
+                            self.fail(failure, cx);
+                        }
                     }
                 }
                 _ => {}
@@ -107,10 +116,8 @@ impl Form {
                     // Only a new connection takes a URL: one saved meanwhile keeps what it was saved with.
                     Ok(parsed) if !self.draft.saved() => {
                         self.edit(Edit::Url(parsed.clone()), window, cx);
-                        // The URL's own password is the one that counts.
-                        if self.draft.held.is_some() {
-                            self.empty_secret(SecretKind::Password, window, cx);
-                        }
+                        // Also when it is the URL read before: the input was emptied when this one was sent.
+                        self.show_url(window, cx);
                     }
                     Ok(_) => {}
                     Err(failure) => self.url_error = Some(failure.message),
@@ -161,10 +168,7 @@ impl Form {
 
     /// Runs one test of what the form shows. Nothing is saved.
     pub(super) fn test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A save that was asked for before keeps every error in view.
-        if self.asked == Asked::Nothing {
-            self.asked = Asked::Test;
-        }
+        self.asked.test = true;
         self.refresh(cx);
         cx.notify();
         if let Some((field, _)) = self.stopping.first() {
@@ -215,7 +219,8 @@ impl Form {
         let submit = move |_: &mut Window, cx: &mut gpui::App| -> Task<Result<(), SharedString>> {
             let sent = form.update(cx, |form, cx| {
                 let (workspace, id) = (form.workspace.0.clone(), form.draft.id.clone());
-                form.store.update(cx, |store, cx| store.delete(&workspace, &id, cx)).map(|ticket| form.deleting = Some(ticket))
+                let sent = form.store.update(cx, |store, cx| store.delete(&workspace, &id, cx));
+                sent.map(|ticket| (form.deleting, form.deleted_here) = (Some(ticket), true))
             });
             Task::ready(match sent {
                 Ok(Err(failure)) => Err(failure.message.into()),

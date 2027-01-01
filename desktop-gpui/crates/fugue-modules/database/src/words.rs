@@ -1,6 +1,6 @@
 //! The words of the form's choices, and the environment labels.
 
-use fugue_store::{DbAuth, DbSaveMode, DbScope, DbSslMode};
+use fugue_store::{database_warning_text, DbAuth, DbSaveMode, DbScope, DbSslMode, DbWarningCode};
 
 pub const SIGN_INS: [(DbAuth, &str); 2] = [(DbAuth::UserPassword, "User and Password"), (DbAuth::NoAuth, "No Sign-In")];
 pub const SAVE_MODES: [(DbSaveMode, &str); 3] =
@@ -31,12 +31,25 @@ pub fn save_mode_help(mode: DbSaveMode) -> &'static str {
     }
 }
 
+/// What a warning of the schema list says on this form, which can add a name that is not listed.
+pub fn schema_warning(code: DbWarningCode) -> &'static str {
+    match code {
+        DbWarningCode::Truncated => "There are too many schemas to list them all. Add one that is not listed by name or pattern below.",
+        other => database_warning_text(other),
+    }
+}
+
 /// The labels with a meaning of their own. Any other one is a custom label, which the host treats as `prod`.
 pub const ENV_PRESETS: [&str; 4] = ["dev", "uat", "stg", "prod"];
 
 /// A label as the host stores it.
 pub fn normal_label(label: &str) -> String {
     label.trim().to_lowercase()
+}
+
+/// Whether the label is one of the user's own, which the environment field shows in its own input.
+pub fn is_custom_label(label: &str) -> bool {
+    !label.is_empty() && !ENV_PRESETS.contains(&label)
 }
 
 /// How a label's chip is tinted. The word is always in the chip: the tint only helps to find it.
@@ -63,3 +76,7 @@ pub fn label_tone(label: &str) -> LabelTone {
 pub fn is_prod_like(label: &str) -> bool {
     matches!(label_tone(label), LabelTone::Danger | LabelTone::Custom)
 }
+
+#[cfg(test)]
+#[path = "words_tests.rs"]
+mod tests;
