@@ -1,12 +1,26 @@
-//! Linear, zero-regex masking for URL credentials (`://userinfo@` with or without a colon,
-//! up to the last `@` in the token) and `password=` / `passwd=` / `pwd=` query or key=value pairs.
+//! Linear, zero-regex masking for URL credentials (`://userinfo@`, skipping ordinary path/query/
+//! fragment/JSON `@` characters) and `password=` / `passwd=` / `pwd=` query or key=value pairs.
 
 fn is_url_span_end(b: u8) -> bool {
     b.is_ascii_whitespace() || b.is_ascii_control()
 }
 
-/// Replaces `://userinfo@` (with or without `:`, allowing `/`, quotes, and extra `@` in the
-/// password) up to the last `@` in the non-whitespace span after `://`.
+/// Returns true if `bytes[start..at_pos]` should be masked as URL userinfo:
+/// if any of `/ ? # " '` appears before the last `@`, mask only when a `:` appears before the
+/// first such delimiter and the slice between that `:` and the delimiter is not all ASCII digits.
+fn should_mask_userinfo(userinfo: &[u8]) -> bool {
+    let Some(first_delim) = userinfo.iter().position(|b| matches!(b, b'/' | b'?' | b'#' | b'"' | b'\'')) else {
+        return true;
+    };
+    let Some(colon) = userinfo[..first_delim].iter().position(|&b| b == b':') else {
+        return false;
+    };
+    let between = &userinfo[colon + 1..first_delim];
+    between.is_empty() || !between.iter().all(u8::is_ascii_digit)
+}
+
+/// Replaces `://userinfo@` linearly up to the last `@` in the non-whitespace span after `://`,
+/// leaving ordinary URL paths, queries, fragments, and adjacent JSON emails intact.
 pub(super) fn mask_url_credentials(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::new();
@@ -28,7 +42,7 @@ pub(super) fn mask_url_credentials(text: &str) -> String {
                 j += 1;
             }
             if let Some(at_pos) = last_at {
-                if at_pos > start {
+                if at_pos > start && should_mask_userinfo(&bytes[start..at_pos]) {
                     if out.is_empty() {
                         out.reserve(text.len());
                     }
@@ -61,6 +75,42 @@ fn match_pw_key(bytes: &[u8], i: usize) -> Option<usize> {
     None
 }
 
+fn in_url_query(bytes: &[u8], i: usize) -> bool {
+    let mut tok_start = i;
+    while tok_start > 0 && !is_url_span_end(bytes[tok_start - 1]) {
+        tok_start -= 1;
+    }
+    bytes[tok_start..i].contains(&b'?')
+}
+
+fn scan_doubled_single(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            i += 2;
+        } else if bytes.get(i..i + 2) == Some(b"''") {
+            return i + 2;
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
+fn scan_escaped_double(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    while i < bytes.len() {
+        if bytes.get(i..i + 2) == Some(b"\\\\") {
+            i += 2;
+        } else if bytes.get(i..i + 2) == Some(b"\\\"") {
+            return i + 2;
+        } else {
+            i += 1;
+        }
+    }
+    bytes.len()
+}
+
 fn scan_quoted_value(bytes: &[u8], quote: u8, start: usize) -> usize {
     let mut i = start;
     while i < bytes.len() {
@@ -75,11 +125,11 @@ fn scan_quoted_value(bytes: &[u8], quote: u8, start: usize) -> usize {
     bytes.len()
 }
 
-fn scan_unquoted_value(bytes: &[u8], start: usize) -> usize {
+fn scan_unquoted_value(bytes: &[u8], start: usize, url_query: bool) -> usize {
     let mut i = start;
     while i < bytes.len() {
         let b = bytes[i];
-        if b.is_ascii_whitespace() || b.is_ascii_control() || matches!(b, b'&' | b';' | b')' | b',' | b'\'' | b'"') {
+        if is_url_span_end(b) || (url_query && matches!(b, b'&' | b'#')) {
             break;
         }
         i += 1;
@@ -87,8 +137,22 @@ fn scan_unquoted_value(bytes: &[u8], start: usize) -> usize {
     i
 }
 
+fn scan_pw_value(bytes: &[u8], val_start: usize, url_query: bool) -> usize {
+    if bytes.get(val_start..val_start + 2) == Some(b"''") {
+        scan_doubled_single(bytes, val_start + 2)
+    } else if bytes.get(val_start..val_start + 2) == Some(b"\\\"") {
+        scan_escaped_double(bytes, val_start + 2)
+    } else {
+        match bytes.get(val_start).copied() {
+            Some(q @ (b'\'' | b'"')) => scan_quoted_value(bytes, q, val_start + 1),
+            Some(_) => scan_unquoted_value(bytes, val_start, url_query),
+            None => val_start,
+        }
+    }
+}
+
 /// Masks values assigned to `password=`, `passwd=`, or `pwd=` (case-insensitive) in URL query
-/// strings and `key=value` strings (quoted or unquoted).
+/// strings (ending at `&`/`#`/whitespace) and `key=value` strings (ending at whitespace only).
 pub(super) fn mask_password_kv(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::new();
@@ -106,17 +170,7 @@ pub(super) fn mask_password_kv(text: &str) -> String {
                     j += 1;
                 }
                 let val_start = j;
-                let (val_end, skip_after) = match bytes.get(val_start).copied() {
-                    Some(q @ (b'\'' | b'"')) => {
-                        let end = scan_quoted_value(bytes, q, val_start + 1);
-                        (end, end)
-                    }
-                    Some(_) => {
-                        let end = scan_unquoted_value(bytes, val_start);
-                        (end, end)
-                    }
-                    None => (val_start, val_start),
-                };
+                let val_end = scan_pw_value(bytes, val_start, in_url_query(bytes, i));
                 if val_end > val_start && &text[val_start..val_end] != "[secret:password]" {
                     if out.is_empty() {
                         out.reserve(text.len());
@@ -124,7 +178,7 @@ pub(super) fn mask_password_kv(text: &str) -> String {
                     out.push_str(&text[last..val_start]);
                     out.push_str("[secret:password]");
                     last = val_end;
-                    i = skip_after;
+                    i = val_end;
                     continue;
                 }
             }

@@ -163,7 +163,7 @@ impl Database {
         if value.is_some() || slot != Slot::Password {
             return Ok(value);
         }
-        Ok(self.pools.open_password(&c.id))
+        Ok(self.pools.open_password(&stored))
     }
 
     /// Connects step by step (tunnel, TCP, SSL, auth, database, ping query).

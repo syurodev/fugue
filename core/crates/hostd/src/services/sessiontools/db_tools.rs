@@ -36,6 +36,9 @@ impl Drop for PendingTicketGuard {
     }
 }
 
+#[cfg(test)]
+type AfterPrepareCardHook = Box<dyn FnOnce(&super::run::RunLimits) + Send>;
+
 pub(crate) struct DbTools {
     tools: Arc<DbAgentTools>,
     transcripts: Arc<Transcripts>,
@@ -44,6 +47,8 @@ pub(crate) struct DbTools {
     ids: UuidV7,
     /// Weak to break the `SessionTokens -> ToolGroups -> DbTools -> SessionTokens` reference cycle.
     tokens: Weak<SessionTokens>,
+    #[cfg(test)]
+    after_prepare_card: std::sync::Mutex<Option<AfterPrepareCardHook>>,
 }
 
 impl DbTools {
@@ -54,7 +59,21 @@ impl DbTools {
         vault: Vault,
         tokens: Weak<SessionTokens>,
     ) -> Self {
-        Self { tools, transcripts, approvals, vault, ids: UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom)), tokens }
+        Self {
+            tools,
+            transcripts,
+            approvals,
+            vault,
+            ids: UuidV7::new(Arc::new(SystemClock), Arc::new(OsRandom)),
+            tokens,
+            #[cfg(test)]
+            after_prepare_card: std::sync::Mutex::new(None),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_after_prepare_card_hook(&self, hook: AfterPrepareCardHook) {
+        *self.after_prepare_card.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hook);
     }
 
     async fn caller_for(&self, caller: &SessionBinding) -> AgentCaller {
@@ -106,10 +125,14 @@ impl DbTools {
         // Create the drop guard immediately with the ticket so dropping before `ready` is polled
         // still releases the run's pending-card slot.
         let guard = PendingTicketGuard { tools: Arc::clone(&self.tools), ticket_id: ticket_id.clone(), done: false };
+        #[cfg(test)]
+        if let Some(hook) = self.after_prepare_card.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            hook(&limits);
+        }
         // Recheck after creating the ticket in case three denials completed concurrently.
         if limits.history_closed() {
             drop(guard);
-            self.tools.record_refusal(agent_caller, DB_HISTORY_TOOL, Code::DatabaseAgentRefused);
+            self.tools.audit_refusal_only(agent_caller, DB_HISTORY_TOOL, Code::DatabaseAgentRefused);
             return Outcome { text: HISTORY_CLOSED_ERROR.to_owned(), is_error: true, later: None, sent: None };
         }
         let approvals = Arc::clone(&self.approvals);

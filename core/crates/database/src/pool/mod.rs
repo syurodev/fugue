@@ -24,6 +24,8 @@ use actor::{Actor, ActorMsg};
 pub(crate) use handle::MAX_POOL_CONNS;
 pub(crate) use handle::{CheckedOut, DedicatedSpec, PoolHandle};
 
+use crate::model::Connection;
+use crate::save::same_endpoint;
 use crate::service::Database;
 
 /// How long an unleased pool remains open before closing (DB-10, DB-E28).
@@ -36,6 +38,7 @@ struct PoolsSync {
     epoch_cancel: CancellationToken,
     tx: Option<mpsc::UnboundedSender<ActorMsg>>,
     held_passwords: HashMap<(String, u64), Secret<Vec<u8>>>,
+    live_handles: HashMap<String, Arc<PoolHandle>>,
 }
 
 /// Manages all per-connection pools for a [`Database`].
@@ -104,7 +107,13 @@ impl Pools {
             lock_gen: AtomicU64::new(0),
             root_cancel,
             tasks: TaskTracker::new(),
-            sync: Mutex::new(PoolsSync { closed: false, epoch_cancel, tx: None, held_passwords: HashMap::new() }),
+            sync: Mutex::new(PoolsSync {
+                closed: false,
+                epoch_cancel,
+                tx: None,
+                held_passwords: HashMap::new(),
+                live_handles: HashMap::new(),
+            }),
         })
     }
 
@@ -123,6 +132,7 @@ impl Pools {
         sync.epoch_cancel.cancel();
         sync.epoch_cancel = self.root_cancel.child_token();
         sync.held_passwords.clear();
+        sync.live_handles.clear();
         if let Some(tx) = &sync.tx {
             let _ = tx.send(ActorMsg::Lock { lock_gen: next_gen });
         }
@@ -143,17 +153,33 @@ impl Pools {
         self.sync.lock().unwrap_or_else(PoisonError::into_inner).held_passwords.values().take(limit).cloned().collect()
     }
 
-    /// Returns the password held by an open pool for `conn_id` (highest generation), if any.
-    pub(crate) fn open_password(&self, conn_id: &str) -> Option<Zeroizing<Vec<u8>>> {
-        let sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-        if sync.closed {
+    pub(crate) fn register_live_handle(&self, conn_id: &str, handle: Arc<PoolHandle>) {
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        if !sync.closed && !handle.is_cancelled() {
+            sync.live_handles.insert(conn_id.to_owned(), handle);
+        }
+    }
+
+    pub(crate) fn unregister_live_handle(&self, conn_id: &str, gen: u64) {
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        if sync.live_handles.get(conn_id).is_some_and(|h| h.gen() == gen) {
+            sync.live_handles.remove(conn_id);
+        }
+    }
+
+    /// Returns the password held by a live pool whose record matches `c`'s endpoint.
+    pub(crate) fn open_password(&self, c: &Connection) -> Option<Zeroizing<Vec<u8>>> {
+        let handle = {
+            let sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+            if sync.closed {
+                return None;
+            }
+            sync.live_handles.get(&c.id).cloned()?
+        };
+        if handle.is_cancelled() || !same_endpoint(handle.conn(), c) || !same_endpoint(c, handle.conn()) {
             return None;
         }
-        sync.held_passwords
-            .iter()
-            .filter(|((id, _), _)| id == conn_id)
-            .max_by_key(|((_, gen), _)| *gen)
-            .map(|(_, pw)| Zeroizing::new(pw.reveal().clone()))
+        handle.password().ok().filter(|pw| !pw.is_empty())
     }
 
     /// Closes any open or opening pool for `conn_id` and waits until it has been removed.
@@ -173,6 +199,7 @@ impl Pools {
             sync.closed = true;
             sync.epoch_cancel.cancel();
             sync.held_passwords.clear();
+            sync.live_handles.clear();
             sync.tx.take()
         };
         self.root_cancel.cancel();
@@ -190,6 +217,7 @@ impl Pools {
             sync.closed = true;
             sync.epoch_cancel.cancel();
             sync.held_passwords.clear();
+            sync.live_handles.clear();
             sync.tx.take()
         };
         self.root_cancel.cancel();

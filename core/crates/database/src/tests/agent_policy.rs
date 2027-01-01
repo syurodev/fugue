@@ -251,21 +251,62 @@ fn plan_json_walker_enforces_operator_allow_list() {
 fn mask_url_credentials_and_password_kv_table() {
     use crate::agent::mask_agent_text;
     let cases = [
-        ("postgres://u:pa/ss@db.local/app", "pa/ss"),
-        ("postgres://u:pa'ss@db.local/app", "pa'ss"),
-        ("postgres://u:pa\"ss@db.local/app", "pa\"ss"),
-        ("postgres://u:p@ss@db.local/app", "p@ss"),
-        ("postgres://tokenonly@db.local/app", "tokenonly"),
-        ("postgres://db.local/app?sslmode=require&password=qval&user=a", "qval"),
-        ("host=db user=u password=kvval dbname=app", "kvval"),
-        ("host=db password='quoted''val' dbname=app", "quoted"),
-        ("host=db PASSWD=\"dquoted\\\"val\" dbname=app", "dquoted"),
-        ("Server=db;Pwd=semi_val;Database=app", "semi_val"),
+        // Ordinary URLs and compact JSON must stay unchanged (Item 1).
+        ("https://medium.com/@alice", "https://medium.com/@alice"),
+        ("https://medium.com:443/@alice", "https://medium.com:443/@alice"),
+        ("https://unpkg.com/@types/node", "https://unpkg.com/@types/node"),
+        ("https://maps.example.com/@37.7,-122.4", "https://maps.example.com/@37.7,-122.4"),
+        ("https://example.com/?to=a@b.com", "https://example.com/?to=a@b.com"),
+        ("{\"u\":\"https://x.com\",\"e\":\"a@b.com\"}", "{\"u\":\"https://x.com\",\"e\":\"a@b.com\"}"),
+        ("postgres://db.local/app", "postgres://db.local/app"),
+        // Real URL credentials must be masked up to the last `@` (Item 1).
+        ("postgres://u:pa/ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
+        ("postgres://u:pa'ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
+        ("postgres://u:pa\"ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
+        ("postgres://u:p/a?ss#w@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
+        ("postgres://u:p@ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
+        ("postgres://tokenonly@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
+        // password= values in URL queries vs key=value strings and doubled quotes (Item 4).
+        (
+            "postgres://db.local/app?sslmode=require&password=q,v;a)l&user=a",
+            "postgres://db.local/app?sslmode=require&password=[secret:password]&user=a",
+        ),
+        ("postgres://db.local/app?password=hash,val#frag", "postgres://db.local/app?password=[secret:password]#frag"),
+        ("host=db password=kv,v;a)l dbname=app", "host=db password=[secret:password] dbname=app"),
+        ("host=db password='quoted''val' dbname=app", "host=db password=[secret:password] dbname=app"),
+        ("host=db password=''dbl_q'' dbname=app", "host=db password=[secret:password] dbname=app"),
+        (r#"host=db PASSWD=\"esc_q\" dbname=app"#, "host=db PASSWD=[secret:password] dbname=app"),
+        ("Server=db;Pwd=semi_val;Database=app", "Server=db;Pwd=[secret:password]"),
     ];
-    for (input, hidden) in cases {
-        let out = mask_agent_text(input, None);
-        assert!(!out.contains(hidden), "input={input} leaked {hidden} in {out}");
+    for (input, expected) in cases {
+        assert_eq!(mask_agent_text(input, None), expected, "input={input}");
     }
-    let clean = "postgres://db.local/app";
-    assert_eq!(mask_agent_text(clean, None), clean);
+}
+
+#[test]
+fn schema_mask_keeps_ddl_with_password_columns_and_rebuilds_display() {
+    use std::sync::Arc;
+    let mask: crate::agent::AgentTextMask = Arc::new(|s: &str| s.replace("CANARY_DEF_VAL", "[M]").replace("bad\u{202E}name", "[CLEAN]"));
+    let sql = "CREATE TABLE public.users (\n\
+        id bigint NOT NULL,\n\
+        password_changed_at timestamptz,\n\
+        password_reset_token uuid DEFAULT 'CANARY_DEF_VAL'::uuid,\n\
+        must_change_password boolean NOT NULL DEFAULT false\n\
+    );";
+    for has_patterns in [false, true] {
+        let mut ddl = crate::catalog::Ddl { text: sql.to_owned(), has_hidden_characters: false, warnings: Vec::new() };
+        crate::agent::mask_ddl(&mut ddl, Some(&mask), has_patterns);
+        assert!(!ddl.text.contains("statement withheld"), "has_patterns={has_patterns}: {}", ddl.text);
+        assert!(ddl.text.contains("password_changed_at") && ddl.text.contains("must_change_password"), "{}", ddl.text);
+        assert!(!ddl.text.contains("CANARY_DEF_VAL"), "{}", ddl.text);
+    }
+
+    // Item 7: Ident.display is rebuilt from the masked raw name, not masked after escaping.
+    let mut desc = crate::catalog::TableDescription {
+        name: crate::catalog::Ident { name: "bad\u{202E}name".to_owned(), display: "bad\\u{202E}name".to_owned() },
+        ..Default::default()
+    };
+    crate::agent::mask_table_desc(&mut desc, Some(&mask), false);
+    assert_eq!(desc.name.name, "[CLEAN]");
+    assert_eq!(desc.name.display, "[CLEAN]");
 }

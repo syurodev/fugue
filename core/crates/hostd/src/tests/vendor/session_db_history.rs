@@ -50,6 +50,8 @@ struct HistRig {
     host: Host,
     served: Served,
     db: Arc<Database>,
+    db_agent: Arc<DbAgentTools>,
+    db_tools: Arc<DbTools>,
     conn: fugue_database::Connection,
     session_id: String,
     token: Secret<String>,
@@ -90,13 +92,14 @@ impl HistRig {
             Arc::new(SystemClock),
             Arc::clone(&host.logger),
         ));
-        host.service.tokens().groups().add(Arc::new(DbTools::new(
-            db_agent,
+        let db_tools = Arc::new(DbTools::new(
+            Arc::clone(&db_agent),
             Arc::clone(&host.transcripts),
             Arc::clone(&served.approvals),
             host.data.vault.clone(),
             Arc::downgrade(host.service.tokens()),
-        )));
+        ));
+        host.service.tokens().groups().add(Arc::clone(&db_tools) as Arc<dyn crate::services::sessiontools::ToolGroup>);
         let (session_id, token) = started(&host, "start-1", PID).await;
         served.attach(1, &token, Some(PID)).await.unwrap();
         let records = host.transcripts.records();
@@ -148,7 +151,7 @@ impl HistRig {
             },
         )
         .await;
-        Self { host, served, db, conn, session_id, token, powerful, stall_role, role_started, pg_task }
+        Self { host, served, db, db_agent, db_tools, conn, session_id, token, powerful, stall_role, role_started, pg_task }
     }
 
     async fn wait_card(&self) -> Ticket {

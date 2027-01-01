@@ -48,6 +48,8 @@ pub(crate) use redact::{agent_pattern_valid, cut_masked_cell, mask_credential_ha
 pub(crate) use role::PG_AGENT_ROLE_SQL;
 pub use schema::{AgentSchemaData, AgentSchemaReq, AgentSchemaResult};
 #[cfg(test)]
+pub(crate) use schema_mask::{mask_ddl, mask_table_desc};
+#[cfg(test)]
 pub(crate) use sources::AgentColumnSource;
 pub use test_conn::{AgentTestResult, AgentTestStep};
 

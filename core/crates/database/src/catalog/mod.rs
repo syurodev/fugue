@@ -40,6 +40,7 @@ pub use model::{
 };
 use postgres::PgReadErr;
 use raw::{object_list_size, schema_list_size, table_size};
+pub(crate) use text::display_name;
 use text::{check_names, schema_allowed};
 
 /// Cache database key for the connection's own database.

@@ -17,7 +17,19 @@ fn mask_sql(text: &str, host_mask: Option<&AgentTextMask>, has_patterns: bool) -
     }
     let lit_masked = if has_patterns { redact_literals(text, Dialect::Postgres).0 } else { text.to_owned() };
     let sql_masked = redact(&lit_masked, Dialect::Postgres, &looks_secret);
-    mask_text(&sql_masked, host_mask)
+    // Host-built DDL/index text containing column names like `password_changed_at` can trigger
+    // whole-statement withholding in `redact`; fall back to replacing every literal while keeping
+    // the schema structure.
+    let chosen = if sql_masked.contains("-- statement withheld") {
+        if has_patterns {
+            lit_masked
+        } else {
+            redact_literals(text, Dialect::Postgres).0
+        }
+    } else {
+        sql_masked.into_owned()
+    };
+    mask_text(&chosen, host_mask)
 }
 
 fn mask_maybe_trunc(text: &str, truncated: bool, mask: Option<&AgentTextMask>) -> String {
@@ -38,7 +50,7 @@ fn mask_sql_maybe_trunc(text: &str, truncated: bool, mask: Option<&AgentTextMask
 
 fn mask_ident(id: &mut Ident, mask: Option<&AgentTextMask>) {
     id.name = mask_text(&id.name, mask);
-    id.display = mask_text(&id.display, mask);
+    id.display = crate::catalog::display_name(&id.name);
 }
 
 fn mask_warnings(warnings: &mut [Warning], mask: Option<&AgentTextMask>) {
@@ -65,7 +77,7 @@ pub(super) fn mask_object_list(list: &mut ObjectList, mask: Option<&AgentTextMas
     mask_warnings(&mut list.warnings, mask);
 }
 
-pub(super) fn mask_table_desc(desc: &mut TableDescription, mask: Option<&AgentTextMask>, has_patterns: bool) {
+pub(crate) fn mask_table_desc(desc: &mut TableDescription, mask: Option<&AgentTextMask>, has_patterns: bool) {
     mask_ident(&mut desc.schema, mask);
     mask_ident(&mut desc.name, mask);
     desc.comment = mask_maybe_trunc(&desc.comment, desc.comment_truncated, mask);
@@ -109,7 +121,7 @@ pub(super) fn mask_table_desc(desc: &mut TableDescription, mask: Option<&AgentTe
     mask_warnings(&mut desc.warnings, mask);
 }
 
-pub(super) fn mask_ddl(ddl: &mut Ddl, mask: Option<&AgentTextMask>, has_patterns: bool) {
+pub(crate) fn mask_ddl(ddl: &mut Ddl, mask: Option<&AgentTextMask>, has_patterns: bool) {
     ddl.text = mask_sql(&ddl.text, mask, has_patterns);
     mask_warnings(&mut ddl.warnings, mask);
 }

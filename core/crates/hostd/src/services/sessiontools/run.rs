@@ -81,7 +81,7 @@ fn busy() -> RpcError {
 }
 
 impl RunLimits {
-    pub(super) async fn slot(&self) -> RpcResult<Slot> {
+    pub(crate) async fn slot(&self) -> RpcResult<Slot> {
         if let Ok(permit) = Arc::clone(&self.slots).try_acquire_owned() {
             return Ok(Arc::new(permit));
         }
@@ -146,7 +146,7 @@ impl RunLimits {
         self.history_denials.load(Ordering::SeqCst) >= DENIALS
     }
 
-    pub(super) fn history_denied(&self) {
+    pub(crate) fn history_denied(&self) {
         self.history_denials.fetch_add(1, Ordering::SeqCst);
     }
 

@@ -48,15 +48,21 @@ async fn agent_test_peeks_never_save_password_and_falls_back_to_open_pool() {
     let t1 = f.db.agent_test(&c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
     assert!(t1.ok, "{:?}", t1.steps);
 
-    // Subsequent agent_query still receives the unconsumed one-time password.
+    // Subsequent agent_query still receives the unconsumed one-time password, opens the pool, and
+    // removes the one-time password from memory.
     let q = f.db.agent_query(call_of(&c, "SELECT 1", AgentLimits::default(), CancellationToken::new(), None)).await.unwrap();
     assert_eq!(q.rows.len(), 1);
 
-    // Open a pool (which consumes the provided password from memory); agent_test falls back to the open pool.
-    f.db.provide_secret(&c.id, WS, Secrets { password: Secret::new(b"one-time-pw".to_vec()), ..Secrets::default() }).await.unwrap();
-    let _lease = f.db.acquire(&c.id, WS).await.unwrap();
+    // No second provide_secret: agent_test MUST fall back to the live open pool's password.
     let t2 = f.db.agent_test(&c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
     assert!(t2.ok, "agent_test with open pool must use pool password: {:?}", t2.steps);
+
+    // Changing the endpoint must NOT hand the old pool's password to the new endpoint.
+    let mut moved = draft_of(&c);
+    moved.port = u32::from(srv.addr.port().wrapping_add(1).max(1));
+    f.db.save(SaveInput { draft: moved, ..Default::default() }).await.unwrap();
+    let t3 = f.db.agent_test(&c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
+    assert!(!t3.ok && t3.steps[0].error_code == Some(Code::DatabasePasswordRequired), "{:?}", t3.steps);
 }
 
 #[tokio::test]
@@ -270,4 +276,21 @@ async fn schema_save_sends_cancel_and_vault_lock_untrusted_and_ddl_masking() {
         .unwrap();
     let AgentSchemaData::Table { description: cd, .. } = cres.data else { panic!("expected table") };
     assert!(cd.columns[0].default_expression.contains("withheld: truncated before masking"), "{}", cd.columns[0].default_expression);
+}
+
+#[tokio::test]
+async fn role_check_save_triggers_lease_watcher_cancel_request() {
+    let f = Fixture::new().await;
+    let started = Arc::new(Notify::new());
+    let srv = start_fake(FakeCfg { stall: StallAt::Role, started: Arc::clone(&started), ..FakeCfg::default() }).await;
+    let c = f.save(conn_draft("role-save", srv.addr.port(), "dev", vec![]), "").await.unwrap();
+    let (db, c2) = (Arc::clone(&f.db), c.clone());
+    let h = tokio::spawn(async move { db.agent_role_check(&c2.id, WS, AgentLimits::default(), CancellationToken::new()).await });
+    started.notified().await;
+    let mut upd = draft_of(&c);
+    upd.settings.comment = "changed".to_owned();
+    f.db.save(SaveInput { draft: upd, ..Default::default() }).await.unwrap();
+    let err = tokio::time::timeout(Duration::from_secs(2), h).await.unwrap().unwrap().unwrap_err();
+    assert!(err.message().contains("connection changed"), "{err:?}");
+    assert!(srv.obs.lock().unwrap().cancels >= 1, "save during role check must send CancelRequest");
 }

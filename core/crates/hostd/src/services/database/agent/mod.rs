@@ -354,6 +354,11 @@ impl DbAgentTools {
         self.audit.record(&caller.session_id, tool, code.as_str(), 0);
     }
 
+    /// Records one audit line for a refusal after the rate limit was already charged.
+    pub(crate) fn audit_refusal_only(&self, caller: &AgentCaller, tool: &str, code: Code) {
+        self.audit.record(&caller.session_id, tool, code.as_str(), 0);
+    }
+
     /// Full tool entry point: rate limit (including malformed/refused calls), prepare, execute,
     /// and exactly one audit log line.
     pub(crate) async fn call(&self, caller: &AgentCaller, tool: &str, raw_args: &[u8], cancel: CancellationToken) -> AgentToolResult {

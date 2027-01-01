@@ -58,6 +58,10 @@ pub(crate) struct PoolHandle {
 }
 
 impl PoolHandle {
+    pub(crate) fn gen(&self) -> u64 {
+        self.gen
+    }
+
     pub(crate) fn conn(&self) -> &Connection {
         &self.spec.conn
     }
@@ -106,6 +110,7 @@ impl PoolHandle {
         let _ = self.password.lock().unwrap_or_else(PoisonError::into_inner).take();
         let drained: Vec<(DbConn, bool)> = self.idle.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
         drop(drained);
+        self.pools.unregister_live_handle(&self.conn_id, self.gen);
         self.pools.unregister_password(&self.conn_id, self.gen);
     }
 

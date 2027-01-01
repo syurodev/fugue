@@ -198,6 +198,16 @@ impl HistoryTicketStore {
         }
         Some(t)
     }
+
+    #[cfg(test)]
+    pub(crate) fn ticket_count(&self) -> usize {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).tickets.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn approved_count(&self) -> usize {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).tickets.values().filter(|t| t.state == TicketState::Approved).count()
+    }
 }
 
 /// Checks whether two connection records match on all fields relevant to history access and masking.
