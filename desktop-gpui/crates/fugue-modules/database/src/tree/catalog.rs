@@ -12,6 +12,7 @@ use gpui::SharedString;
 use super::build::name_of;
 use super::row::{Failed, Fix, Kind, Name, Node, Object, Row, FOLDERS};
 use super::target::{node_key, object_key};
+use crate::engines::engine;
 
 const DEFAULT_DATABASE: &str = "Default database";
 const NOT_READ: &str = "Not read yet.";
@@ -172,7 +173,8 @@ impl<'a> Catalog<'a> {
             // A user may connect and not be allowed to list: the database the server opens is still there.
             None => {
                 let status = self.state.node(self.workspace, node).map(|read| read.status());
-                if matches!(status, Some(DbStatus::Failed(failure)) if failure.code == "database.query_failed") {
+                let refused = matches!(status, Some(DbStatus::Failed(failure)) if failure.code == "database.query_failed");
+                if refused && engine(record.engine).database_level {
                     self.database(record, None, 1, show);
                 }
             }

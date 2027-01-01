@@ -327,6 +327,11 @@ fn a_user_who_may_connect_but_not_list_still_has_the_default_database() {
     };
     assert_eq!(failed("database.query_failed"), ["  failed Retry", "  > Default database"]);
     assert_eq!(failed("database.unreachable"), ["  failed Retry"]);
+    // MySQL has no database level: there is no default database to offer.
+    let mut state = listed(vec![DbConnection { engine: DbEngine::MySql, ..conn("c", "shop") }]);
+    state.fake_open(WS, &connection("c"));
+    state.fake_node(WS, &connection("c"), Err("database.query_failed"));
+    assert_eq!(said(&state, "")[2..], ["  failed Retry"]);
 }
 
 #[test]
