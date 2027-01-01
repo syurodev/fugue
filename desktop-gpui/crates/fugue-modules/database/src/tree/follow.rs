@@ -27,13 +27,13 @@ impl DatabaseTree {
 
     pub(super) fn told(&mut self, _: Entity<DatabaseStore>, event: &DatabaseEvent, cx: &mut Context<Self>) {
         match event {
-            // Of the tree's own writes, only a failure has something to say; the answer drops the ticket either way.
-            DatabaseEvent::Settled { ticket, result: Err(failure), .. } if self.writes.remove(ticket) => {
-                self.notice = Some(failure.message.into());
-                cx.notify();
-            }
-            DatabaseEvent::Settled { ticket, .. } => {
-                self.writes.remove(ticket);
+            // Of the tree's own writes, only a failure has something to say, over the workspace it was sent from;
+            // the answer drops the ticket either way.
+            DatabaseEvent::Settled { ticket, result, .. } => {
+                if let (Some(workspace), Err(failure)) = (self.writes.remove(ticket), result) {
+                    self.notices.insert(workspace, failure.message.into());
+                    cx.notify();
+                }
             }
             // The host is back.
             DatabaseEvent::Available => self.reopen_lost(cx),

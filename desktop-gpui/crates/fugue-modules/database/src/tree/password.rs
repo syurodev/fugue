@@ -80,7 +80,7 @@ pub(crate) fn ask(
             now.is_some_and(|now| still_the_server(&record, now)).then(|| {
                 let sent = tree.store.update(cx, |store, cx| store.provide_password(&workspace, &id, secrets, cx));
                 sent.map(|ticket| {
-                    tree.writes.insert(ticket);
+                    tree.writes.insert(ticket, workspace.clone());
                 })
             })
         });

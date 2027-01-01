@@ -1,7 +1,7 @@
 //! What the form's buttons do, and what the store tells of it: save, read a URL, test, copy, delete and leave.
 
 use fugue_store::{DatabaseEvent, DbFailure, DbOp, DbSave, DbStatus};
-use gpui::{Context, Task, Window};
+use gpui::{App, Context, Task, Window};
 use ui_kit::{open_dialog, DialogSpec};
 
 use super::inputs::{is_blank, secret_of, set_text};
@@ -250,6 +250,18 @@ impl Form {
     /// Leaves for `to`, after asking when that would throw something away: changes, or a URL typed or being read.
     /// Nothing leaves while a save or a copy is on its way.
     pub(crate) fn leave_for(&mut self, to: FormEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_unless(to, |_| None, window, cx);
+    }
+
+    /// `leave_for`, for a request that may not hold any more by the time the question is answered: with a reason
+    /// from `refused` then, nothing is thrown away and the form says it. Not asked when there is no question.
+    pub(crate) fn leave_unless(
+        &mut self,
+        to: FormEvent,
+        refused: impl Fn(&App) -> Option<&'static str> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.draft.may_leave() {
             return;
         }
@@ -261,7 +273,12 @@ impl Form {
             .destructive();
         let form = cx.entity().downgrade();
         let submit = move |window: &mut Window, cx: &mut gpui::App| {
-            form.update(cx, |form, cx| form.leave(to.clone(), window, cx)).ok();
+            let why = refused(cx);
+            form.update(cx, |form, cx| match why {
+                Some(why) => form.refuse(why, cx),
+                None => form.leave(to.clone(), window, cx),
+            })
+            .ok();
             Task::ready(Ok(()))
         };
         open_dialog(spec, submit, window, cx);

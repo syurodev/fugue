@@ -170,3 +170,7 @@ mod sidebar_tests;
 #[cfg(test)]
 #[path = "database_review_tests.rs"]
 mod review_tests;
+
+#[cfg(test)]
+#[path = "database_deferred_tests.rs"]
+mod deferred_tests;

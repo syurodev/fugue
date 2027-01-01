@@ -37,7 +37,7 @@ impl DatabaseTree {
 
     pub(super) fn fix(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Kind::Failed(failed)) = self.row(key).map(|row| row.kind) else { return };
-        self.notice = None;
+        self.notices.remove(&self.workspace.0);
         let workspace = self.workspace.0.clone();
         let Some(node) = failed.node else {
             return self.store.update(cx, |store, cx| store.read_list(&workspace, cx));
@@ -77,7 +77,7 @@ impl DatabaseTree {
     }
 
     fn picked(&mut self, action: &str, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
-        self.notice = None;
+        self.notices.remove(&self.workspace.0);
         let connection = row.connection_id().map(str::to_owned);
         match (action, connection) {
             (menu::COPY_NAME, _) => {
@@ -109,7 +109,7 @@ impl DatabaseTree {
             let sent = tree.update(cx, |tree, cx| {
                 let sent = tree.store.update(cx, |store, cx| store.delete(&workspace, node.id(), cx));
                 sent.map(|ticket| {
-                    tree.writes.insert(ticket);
+                    tree.writes.insert(ticket, workspace.clone());
                 })
             });
             sent.unwrap_or(Ok(()))

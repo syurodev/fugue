@@ -33,8 +33,9 @@ impl DatabaseTree {
 impl Render for DatabaseTree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let notice = self
-            .notice
-            .clone()
+            .notices
+            .get(&self.workspace.0)
+            .cloned()
             .map(|notice: SharedString| div().flex_shrink_0().px_3().pb_2().child(Banner::new(BannerTone::Danger, notice)))
             .map(|notice| notice.debug_selector(|| "database-tree-notice".into()));
         let body = match self.blank.filter(|_| self.drawn.borrow().rows.is_empty()) {

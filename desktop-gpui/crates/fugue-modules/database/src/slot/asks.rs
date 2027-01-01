@@ -11,6 +11,7 @@ const NOT_OPENED: &str = "Not opened";
 const NOT_DUPLICATED: &str = "Not duplicated";
 const GONE: &str = "That connection is no longer there.";
 const GONE_KEPT: &str = "That connection is no longer there, so this form stays.";
+const MOVED: &str = "The workspace changed since you asked, so this form stays.";
 const HELD: &str = "This connection is still being saved or copied. Try again when that is done.";
 
 /// A copy the sidebar asked for, on its way.
@@ -29,6 +30,15 @@ impl DatabaseSlot {
         }
     }
 
+    /// Why what was asked in `workspace` no longer holds, once the question about the open form is answered.
+    fn stale(&self, ask: &Ask, workspace: &str, cx: &App) -> Option<&'static str> {
+        if self.workspace.0 != workspace {
+            Some(MOVED)
+        } else {
+            self.gone(ask, cx).then_some(GONE_KEPT)
+        }
+    }
+
     /// A form with something to lose asks before it makes way.
     pub(super) fn ask(&mut self, ask: Ask, window: &mut Window, cx: &mut Context<Self>) {
         self.failure = None;
@@ -43,6 +53,7 @@ impl DatabaseSlot {
             Ask::Duplicate(_) => false,
         };
         let held = read.is_held();
+        let (slot, asked) = (cx.weak_entity(), self.workspace.0.clone());
         form.update(cx, |form, cx| {
             if on_it {
                 form.focus(window, cx);
@@ -51,7 +62,9 @@ impl DatabaseSlot {
             } else if held {
                 form.refuse(HELD, cx);
             } else {
-                form.leave_for(FormEvent::Then(ask), window, cx);
+                let then = FormEvent::Then(ask.clone());
+                let refused = move |cx: &App| slot.upgrade().and_then(|slot| slot.read(cx).stale(&ask, &asked, cx));
+                form.leave_unless(then, refused, window, cx);
             }
         });
     }
@@ -81,9 +94,11 @@ impl DatabaseSlot {
 
     fn copy(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let workspace = self.workspace.clone();
+        // Listening first: a send that fails ends the write inside the call, and a subscription made after it would
+        // not hear of that.
+        let answer = cx.subscribe_in(&self.store, window, Self::copied);
         match self.store.update(cx, |store, cx| store.duplicate(&workspace.0, &id, cx)) {
             Ok(ticket) => {
-                let answer = cx.subscribe_in(&self.store, window, Self::copied);
                 self.copying = Some(Copying { ticket, workspace, _answer: answer });
             }
             Err(failure) => self.failure = Some((NOT_DUPLICATED, failure.message.into())),

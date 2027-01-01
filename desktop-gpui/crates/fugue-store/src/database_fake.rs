@@ -82,6 +82,12 @@ impl DatabaseStore {
         self.held = true;
     }
 
+    /// From here on nothing can be sent, as with a host that is gone before the app is told: every command fails
+    /// in the call that made it.
+    pub fn fake_unreachable(&mut self) {
+        (self.held, self.host) = (false, None);
+    }
+
     /// Changes the state as a host's answers would have, and tells the views.
     pub fn fake(&mut self, change: impl FnOnce(&mut DatabaseState), cx: &mut Context<Self>) {
         self.run(cx, change);

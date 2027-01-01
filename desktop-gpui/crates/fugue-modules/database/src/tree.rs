@@ -19,7 +19,7 @@ mod target;
 mod view;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use fugue_store::{DatabaseStore, DbStatus};
@@ -91,10 +91,10 @@ pub struct DatabaseTree {
     /// A place asked for whose row is not there yet.
     pending: Option<TreeTarget>,
     marked: Option<(String, String)>,
-    /// Why the last delete or password was not taken.
-    notice: Option<SharedString>,
-    /// The deletes and passwords sent from here.
-    writes: HashSet<u64>,
+    /// Why the last delete or password of a workspace was not taken, until the next action there.
+    notices: HashMap<String, SharedString>,
+    /// The deletes and passwords sent from here, each with the workspace it was sent from.
+    writes: HashMap<u64, String>,
     menu: Entity<ContextMenu>,
     _subscriptions: Vec<Subscription>,
 }
@@ -134,8 +134,8 @@ impl DatabaseTree {
             selected: None,
             pending: None,
             marked: None,
-            notice: None,
-            writes: HashSet::new(),
+            notices: HashMap::new(),
+            writes: HashMap::new(),
             menu,
             _subscriptions: subscriptions,
         }
@@ -183,7 +183,7 @@ impl DatabaseTree {
         self.workspace = workspace;
         self.locked = locked;
         if moved {
-            (self.selected, self.pending, self.notice) = (None, None, None);
+            (self.selected, self.pending) = (None, None);
             self.list.update(cx, |list, cx| list.set_selected(None, cx));
         }
         let came = shown && !self.shown;
@@ -285,7 +285,8 @@ impl DatabaseTree {
         match event {
             ListEvent::Select(key) => {
                 let Some(connection) = self.drawn.borrow().row(key).map(|row| row.connection_id().map(str::to_owned)) else { return };
-                (self.pending, self.notice) = (None, None);
+                self.pending = None;
+                self.notices.remove(&self.workspace.0);
                 self.select(key.clone(), connection, cx);
                 cx.notify();
             }

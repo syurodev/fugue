@@ -38,7 +38,7 @@ pub enum DatabaseEvent {
 pub struct DatabaseStore {
     state: DatabaseState,
     /// `None` in demo mode: every read fails as if the host were gone.
-    host: Option<Handle>,
+    pub(crate) host: Option<Handle>,
     /// A test stands in for the host: what is asked stays waiting until the test answers it (`database_fake.rs`).
     #[cfg(feature = "test-support")]
     pub(crate) held: bool,

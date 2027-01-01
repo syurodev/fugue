@@ -14,12 +14,12 @@ use super::*;
 
 const NEVER_PASSWORD: &str = "db-fix-failed:c:2:c1";
 
-fn change(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, change: impl FnOnce(&mut DatabaseState)) {
+pub(super) fn change(frame: &Entity<AppFrame>, cx: &mut VisualTestContext, change: impl FnOnce(&mut DatabaseState)) {
     store(frame, cx).update(cx, |store, cx| store.fake(change, cx));
     cx.run_until_parked();
 }
 
-fn sent(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<DbOp> {
+pub(super) fn sent(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<DbOp> {
     store(frame, cx).read_with(cx, |store, _| store.state().busy().map(|write| write.op()))
 }
 
@@ -55,7 +55,7 @@ fn tables() -> DbNodeContent {
 }
 
 /// The dialog that asks for the password of `alpha`, with something typed.
-fn asking(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) {
+pub(super) fn asking(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) {
     lists(frame, HOSTD, never("db.example.internal"), cx);
     // Pressed again with the connections already there, the item would hide them.
     if sidebar(frame, cx).0 != Section::Database {
