@@ -1,8 +1,9 @@
 //! Narrow left icon rail. Mirrors `desktop/src/renderer/frame/LeftRail.tsx`.
 
 use gpui::prelude::*;
-use gpui::{div, Context, IntoElement, SharedString, Window};
-use gpui_component::{v_flex, Disableable as _};
+use gpui::{div, App, ClickEvent, Context, IntoElement, SharedString, Window};
+use gpui_component::button::Button;
+use gpui_component::{v_flex, Disableable as _, Icon, Sizable as _, Size};
 use gpui_kit_assets::IconName as Lucide;
 
 use ui_kit::{icon_button, presence, sliding_wash, ButtonKind, ControlSize, Tokens, RADIUS_CONTROL};
@@ -13,8 +14,23 @@ use crate::frame::AppFrame;
 use crate::modules::{has_view, press};
 use ui_kit::{px, screen_px};
 
-/// Wide enough for a compact icon button with a few pixels either side.
-pub const RAIL_WIDTH: f32 = 40.0;
+/// As wide as its button: the frame's gap on both sides is all the room the rail needs.
+pub const RAIL_WIDTH: f32 = 28.0;
+/// The rail's buttons are as wide as the rail, and its icons larger than a compact control's: the app's main navigation.
+pub(crate) const RAIL_BUTTON: f32 = RAIL_WIDTH;
+const RAIL_ICON: f32 = 20.0;
+
+/// One button of the rail, a module's or Settings'.
+fn rail_button(
+    id: &'static str,
+    icon: Lucide,
+    label: impl Into<SharedString>,
+    cx: &App,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Button {
+    let button = icon_button(id, ButtonKind::Ghost, icon, label, ControlSize::Compact, cx, on_click);
+    button.size(px(RAIL_BUTTON)).icon(Icon::new(icon).with_size(Size::Size(px(RAIL_ICON))))
+}
 
 /// Rail items in the Electron order; the string is the tooltip and the flag marks the one that carries the pending dot.
 const ITEMS: [(&str, Lucide, &str, bool); 11] = [
@@ -84,7 +100,7 @@ impl AppFrame {
         // An item with no module is left out until it has one (FUG-573).
         let modules = ITEMS.into_iter().filter_map(|item| target(item.0).filter(|m| has_view(*m)).map(|module| (item, module)));
         // The wash of the slot's module slides between the items.
-        let side = px(ControlSize::Compact.height());
+        let side = px(RAIL_BUTTON);
         let pitch = side + screen_px(f32::from(window.rem_size()) / 4.0);
         let wash = rail_place(current).map(|place| pitch * place as f32);
         let wash = sliding_wash("rail-wash", wash, self.wash_slides.take(), (side, px(RADIUS_CONTROL)), selected);
@@ -92,12 +108,10 @@ impl AppFrame {
             // The Inbox's dot and its tooltip count are the host's real pending count.
             let label: SharedString =
                 if id == "rail-inbox" && pending > 0 { format!("{label} ({pending} pending)").into() } else { label.into() };
-            let button = icon_button(
+            let button = rail_button(
                 id,
-                ButtonKind::Ghost,
                 icon,
                 label,
-                ControlSize::Compact,
                 cx,
                 cx.listener(move |this, _, window, cx| this.travel_press(window, cx, |this, cx| this.rail_pressed(module, cx))),
             );
@@ -118,12 +132,10 @@ impl AppFrame {
         // Settings opens only on a live host with the vault unlocked; the window refuses otherwise, and the button
         // says so by being off in the demo.
         let live = self.store.read(cx).is_live();
-        let settings = icon_button(
+        let settings = rail_button(
             "rail-settings",
-            ButtonKind::Ghost,
             Lucide::Settings,
             "Settings",
-            ControlSize::Compact,
             cx,
             cx.listener(|_, _, _, cx| crate::settings_window::open_settings(cx)),
         )

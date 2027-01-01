@@ -11,7 +11,7 @@ use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{icon_button, no_click, ButtonKind, ControlSize, Tokens, ICON_SM};
 
 use crate::frame::AppFrame;
-use crate::rail::RAIL_WIDTH;
+use crate::rail::{RAIL_BUTTON, RAIL_WIDTH};
 use ui_kit::px;
 
 /// `h-9` in the Electron title bar; the Kit default is 34px.
@@ -32,7 +32,9 @@ impl AppFrame {
             ControlSize::Compact,
             cx,
             cx.listener(|this, _, window, cx| this.travel_press(window, cx, |this, cx| this.toggle_sidebar(cx))),
-        );
+        )
+        // It stands in the rail's column, which is narrower than a compact button.
+        .size(px(RAIL_BUTTON));
         let left = h_flex()
             .gap_1()
             .items_center()
