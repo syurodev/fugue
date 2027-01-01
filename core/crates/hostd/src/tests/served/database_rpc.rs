@@ -82,7 +82,7 @@ async fn only_the_app_is_served() {
     let cli = host.client(hostpb::ClientKind::CLIENT_KIND_CLI).await;
     assert_eq!(refusal(call!(cli, "ListDatabases", pb::ListDatabasesRequest::default(), ListDatabasesResponse)).0, "permission_denied");
     // What a later part serves is not there.
-    let later = call!(app, "TableDdl", pb::TableDdlRequest::default(), TableDdlResponse);
+    let later = call!(app, "BrowseTable", pb::BrowseTableRequest::default(), BrowseTableResponse);
     assert_eq!(refusal(later).0, "unimplemented");
     host.stop().await;
 }

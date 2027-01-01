@@ -99,14 +99,26 @@ impl TinyCatPg {
                                         write_row(&mut s, &[b"public", b"main", b"t"]).await;
                                     } else if sql.contains("current_database") {
                                         write_row(&mut s, &[b"shop"]).await;
+                                    } else if sql.contains("nspname = ANY($1::text[])") && sql.contains("has_schema_privilege") {
+                                        write_row(&mut s, &[b"public", b"t"]).await;
+                                    } else if sql.contains("ORDER BY n.nspname, c.relname, a.attnum") {
+                                        write_row(&mut s, &[b"public", b"users", b"r", b"id", b"integer"]).await;
                                     } else if sql.contains("has_schema_privilege(n.oid, 'USAGE') FROM pg_catalog.pg_namespace") {
                                         write_row(&mut s, &[b"t"]).await;
                                     } else if sql.contains("c.relname::text, c.relkind::text") {
                                         write_row(&mut s, &[b"users", b"r"]).await;
                                     } else if sql.contains("c.reltuples") {
                                         write_row(&mut s, &[b"10", b"r", b"55", b"users table", b"t"]).await;
-                                    } else if sql.contains("a.attname::text, pg_catalog.left(pg_catalog.format_type") {
-                                        write_row(&mut s, &[b"id", b"integer", b"f", b"", b"f", b"pk", b"1", b"", b""]).await;
+                                    } else if sql.contains("a.attname::text, pg_catalog.left(pg_catalog.format_type")
+                                        && sql.contains("a.attidentity")
+                                    {
+                                        if sql.contains("col_description") {
+                                            write_row(&mut s, &[b"id", b"integer", b"f", b"", b"f", b"pk", b"1", b"", b""]).await;
+                                        } else {
+                                            write_row(&mut s, &[b"id", b"integer", b"f", b"", b"f", b"", b""]).await;
+                                        }
+                                    } else if sql.contains("c.oid::bigint, c.relkind::text, pg_catalog.has_schema_privilege") {
+                                        write_row(&mut s, &[b"10", b"r", b"t"]).await;
                                     }
                                     write_frame(&mut s, b'C', b"SELECT\0").await;
                                 }
@@ -240,6 +252,29 @@ async fn catalog_rpcs_enforce_auth_engine_database_and_round_trip() {
         )
         .await
         .unwrap();
+
+    let ddl: pb::TableDdlResponse = app
+        .0
+        .unary(
+            "/fugue.database.v1.DatabaseService/TableDdl",
+            pb::TableDdlRequest { id: pg_id.clone(), schema: "public".to_owned(), table: "users".to_owned(), ..Default::default() },
+            Some(DEADLINE),
+        )
+        .await
+        .unwrap();
+    assert!(ddl.ddl.contains("CREATE TABLE \"public\".\"users\""));
+
+    let comp: pb::CompletionSnapshotResponse = app
+        .0
+        .unary(
+            "/fugue.database.v1.DatabaseService/CompletionSnapshot",
+            pb::CompletionSnapshotRequest { id: pg_id.clone(), schemas: vec!["public".to_owned()], ..Default::default() },
+            Some(DEADLINE),
+        )
+        .await
+        .unwrap();
+    assert_eq!(comp.schemas[0].tables[0].name.name, "users");
+    assert_eq!(comp.schemas[0].tables[0].columns[0].name.name, "id");
 
     let _: vaultpb::LockResponse =
         app.0.unary("/fugue.vault.v1.VaultService/Lock", vaultpb::LockRequest::default(), Some(DEADLINE)).await.unwrap();

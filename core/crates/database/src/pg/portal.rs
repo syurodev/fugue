@@ -77,10 +77,9 @@ impl PgRowReader {
                     Message::RowDescription(_) => {
                         let descs = parse_row_description(&raw).map_err(|err| (reader.error.take(), err))?;
                         reader.col_oids = descs.iter().map(|d| d.type_oid).collect();
-                        reader.columns = descs
-                            .into_iter()
-                            .map(|d| ResultColumn { name: d.name, type_name: type_name(d.type_oid).into_owned() })
-                            .collect();
+                        reader.field_sources = descs.iter().map(|d| (d.table_oid, d.attr_num)).collect();
+                        reader.columns =
+                            descs.into_iter().map(|d| ResultColumn::basic(d.name, type_name(d.type_oid).into_owned())).collect();
                         return Ok(reader);
                     }
                     Message::NoData => {

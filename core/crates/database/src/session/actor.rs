@@ -36,6 +36,7 @@ pub(super) struct SessionActor {
     pub(super) last_active: SystemTime,
     pub(super) closing: bool,
     pub(super) socket_dead: bool,
+    pub(super) ddl_in_tx: bool,
     pub(super) close_acks: Vec<oneshot::Sender<()>>,
     pub(super) cursor: Option<OpenCursor>,
     pub(super) cells: Arc<Mutex<CellStore>>,
@@ -76,6 +77,7 @@ impl SessionActor {
             last_active,
             closing: false,
             socket_dead: false,
+            ddl_in_tx: false,
             close_acks: Vec::new(),
             cursor: None,
             cells,
@@ -122,6 +124,7 @@ impl SessionActor {
             SessionCmd::Commit { reply } => {
                 self.tx_state.set_running(true);
                 let out = run_tx_verb(self, "COMMIT").await;
+                self.finish_ddl_tx();
                 self.tx_state.update_status(self.state.tx_status);
                 self.tx_state.set_running(false);
                 self.last_active = self.clock.now();
@@ -130,6 +133,7 @@ impl SessionActor {
             SessionCmd::Rollback { reply } => {
                 self.tx_state.set_running(true);
                 let out = run_tx_verb(self, "ROLLBACK").await;
+                self.finish_ddl_tx();
                 self.tx_state.update_status(self.state.tx_status);
                 self.tx_state.set_running(false);
                 self.last_active = self.clock.now();
@@ -143,6 +147,15 @@ impl SessionActor {
                     self.close_acks.push(ack);
                 }
                 self.closing = true;
+            }
+        }
+    }
+
+    pub(super) fn finish_ddl_tx(&mut self) {
+        if self.ddl_in_tx && self.state.tx_status == b'I' {
+            self.ddl_in_tx = false;
+            if let Some(db) = self.db.upgrade() {
+                db.invalidate_catalog(&self.conn_id);
             }
         }
     }

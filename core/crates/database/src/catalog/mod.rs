@@ -3,10 +3,13 @@
 
 pub(crate) mod cache;
 pub(crate) mod clean;
+pub(crate) mod completion;
+pub(crate) mod ddl;
 pub(crate) mod model;
 pub(crate) mod pg_sql;
 pub(crate) mod postgres;
 pub(crate) mod raw;
+pub(crate) mod sources;
 pub(crate) mod text;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -23,6 +26,8 @@ use crate::time::millis;
 
 use cache::{CacheEpoch, CatalogKey, StoreStamp};
 use clean::{clean_objects, clean_schemas, clean_table};
+pub use completion::{Completion, CompletionColumn, CompletionSchema, CompletionTable, MAX_COMPLETION_BYTES, MAX_COMPLETION_COLUMNS};
+pub use ddl::{Ddl, MAX_DDL_BYTES, WARN_DDL_UNSUPPORTED};
 use model::catalog_unimplemented;
 pub use model::{
     is_catalog_unimplemented, Column, FkDirection, ForeignKey, Ident, Index, Key, Object, ObjectKind, ObjectList, SchemaInfo, SchemaList,
@@ -38,7 +43,7 @@ use text::{catalog_text, check_names, schema_allowed};
 /// TODO(FUG-672): key by resolved database name when part 4c adds multi-database introspection.
 const OWN_DB_CACHE_KEY: &str = "";
 
-fn catalog_error(code: Code, msg: &'static str) -> Error {
+pub(super) fn catalog_error(code: Code, msg: &'static str) -> Error {
     Error::new(code, msg)
 }
 
@@ -61,20 +66,20 @@ fn conn_rev(conn: &Connection) -> i64 {
     millis(conn.updated_at)
 }
 
-struct CatalogCtx {
-    conn: Connection,
-    rev: i64,
-    epoch: CacheEpoch,
-    lease: Lease,
-    handle: Arc<PoolHandle>,
+pub(super) struct CatalogCtx {
+    pub(super) conn: Connection,
+    pub(super) rev: i64,
+    pub(super) epoch: CacheEpoch,
+    pub(super) lease: Lease,
+    pub(super) handle: Arc<PoolHandle>,
 }
 
 impl CatalogCtx {
-    fn key(&self, schema: &str) -> CatalogKey {
+    pub(super) fn key(&self, schema: &str) -> CatalogKey {
         CatalogKey::new(&self.conn.id, OWN_DB_CACHE_KEY, schema)
     }
 
-    fn require_schema(&self, effective_db: &str, schema: &str) -> Result<(), Error> {
+    pub(super) fn require_schema(&self, effective_db: &str, schema: &str) -> Result<(), Error> {
         if !schema_allowed(&self.conn.settings.schema_filter, effective_db, schema) {
             return Err(catalog_error(Code::NotFound, "the schema is hidden by the connection's schema filter"));
         }
@@ -100,18 +105,22 @@ impl BackendKeySlot {
     }
 }
 
-enum CatalogOp<'s> {
+pub(super) enum CatalogOp<'s> {
     CurrentDb,
     Schemas,
     Objects(&'s str),
     Table(&'s str, &'s str),
+    Ddl(&'s str, &'s str),
+    ColumnsBatch(&'s [String]),
 }
 
-enum CatalogVal {
+pub(super) enum CatalogVal {
     CurrentDb(Vec<u8>),
     Schemas(raw::RawSchemaList),
     Objects(raw::RawObjectList),
     Table(Box<raw::RawTableDescription>),
+    Ddl(Box<ddl::RawDdl>),
+    Columns(completion::RawBatchColumns),
 }
 
 impl CatalogOp<'_> {
@@ -121,6 +130,8 @@ impl CatalogOp<'_> {
             Self::Schemas => Ok(CatalogVal::Schemas(postgres::read_schemas(tx).await?)),
             Self::Objects(s) => Ok(CatalogVal::Objects(postgres::read_objects(tx, s).await?)),
             Self::Table(s, t) => Ok(CatalogVal::Table(Box::new(postgres::read_table(tx, s, t).await?))),
+            Self::Ddl(s, t) => Ok(CatalogVal::Ddl(Box::new(ddl::read_ddl(tx, s, t).await?))),
+            Self::ColumnsBatch(schemas) => Ok(CatalogVal::Columns(completion::read_columns_batch(tx, schemas).await?)),
         }
     }
 }
@@ -129,7 +140,7 @@ impl CatalogOp<'_> {
 /// Retries once on a reused connection that fails as `Unreachable` (I/O or protocol error).
 /// Returns a healthy connection to the pool on both `COMMIT` and clean `ROLLBACK` after a
 /// server-side refusal (such as `NotFound`).
-async fn run_pg_tx(handle: &Arc<PoolHandle>, lease: &Lease, op: CatalogOp<'_>) -> Result<CatalogVal, Error> {
+pub(super) async fn run_pg_tx(handle: &Arc<PoolHandle>, lease: &Lease, op: CatalogOp<'_>) -> Result<CatalogVal, Error> {
     let active_key = Arc::new(BackendKeySlot::new());
     let key_for_cancel = Arc::clone(&active_key);
     let cancel_spec = handle.cancel_spec();
@@ -234,7 +245,7 @@ async fn resolve_effective_db(handle: &Arc<PoolHandle>, lease: &Lease, requested
 }
 
 impl Database {
-    async fn catalog_for(self: &Arc<Self>, id: &str, workspace_id: &str, database: &str) -> Result<(CatalogCtx, String), Error> {
+    pub(super) async fn catalog_for(self: &Arc<Self>, id: &str, workspace_id: &str, database: &str) -> Result<(CatalogCtx, String), Error> {
         let epoch = self.catalog.epoch(id);
         let conn = self.get(id, workspace_id).await?;
         #[cfg(test)]
@@ -359,5 +370,10 @@ impl Database {
         }
         self.catalog.invalidate(id, OWN_DB_CACHE_KEY, schema, schema.is_empty());
         Ok(())
+    }
+
+    /// Drops the entire catalog cache for `id` (called after DDL and when a DDL transaction ends).
+    pub(crate) fn invalidate_catalog(&self, id: &str) {
+        self.catalog.invalidate(id, "", "", true);
     }
 }

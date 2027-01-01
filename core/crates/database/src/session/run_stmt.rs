@@ -6,6 +6,7 @@ use std::sync::PoisonError;
 use fugue_sqlclassify::Statement;
 use tokio_util::sync::CancellationToken;
 
+use crate::catalog::sources::resolve_column_sources;
 use crate::pg::query::{NextRow, PgRowReader, StatementError};
 use crate::session::actor::SessionActor;
 use crate::session::control::{drive_io, CancelPolicy, CancelTarget, DriveOutcome, RunControl};
@@ -29,7 +30,7 @@ pub(super) async fn exec_portal(
     over_budget: &mut bool,
 ) -> bool {
     let target = CancelTarget::from_actor(actor);
-    let reader = match drive_io(
+    let mut reader = match drive_io(
         &target,
         &mut actor.cmd_rx,
         &actor.lease,
@@ -61,7 +62,10 @@ pub(super) async fn exec_portal(
         }
     };
 
-    let col_bytes: usize = reader.columns.iter().map(|c| c.name.len() + c.type_name.len() + 16).sum();
+    if !reader.field_sources.is_empty() {
+        resolve_column_sources(&actor.lease, &mut reader.columns, &reader.field_sources).await;
+    }
+    let col_bytes: usize = reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum();
     let keep_cols = !*over_budget && run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE)) <= max_run_bytes;
     if keep_cols {
         *run_bytes = run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE));
@@ -179,7 +183,10 @@ pub(super) async fn start_and_read(
         DriveOutcome::TimedOut => return Err((StatementError::canceled(), true)),
     };
 
-    let col_bytes: usize = reader.columns.iter().map(|c| c.name.len() + c.type_name.len() + 16).sum();
+    if !reader.field_sources.is_empty() {
+        resolve_column_sources(&actor.lease, &mut reader.columns, &reader.field_sources).await;
+    }
+    let col_bytes: usize = reader.columns.iter().map(crate::pg::value::ResultColumn::est_bytes).sum();
     let keep_cols = !*over_budget && run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE)) <= max_run_bytes;
     if keep_cols {
         *run_bytes = run_bytes.saturating_add(col_bytes.saturating_add(STATEMENT_META_RESERVE));

@@ -7,8 +7,23 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::model::{
-    ObjectList, SchemaList, TableDescription, MAX_CACHED_ITEM_BYTES, MAX_CACHED_TABLES, MAX_CATALOG_CACHE_BYTES, MAX_CATALOG_CACHE_ENTRIES,
+    ObjectKind, ObjectList, SchemaList, TableDescription, Warning, MAX_CACHED_ITEM_BYTES, MAX_CACHED_TABLES, MAX_CATALOG_CACHE_BYTES,
+    MAX_CATALOG_CACHE_ENTRIES,
 };
+
+#[derive(Clone)]
+pub(crate) struct ColumnRef {
+    pub(crate) table: Vec<u8>,
+    pub(crate) kind: ObjectKind,
+    pub(crate) column: Vec<u8>,
+    pub(crate) col_type: String,
+}
+
+#[derive(Default)]
+pub(crate) struct CachedColumns {
+    pub(crate) refs: Vec<ColumnRef>,
+    pub(crate) warnings: Vec<Warning>,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CatalogKey {
@@ -43,6 +58,7 @@ pub(crate) struct CatalogEntry {
     tables_size: usize,
     pub(crate) schemas: Option<Arc<SchemaList>>,
     pub(crate) objects: Option<Arc<ObjectList>>,
+    pub(crate) columns: Option<Arc<CachedColumns>>,
     pub(crate) tables: HashMap<String, Arc<TableDescription>>,
 }
 
@@ -169,7 +185,7 @@ impl CatalogCache {
             }
             inner.entries.insert(
                 key.clone(),
-                CatalogEntry { gen, rev, size: 0, tables_size: 0, schemas: None, objects: None, tables: HashMap::new() },
+                CatalogEntry { gen, rev, size: 0, tables_size: 0, schemas: None, objects: None, columns: None, tables: HashMap::new() },
             );
         }
         let max_tables = inner.max_tables;

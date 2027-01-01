@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use fugue_database::{
-    is_catalog_unimplemented, Column, Database, FkDirection, ForeignKey, Ident, Index, Key, Object, ObjectKind, TableDescription, Warning,
+    is_catalog_unimplemented, Column, CompletionSchema, Database, FkDirection, ForeignKey, Ident, Index, Key, Object, ObjectKind,
+    TableDescription, Warning,
 };
 use fugue_platform::errcode::Error;
 use fugue_proto::generated::fugue::database::v1 as pb;
@@ -138,4 +139,51 @@ pub(super) async fn describe_table(db: Arc<Database>, req: pb::DescribeTableRequ
 pub(super) async fn refresh_schema(db: Arc<Database>, req: pb::RefreshSchemaRequest) -> RpcResult<pb::RefreshSchemaResponse> {
     db.refresh_schema(&req.id, &req.workspace_id, &req.database, &req.schema).await.map_err(map_err("refresh schema"))?;
     Ok(pb::RefreshSchemaResponse::default())
+}
+
+fn db_completion_schema(s: CompletionSchema) -> pb::DbCompletionSchema {
+    pb::DbCompletionSchema {
+        name: Some(db_ident(s.name)).into(),
+        tables: s
+            .tables
+            .into_iter()
+            .map(|t| pb::DbCompletionTable {
+                name: Some(db_ident(t.name)).into(),
+                kind: object_kind(t.kind).into(),
+                columns: t
+                    .columns
+                    .into_iter()
+                    .map(|c| pb::DbCompletionColumn { name: Some(db_ident(c.name)).into(), r#type: c.col_type, ..Default::default() })
+                    .collect(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+pub(super) async fn table_ddl(db: Arc<Database>, req: pb::TableDdlRequest) -> RpcResult<pb::TableDdlResponse> {
+    let ddl = db.table_ddl(&req.id, &req.workspace_id, &req.database, &req.schema, &req.table).await.map_err(map_err("read table ddl"))?;
+    Ok(pb::TableDdlResponse {
+        ddl: ddl.text,
+        has_hidden_characters: ddl.has_hidden_characters,
+        warnings: ddl.warnings.into_iter().map(db_warning).collect(),
+        ..Default::default()
+    })
+}
+
+pub(super) async fn completion_snapshot(
+    db: Arc<Database>,
+    req: pb::CompletionSnapshotRequest,
+) -> RpcResult<pb::CompletionSnapshotResponse> {
+    let snap = db
+        .completion_snapshot(&req.id, &req.workspace_id, &req.database, &req.schemas)
+        .await
+        .map_err(map_err("read completion snapshot"))?;
+    Ok(pb::CompletionSnapshotResponse {
+        schemas: snap.schemas.into_iter().map(db_completion_schema).collect(),
+        truncated: snap.truncated,
+        warnings: snap.warnings.into_iter().map(db_warning).collect(),
+        ..Default::default()
+    })
 }

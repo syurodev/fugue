@@ -262,7 +262,7 @@ async fn exec_one(
 }
 
 async fn finish_record(
-    actor: &SessionActor,
+    actor: &mut SessionActor,
     db: &Arc<Database>,
     conn: &Connection,
     st: &Statement<'_>,
@@ -275,4 +275,11 @@ async fn finish_record(
     let error_code = res.error.as_ref().map(|e| e.error_code.as_str()).unwrap_or("");
     let entry = Run { sql: st.text, started_at, duration, rows, error_code, by_agent: false };
     db.record(conn, entry).await;
+    if st.kind == Kind::Ddl || (st.kind == Kind::Unknown && st.mutating()) {
+        db.invalidate_catalog(&conn.id);
+        if actor.state.tx_status != b'I' {
+            actor.ddl_in_tx = true;
+        }
+    }
+    actor.finish_ddl_tx();
 }

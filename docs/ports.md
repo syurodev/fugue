@@ -2275,6 +2275,43 @@ Part 4a (PostgreSQL schema introspection: `ListSchemas`, `ListObjects`, `Describ
     `statement_timeout = '30s'`, and deduplicate partitioned-table foreign keys.
   - Server error text, passwords, DSNs, and host names are omitted from errors, logs, and `Debug`.
 
+Part 4b (PostgreSQL `TableDdl`, `CompletionSnapshot`, result column sources, and cache drop after DDL):
+
+- `TableDdl` (app client only, not cached) reads tables, views, and materialized views in one
+  hardened `READ ONLY` transaction with the 256 KiB DDL budget (never the 4 KiB comment cap).
+  Partitioned and foreign tables return empty `ddl` with `ddl_unsupported`. Every identifier
+  written by Fugue is quoted from exact server bytes; any permission denial, truncation, skipped or
+  invalid name, or result above 256 KiB returns empty `ddl` with its warnings. `has_hidden_characters`
+  is set when non-whitespace control or bidi characters appear, kept verbatim in `ddl`.
+- `CompletionSnapshot` (app client only) accepts at most 64 requested schemas (or all shown and
+  usable schemas when empty), reporting hidden requested schemas as `not_visible`. All uncached
+  schemas are read in one `READ ONLY` transaction using bound `text[]` parameters (at most 8 round
+  trips even when `list_schemas` is cold). Enforces 20,000 columns and 2 MiB with `truncated` and
+  never emits a table with partial columns. Cached per schema under the existing limits and epoch
+  rules; never caches any schema from a batch that a cap cut.
+- Result column sources (`nullable`, `source_schema`, `source_table`, `source_column`) are filled
+  for both `RunQuery` and `FetchPage` from `RowDescription` OIDs via a pooled hardened `READ ONLY`
+  lookup (3 s budget, never on the user's session). The host `ResultColumn` also carries
+  `source_relkind`, `source_ancestors` (recursive `pg_inherits` for partitions and inheritance), and
+  `source_lookup_failed` (distinguishing lookup failure from an expression column with no source).
+  No lookup runs when no column has a table OID.
+- Any finished statement classified `DDL`, or `Unknown` and mutating, drops the connection's whole
+  catalog cache regardless of outcome (including canceled). If that happened inside a transaction
+  (`tx_status != 'I'`), the cache is dropped again when the transaction ends via `Commit`,
+  `Rollback`, or a typed `COMMIT` / `ROLLBACK`.
+- Differences from the Go host:
+  - `TableDdl` takes all table constraints (`p`, `u`, `c`, `x`, `f`) from `pg_get_constraintdef` so
+    `DEFERRABLE`, `MATCH`, and `NOT VALID` survive verbatim (Go reconstructs PK, unique, and FK
+    manually and omits those clauses).
+  - Stored and PostgreSQL 18 virtual generated columns keep their expressions, and `NOT NULL` is
+    preserved on generated columns.
+  - `CompletionSnapshot` batches all uncached schemas in one transaction with bound `text[]`
+    parameters (<= 8 round trips) and never caches schemas from a truncated batch.
+  - `ResultColumn` exposes `source_lookup_failed` so a failed or timed-out source lookup is
+    distinguished from a column with no table source.
+  - A transaction that ran DDL drops the catalog cache a second time on commit or rollback so reads
+    performed before commit cannot leave pre-DDL state cached.
+
 Stricter than the Go host, or different:
 
 - A save checks its SSH configuration synchronously inside its SQLite write transaction(s) (prepare, detach
