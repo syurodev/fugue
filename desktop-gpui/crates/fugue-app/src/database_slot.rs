@@ -104,7 +104,10 @@ impl AppFrame {
             // This pass saved the layout before the modules were synced. Nothing is written when it did not change.
             self.save_layout(cx);
         }
-        // One workspace for the slot and for the tree beside it.
+        // One workspace for the slot and for the tree beside it. While the host has listed none, before the first
+        // answer or when it is lost, both keep the last one; a host that lists no workspace leaves both with none.
+        let unlisted = !self.store.read(cx).tree().listed();
+        let workspace = workspace.or_else(|| self.database.read(cx).workspace().filter(|_| unlisted));
         let listed = self.sidebar_open && self.section == Section::Database;
         self.database.update(cx, |slot, cx| slot.sync(open, listed, locked, workspace.clone(), cx));
         self.database_tree.update(cx, |tree, cx| tree.sync(listed, locked, workspace, cx));

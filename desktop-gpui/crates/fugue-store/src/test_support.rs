@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use fugue_hostlink::{Handle, LinkState, Update, VaultStatus, VaultUpdate};
+use fugue_hostlink::{Handle, LinkState, TreeUpdate, Update, VaultStatus, VaultUpdate, Workspace};
 use gpui::Context;
 
 use crate::store::SessionStore;
@@ -28,6 +28,14 @@ impl SessionStore {
     /// The link moved, as the link thread reports it.
     pub fn report_link(&mut self, link: LinkState, cx: &mut Context<Self>) {
         self.apply(Update::Link(link), cx);
+    }
+
+    /// The host's answer to a read of the workspace list.
+    pub fn report_workspaces(&mut self, workspaces: Vec<Workspace>, cx: &mut Context<Self>) {
+        // Over what a demo store starts from, and newer with each answer.
+        static SEQ: AtomicU64 = AtomicU64::new(1 << 32);
+        let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+        self.apply(Update::Tree(TreeUpdate::Workspaces { seq, result: Ok(workspaces) }), cx);
     }
 
     /// The answer to a read of the vault status: `locked`, `unlocked`, `not_configured`, or a word the app does not

@@ -177,12 +177,7 @@ impl DatabaseTree {
     /// Follows the app: whether the sidebar shows the tree, whether the app is locked and the workspace of the
     /// Database slot. The list of connections is read when the tree comes into view; no server is connected to.
     pub fn sync(&mut self, shown: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
-        // No id is not another workspace: a lost host lists none for a while. What is shown stays the last one's,
-        // with its selection, and nothing is asked for the empty one.
-        let workspace = match workspace {
-            Some((id, name)) if !id.is_empty() => (id, SharedString::from(name)),
-            _ => self.workspace.clone(),
-        };
+        let workspace = workspace.map_or_else(Default::default, |(id, name)| (id, SharedString::from(name)));
         let changed = self.workspace != workspace;
         let moved = self.workspace.0 != workspace.0;
         self.workspace = workspace;

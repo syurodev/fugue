@@ -2,10 +2,11 @@
 
 use std::time::Instant;
 
-use fugue_store::{SessionStore, Split};
+use fugue_store::{DbStatus, LinkState, SessionStore, Split};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use gpui_component::Root;
 
+use super::sidebar_tests::{self as side, click, listed, lists, seeded, selected, store, three, ALPHA, HOSTD};
 use super::*;
 use crate::frame::FrameInit;
 use crate::{grid_keys, sample_data};
@@ -172,4 +173,69 @@ fn a_deleted_workspace_is_replaced_by_the_one_shown(cx: &mut TestAppContext) {
     frame.update(cx, |frame, _| frame.grid.set_database_workspace("ws-deleted"));
     restore_database_beside(&frame, cx);
     assert_eq!(stored(&frame, cx).as_deref(), Some("ws-hostd"));
+}
+
+fn highlighted(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> Option<String> {
+    frame.read_with(cx, |frame, cx| frame.database_tree.read(cx).highlighted(cx).map(|key| key.to_string()))
+}
+
+/// The workspace of the slot and of the tree beside it.
+fn both(frame: &Entity<AppFrame>, cx: &mut VisualTestContext) -> (String, String) {
+    (workspace(frame, cx), listed(frame, cx))
+}
+
+fn of_both(workspace: &str) -> (String, String) {
+    (workspace.to_owned(), workspace.to_owned())
+}
+
+#[gpui::test]
+fn a_lost_host_leaves_the_slot_and_the_tree_on_the_last_workspace(cx: &mut TestAppContext) {
+    let (frame, cx) = seeded(cx);
+    side::press(cx, "rail-database");
+    click(cx, ALPHA);
+    frame.update(cx, |frame, cx| frame.store.update(cx, |store, cx| store.report_link(LinkState::NotRunning, cx)));
+    cx.run_until_parked();
+    assert_eq!(both(&frame, cx), of_both(HOSTD));
+    assert_eq!((selected(&frame, cx).as_deref(), highlighted(&frame, cx).as_deref()), (Some("c1"), Some("c:2:c1")));
+    let database = store(&frame, cx);
+    assert_eq!(database.read_with(cx, |store, _| store.state().list_status("").clone()), DbStatus::NotRead);
+}
+
+#[gpui::test]
+fn a_host_that_lists_no_workspace_leaves_the_slot_and_the_tree_with_none(cx: &mut TestAppContext) {
+    let (frame, cx) = seeded(cx);
+    side::press(cx, "rail-database");
+    click(cx, ALPHA);
+    frame.update(cx, |frame, cx| frame.store.update(cx, |store, cx| store.report_workspaces(Vec::new(), cx)));
+    cx.run_until_parked();
+    assert_eq!(both(&frame, cx), of_both(""));
+    assert!(cx.debug_bounds(ALPHA).is_none(), "nothing of the workspace that is gone stays to be pressed");
+    assert_eq!((selected(&frame, cx), highlighted(&frame, cx)), (None, None));
+    // What is listed without a workspace is the global connections, and a new one is made from there.
+    lists(&frame, "", three(), cx);
+    assert!(cx.debug_bounds(ALPHA).is_some());
+    click(cx, "database-add");
+    assert!(cx.debug_bounds("database-name").is_some());
+    assert_eq!(both(&frame, cx), of_both(""));
+}
+
+#[gpui::test]
+fn a_slot_that_is_opening_for_a_form_moves_once(cx: &mut TestAppContext) {
+    let (frame, cx) = seeded(cx);
+    cx.update(|window, _| window.activate_window());
+    side::press(cx, "rail-database");
+    // The slot is at rest on its start page: the form comes in over it.
+    press(cx, "database-add");
+    assert!(cx.debug_bounds("database-name").is_some());
+    assert!(cx.debug_bounds("database-new").is_some(), "the start page is leaving");
+    // The slot given to another module, the sidebar still on the connections.
+    side::press(cx, "rail-inbox");
+    side::press(cx, "rail-database");
+    click(cx, "database-name");
+    cx.simulate_keystrokes("escape");
+    side::press(cx, "rail-inbox");
+    press(cx, "database-add");
+    assert!(frame.read_with(cx, |frame, _| !frame.switches.is_empty()), "the module moves in");
+    assert!(cx.debug_bounds("database-name").is_some());
+    assert!(cx.debug_bounds("database-new").is_none(), "and the page in it does not");
 }

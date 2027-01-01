@@ -4,6 +4,8 @@
 
 mod asks;
 
+use std::time::Instant;
+
 use fugue_store::{DatabaseStore, DbStatus};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Render, SharedString, Subscription, Window};
@@ -58,6 +60,8 @@ pub struct DatabaseSlot {
     copying: Option<asks::Copying>,
     /// What was asked from the sidebar and not done, and why.
     pub(crate) failure: Option<(&'static str, SharedString)>,
+    /// When the slot was last opened, while it is.
+    opened_at: Option<Instant>,
     focus: FocusHandle,
     form_events: Option<Subscription>,
     _subscriptions: Vec<Subscription>,
@@ -78,6 +82,7 @@ impl DatabaseSlot {
             listed_beside: false,
             copying: None,
             failure: None,
+            opened_at: None,
             focus: cx.focus_handle(),
             form_events: None,
             _subscriptions: vec![observe],
@@ -87,6 +92,11 @@ impl DatabaseSlot {
     /// The workspace the slot was opened from; empty with none.
     pub fn workspace_id(&self) -> &str {
         &self.workspace.0
+    }
+
+    /// The workspace the slot is for, as `sync` was told it: its id and name.
+    pub fn workspace(&self) -> Option<(String, String)> {
+        (!self.workspace.0.is_empty()).then(|| (self.workspace.0.clone(), self.workspace.1.to_string()))
     }
 
     /// The saved connection whose form is on screen, with the workspace it was opened in.
@@ -103,8 +113,7 @@ impl DatabaseSlot {
     pub fn sync(&mut self, open: bool, listed_beside: bool, locked: bool, workspace: Option<(String, String)>, cx: &mut Context<Self>) {
         let workspace = workspace.map_or_else(Default::default, |(id, name)| (id, SharedString::from(name)));
         let changed = self.workspace != workspace;
-        // No id is not another workspace: a lost host lists none for a while.
-        let moved = !workspace.0.is_empty() && self.workspace.0 != workspace.0;
+        let moved = self.workspace.0 != workspace.0;
         self.workspace = workspace;
         self.locked = locked;
         if std::mem::replace(&mut self.listed_beside, listed_beside) != listed_beside {
@@ -117,6 +126,7 @@ impl DatabaseSlot {
         // Closed, or given to another module: the form waits as it was, without its secrets.
         if std::mem::replace(&mut self.open, open) != open {
             cx.notify();
+            self.opened_at = open.then(|| cx.background_executor().now());
             if !open {
                 self.leaving = None;
                 if let Page::Form(form) = &self.page {
@@ -244,17 +254,20 @@ impl DatabaseSlot {
             return;
         }
         let was = std::mem::replace(&mut self.page, page);
+        // A slot that is only just opening moves in as a module does (FUG-638): a change of page in that time has
+        // no movement of its own, which would run over the first on the same surface.
+        let (now, reduced) = (cx.background_executor().now(), cx.reduce_motion());
+        let opening = self.opened_at.is_some_and(|at| now.saturating_duration_since(at) < Swap::new(at, forward).length(reduced));
         // The keyboard stays instant.
-        if window.last_input_was_keyboard() {
+        if window.last_input_was_keyboard() || opening {
             self.leaving = None;
         } else {
-            let now = cx.background_executor().now();
             self.leaving = Some(match self.leaving.take() {
                 None => (Swap::new(now, forward), Some(was)),
                 // A change during a change goes on from what is on screen.
                 Some((swap, earlier)) => {
                     let back = earlier.as_ref().is_some_and(|earlier| earlier.is(&self.page));
-                    let (swap, leaves) = swap.onto(now, back, forward, cx.reduce_motion());
+                    let (swap, leaves) = swap.onto(now, back, forward, reduced);
                     let leaving = match leaves {
                         Leaves::Earlier => earlier,
                         Leaves::Newer => Some(was),

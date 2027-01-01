@@ -80,7 +80,8 @@ Show Connections while the sidebar does not show them).
 
 - **One workspace for both.** The tree lists the workspace the Database slot holds (`database_workspace` in
   `database_slot.rs`). New, Edit and Duplicate from the sidebar keep it; the rail item from a session of another
-  workspace changes both.
+  workspace changes both. While the host has listed no workspace (not yet, or it is lost) both keep the last one; a
+  host that lists none leaves both with none, which shows the global connections.
 - **Rows.** "Global" and "Workspace · name", empty groups left out; connection, database, schema, folder by kind with its
   count, object. MySQL has its schemas directly under the connection. The store's open set is the only one
   (`open`/`close`/`is_open`), and nothing is read before its node is open: showing the sidebar reads the saved list and
