@@ -144,7 +144,7 @@ pub struct Tokens {
     pub cell: CellColors,
 }
 
-/// The roles a cell's text takes. None tells its meaning by colour alone: see `CellTone`.
+/// The colours of a data grid's cells. No tone tells its meaning by colour alone: see `CellTone`.
 #[derive(Clone, Copy)]
 pub struct CellColors {
     pub normal: Hsla,
@@ -153,6 +153,12 @@ pub struct CellColors {
     pub number: Hsla,
     pub muted: Hsla,
     pub error: Hsla,
+    /// The border of the pill that NULL and empty are written in.
+    pub pill: Hsla,
+    /// The fill of selected cells while the grid has the keyboard.
+    pub selected: Hsla,
+    /// The ring of the cell or header the keyboard stands on, clear on the selected fill.
+    pub ring: Hsla,
 }
 
 /// A soft badge tone: 14% hue tint plus a readable foreground.
@@ -216,9 +222,10 @@ impl Tokens {
 
     fn light() -> Self {
         let fg = hex(0x1c1d20);
-        let (subtle, muted, error) = (hex(0x61626c), hex(0x52535a), hex(0x9a2f28));
+        let (muted, error) = (hex(0x52535a), hex(0x9a2f28));
+        let (pill, selected, ring) = (hex(0x6e6f78), hex(0x2a5ae1).opacity(0.16), hex(0x2a5ae1));
         Self {
-            cell: CellColors { normal: fg, null: subtle, empty: subtle, number: fg, muted, error },
+            cell: CellColors { normal: fg, null: muted, empty: muted, number: fg, muted, error, pill, selected, ring },
             app_bg: hex(0xe5e7eb),
             canvas_bg: hex(0xffffff),
             surface_base: hex(0xf7f8fa),
@@ -254,9 +261,10 @@ impl Tokens {
 
     fn dark() -> Self {
         let fg = hex(0xf0f0f2);
-        let (subtle, muted, error) = (hex(0x96969c), hex(0xa8a8ad), hex(0xf0a099));
+        let (muted, error) = (hex(0xa8a8ad), hex(0xf0a099));
+        let (pill, selected, ring) = (hex(0x85868e), hex(0x839ee9).opacity(0.16), hex(0x839ee9));
         Self {
-            cell: CellColors { normal: fg, null: subtle, empty: subtle, number: fg, muted, error },
+            cell: CellColors { normal: fg, null: muted, empty: muted, number: fg, muted, error, pill, selected, ring },
             app_bg: hex(0x020202),
             canvas_bg: hex(0x111111),
             surface_base: hex(0x171717),

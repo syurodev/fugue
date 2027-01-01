@@ -3,7 +3,7 @@
 
 use gpui::{
     relative, size, AnyElement, App, AvailableSpace, Bounds, ContentMask, DispatchPhase, Element, ElementId, Entity, GlobalElementId,
-    InspectorElementId, LayoutId, MouseMoveEvent, MouseUpEvent, Pixels, Point, Size, Style, Window,
+    InspectorElementId, LayoutId, MouseButton, MouseMoveEvent, MouseUpEvent, Pixels, Point, Size, Style, Window,
 };
 
 use crate::data_grid::DataGrid;
@@ -84,10 +84,14 @@ impl<S: GridSource> Element for GridBody<S> {
             }
         });
         let grid = self.0.clone();
-        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-            if phase == DispatchPhase::Bubble {
+        // On the way down: what is under the release may keep it to itself.
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                 grid.update(cx, |grid, cx| grid.end_drag(cx));
             }
         });
+        // Counted for the drag that scrolls on its own, which ends once the grid is no longer painted.
+        let painted = &self.0.read(cx).painted;
+        painted.set(painted.get().wrapping_add(1));
     }
 }

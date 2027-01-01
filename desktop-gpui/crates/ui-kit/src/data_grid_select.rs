@@ -57,9 +57,25 @@ impl Selection {
         }
     }
 
-    pub fn all(prev: Option<Self>) -> Self {
-        let at = prev.map(|s| s.focus).unwrap_or_default();
+    /// Everything. The keyboard stays where it was, or goes to `start` (the first cell in view).
+    pub fn all(prev: Option<Self>, start: Pos) -> Self {
+        let at = prev.map_or(start, |s| s.focus);
         Self { mode: Mode::All, anchor: at, focus: at }
+    }
+
+    /// What covers `rect` in a grid of `rows` by `cols`: whole rows, whole columns, or a range of cells.
+    pub fn of(rect: &GridRect, rows: usize, cols: usize) -> Option<Self> {
+        if rect.rows.is_empty() || rect.cols.is_empty() || rect.rows.start >= rows || rect.cols.start >= cols {
+            return None;
+        }
+        let mode = match (rect.cols.start == 0 && rect.cols.end >= cols, rect.rows.start == 0 && rect.rows.end >= rows) {
+            (true, true) => Mode::All,
+            (true, false) => Mode::Rows,
+            (false, true) => Mode::Cols,
+            (false, false) => Mode::Cells,
+        };
+        let anchor = Pos { row: rect.rows.start, col: rect.cols.start };
+        Self { mode, anchor, focus: Pos { row: rect.rows.end - 1, col: rect.cols.end - 1 } }.clamped(rows, cols)
     }
 
     /// The cells covered in a grid of `rows` by `cols`; none when it has no cell.

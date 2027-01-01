@@ -1,4 +1,6 @@
-//! Where the data grid is scrolled to, on both axes, kept where the Kit's scrollbar can move it.
+//! Where the data grid is scrolled to, on both axes, kept where the Kit's scrollbar can move it. Down is kept in
+//! `f64`: a few million rows are more screen pixels than an `f32` can step through one by one. The scrollbar alone
+//! sees it rounded.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -8,17 +10,23 @@ use gpui_component::scroll::ScrollbarHandle;
 
 #[derive(Default)]
 struct State {
-    /// As gpui has it: how far the content is moved, zero or below.
-    offset: Point<Pixels>,
+    /// How far the view is from the start, in screen pixels: right, then down.
+    x: f32,
+    y: f64,
     viewport: Bounds<Pixels>,
-    content: Size<Pixels>,
+    width: f32,
+    height: f64,
 }
 
 impl State {
     fn clamp(&mut self) {
-        let max_x = (self.content.width - self.viewport.size.width).max(Pixels::ZERO);
-        let max_y = (self.content.height - self.viewport.size.height).max(Pixels::ZERO);
-        self.offset = point(self.offset.x.clamp(-max_x, Pixels::ZERO), self.offset.y.clamp(-max_y, Pixels::ZERO));
+        self.x = self.x.clamp(0.0, (self.width - self.viewport.size.width.as_f32()).max(0.0));
+        self.y = self.y.clamp(0.0, (self.height - f64::from(self.viewport.size.height.as_f32())).max(0.0));
+    }
+
+    /// As gpui has it: how far the content is moved, zero or below.
+    fn offset(&self) -> Point<Pixels> {
+        point(gpui::px(-self.x), gpui::px(-(self.y as f32)))
     }
 }
 
@@ -26,31 +34,37 @@ impl State {
 pub(crate) struct GridScroll(Rc<RefCell<State>>);
 
 impl GridScroll {
-    /// How far the view is from the start, in screen pixels: right, then down.
-    pub fn at(&self) -> (f32, f32) {
-        let offset = self.0.borrow().offset;
-        (-offset.x.as_f32(), -offset.y.as_f32())
+    pub fn at(&self) -> (f32, f64) {
+        let state = self.0.borrow();
+        (state.x, state.y)
     }
 
     /// Goes to `(x, y)`, kept inside the content. Returns whether it moved.
-    pub fn to(&self, x: f32, y: f32) -> bool {
+    pub fn to(&self, x: f32, y: f64) -> bool {
         let mut state = self.0.borrow_mut();
-        let before = state.offset;
-        state.offset = point(gpui::px(-x), gpui::px(-y));
+        let before = (state.x, state.y);
+        (state.x, state.y) = (x, y);
         state.clamp();
-        state.offset != before
+        (state.x, state.y) != before
     }
 
     pub fn by(&self, x: f32, y: f32) -> bool {
         let at = self.at();
-        self.to(at.0 + x, at.1 + y)
+        self.to(at.0 + x, at.1 + f64::from(y))
+    }
+
+    /// Every pixel grew or shrank by `ratio` (the interface's text size), so what is in view stays in view. The next
+    /// `lay_out` keeps it inside the new content.
+    pub fn rescale(&self, ratio: f32) {
+        let mut state = self.0.borrow_mut();
+        state.x *= ratio;
+        state.y *= f64::from(ratio);
     }
 
     /// Takes the cells' viewport and the size of all of them as this frame has them.
-    pub fn lay_out(&self, viewport: Bounds<Pixels>, content: Size<Pixels>) {
+    pub fn lay_out(&self, viewport: Bounds<Pixels>, width: f32, height: f64) {
         let mut state = self.0.borrow_mut();
-        state.viewport = viewport;
-        state.content = content;
+        (state.viewport, state.width, state.height) = (viewport, width, height);
         state.clamp();
     }
 }
@@ -61,16 +75,24 @@ impl ScrollbarHandle for GridScroll {
     }
 
     fn offset(&self) -> Point<Pixels> {
-        self.0.borrow().offset
+        self.0.borrow().offset()
     }
 
     fn set_offset(&self, offset: Point<Pixels>) {
         let mut state = self.0.borrow_mut();
-        state.offset = offset;
+        let now = state.offset();
+        // An axis handed back as it was read is not moved: rounding it would lose the place.
+        if offset.x != now.x {
+            state.x = -offset.x.as_f32();
+        }
+        if offset.y != now.y {
+            state.y = f64::from(-offset.y.as_f32());
+        }
         state.clamp();
     }
 
     fn content_size(&self) -> Size<Pixels> {
-        self.0.borrow().content
+        let state = self.0.borrow();
+        gpui::size(gpui::px(state.width), gpui::px(state.height as f32))
     }
 }

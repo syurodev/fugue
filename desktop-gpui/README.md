@@ -1084,27 +1084,36 @@ and the API key-value tables. It names no module. A module keeps its rows in an 
 (sizes, column heads, one cell at a time as borrowed text with a tone and a cut mark, a status) and keeps one
 `DataGrid` over it; the head comment of `ui-kit/src/data_grid.rs` has the ten lines of it.
 
-- Rows and columns are both virtual: a frame asks the source only for the cells in view. `FUGUE_DEMO=1
-  FUGUE_DEMO_GRID=rows` shows 50,000 by 100 (`fugue-app/src/data_grid_demo.rs`; also `more`, `loading`, `empty`,
-  `failed`, `narrow`, and `list`, the virtual list over the same rows).
+- Rows and columns are both virtual: a frame asks the source only for the cells in view. Down, the place is kept in
+  `f64`, so single pixels still scroll at millions of rows. `FUGUE_DEMO=1 FUGUE_DEMO_GRID=rows` shows 50,000 by 100
+  (`fugue-app/src/data_grid_demo.rs`; also `more`, `loading`, `empty`, `failed`, `narrow`, `long`, and `list`, the
+  virtual list over the same rows).
 - The header and the column of row numbers stay. Column widths start from the header and the first 50 rows (64 to
-  640 px), are dragged at the header's edge and fitted by a double press. Appended rows keep widths, place and
-  selection. A new `generation()` starts over; widths the user set stay if the column names are the same.
+  360 px; later pages of those rows only widen, never under a held pointer), are dragged at the header's edge and fitted
+  by a double press (up to 640 px). Appended rows keep widths, place and selection. A new `generation()` starts over;
+  widths the user set stay if the column names are the same. A new text size keeps the rows and columns in view.
+- A column with `numeric` set has its values and header at the right and its sort mark at the left. The mark shows on
+  the sorted column, and on others under the pointer or with the keyboard on the column; its room is always kept.
 - Selection: a cell, a range by drag or Shift, rows by their numbers, columns by their headers (the sort mark is a
-  separate target), all by the corner or Ctrl/Cmd+A. A drag past the edge scrolls.
+  separate target), all by the corner or Ctrl/Cmd+A. A drag past the edge scrolls; it ends on the release, when the
+  window or the grid loses the focus, and when the grid is no longer painted.
+- Keys are listed in the head comment. With columns selected, Alt+Left and Alt+Right narrow and widen them and
+  Alt+Enter fits them. A module may also `set_selection`, `reveal` a row or column, and `fit` a column.
 - The grid tells (`GridEvent`) and does nothing itself: activate, copy (a rectangle; the module writes the text),
-  menu, near the end (once per number of rows), sort, selection changed.
-- A cell is one line of untrusted text: line breaks, tabs, control and bidi characters are written out
-  (`data_grid_text.rs`), at most 300 characters are shaped, NULL and empty are words, an error has its icon. Tones are
-  the roles of `Tokens::cell`.
-- States: loading the first page, loading more (a line after the last row), empty, failed (with the module's retry
-  control from `retry_slot`).
+  menu, near the end (once per number of rows, again after a failed load), sort, selection changed.
+- A cell is one line of untrusted text (`data_grid_text.rs`): line breaks and tabs as marks, a space of another width
+  as an open box, control, bidi and invisible characters as their code points (joiners, selectors and tags only where
+  they build an emoji or join letters). At most 300 characters are read and 300 written. NULL and empty are words in a
+  bordered pill, so the text "NULL" is not mistaken for them, and are said as "null value" and "empty value". Tones are
+  the roles of `Tokens::cell`; their contrast is tested in both themes.
+- States: loading the first page, loading (a line after the last row), empty, failed (with the module's retry control
+  from `retry_slot`). Each has a role and a label.
 - A screen reader gets a grid with rows, row and column headers and cells, the counts of the whole result, and the
   focused cell as the active descendant. Nothing moves on scroll, resize or selection.
 
-Why not the Kit's `DataTable`: it selects one column at a time, has no Ctrl/Cmd jumps, keeps the selection inside its
-own state, writes the clipboard itself and cannot copy a row or column selection, and opens a `PopupMenu`. The grid
-draws with its own element, which learns its size and builds the rows and cells in view in one pass.
+Why not the Kit's `DataTable`: it selects one column at a time, cannot copy a whole row or column selection, and has no
+Ctrl/Cmd jumps. The grid draws with its own element, which learns its size and builds the rows and cells in view in one
+pass.
 
 Not in it: cell editing, filters, paging buttons, export, a cell viewer.
 

@@ -1,7 +1,9 @@
 //! What the grid keeps between frames (FUG-453): column widths, the selection, and whether the next page was asked for.
 //! Pure: the view reads the source and hands over its shape.
 
-use crate::data_grid_layout::{clamp_width, offsets};
+use std::ops::Range;
+
+use crate::data_grid_layout::{clamp_width, offsets, COL_AUTO, SAMPLE_ROWS};
 use crate::data_grid_select::Selection;
 use crate::data_grid_source::GridRect;
 
@@ -14,15 +16,29 @@ pub(crate) struct GridModel {
     rows: usize,
     /// The names of the columns, to know the same result shape again.
     names: Vec<String>,
+    /// The columns whose values stand on the right.
+    numeric: Vec<bool>,
     widths: Vec<f32>,
     /// The columns whose width the user set.
     set_by_user: Vec<bool>,
     offsets: Vec<f32>,
-    /// The widths were measured with rows there.
-    sampled: bool,
+    /// How many of the first rows the widths have seen, up to `SAMPLE_ROWS`.
+    seen: usize,
     selection: Option<Selection>,
     /// The number of rows the next page was last asked at.
     asked_at: Option<usize>,
+}
+
+/// The source as a sync finds it.
+pub(crate) struct Shape {
+    pub generation: u64,
+    pub rows: usize,
+    pub names: Vec<String>,
+    pub numeric: Vec<bool>,
+    /// The last load failed.
+    pub failed: bool,
+    /// The pointer is held on the grid: no column moves under it.
+    pub held: bool,
 }
 
 /// What a sync did.
@@ -41,6 +57,10 @@ impl GridModel {
 
     pub fn cols(&self) -> usize {
         self.widths.len()
+    }
+
+    pub fn numeric(&self) -> &[bool] {
+        &self.numeric
     }
 
     pub fn widths(&self) -> &[f32] {
@@ -67,38 +87,51 @@ impl GridModel {
         self.rect() != before
     }
 
-    /// Takes the source as it is now. `names` are its column names; `width_of` measures a column from its header and
-    /// first rows, in design pixels.
-    pub fn sync(&mut self, generation: u64, rows: usize, names: Vec<String>, mut width_of: impl FnMut(usize) -> f32) -> Synced {
+    /// Whether rows have arrived that the widths have not seen.
+    pub fn unsampled(&self) -> bool {
+        self.seen < self.rows.min(SAMPLE_ROWS)
+    }
+
+    /// Takes the source as it is now. `width_of` measures a column from its header and the given rows, in design
+    /// pixels.
+    pub fn sync(&mut self, shape: Shape, mut width_of: impl FnMut(usize, Range<usize>) -> f32) -> Synced {
         let before = self.rect();
-        let replaced = generation != self.generation || names != self.names;
-        let same_columns = names == self.names;
+        let same_columns = shape.names == self.names;
+        let replaced = shape.generation != self.generation || !same_columns;
         if replaced {
-            self.generation = generation;
+            self.generation = shape.generation;
             self.selection = None;
             self.asked_at = None;
-            self.sampled = false;
+            self.seen = 0;
         }
         if !same_columns {
-            self.widths = vec![0.0; names.len()];
-            self.set_by_user = vec![false; names.len()];
-            self.names = names;
+            self.widths = vec![0.0; shape.names.len()];
+            self.set_by_user = vec![false; shape.names.len()];
+            self.names = shape.names;
         }
-        self.rows = rows;
-        // Measured once for the header alone, and once more when the first rows are there.
-        if !self.sampled && (replaced || rows > 0) {
+        // A failed load and rows that went are both worth asking for again.
+        if shape.failed || shape.rows < self.rows {
+            self.asked_at = None;
+        }
+        self.numeric = shape.numeric;
+        self.rows = shape.rows;
+        let sample = self.rows.min(SAMPLE_ROWS);
+        if replaced || (sample > self.seen && !shape.held) {
+            let from = if replaced { 0 } else { self.seen };
             for (col, width) in self.widths.iter_mut().enumerate() {
                 if !self.set_by_user[col] {
-                    *width = clamp_width(width_of(col));
+                    let measured = clamp_width(width_of(col, from..sample)).min(COL_AUTO);
+                    // The first measure sets; later rows only make a column wider.
+                    *width = if replaced { measured } else { width.max(measured) };
                 }
             }
-            self.sampled = rows > 0;
+            self.seen = sample;
             self.offsets = offsets(&self.widths);
         }
         if self.offsets.is_empty() {
             self.offsets = offsets(&self.widths);
         }
-        self.selection = self.selection.and_then(|s| s.clamped(rows, self.widths.len()));
+        self.selection = self.selection.and_then(|s| s.clamped(self.rows, self.widths.len()));
         Synced { replaced, reselected: self.rect() != before }
     }
 
@@ -110,7 +143,7 @@ impl GridModel {
     }
 
     /// Whether the next page is asked for now, with the rows up to `visible_end` in view. True once for a number of
-    /// rows.
+    /// rows: a page that comes back empty ends the asking.
     pub fn near_end(&mut self, visible_end: usize) -> bool {
         if self.rows == 0 || visible_end + NEAR_END < self.rows || self.asked_at == Some(self.rows) {
             return false;

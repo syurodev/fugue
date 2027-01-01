@@ -29,6 +29,8 @@ pub struct ColumnHead<'a> {
     pub detail: Option<&'a str>,
     /// The mark of the column the rows are sorted by. The module sorts; the grid only draws the mark.
     pub sort: Option<SortOrder>,
+    /// A column of numbers: its values and its header stand on the right, the sort mark on the left.
+    pub numeric: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +39,8 @@ pub enum SortOrder {
     Descending,
 }
 
-/// How a cell reads. Each is told apart by more than its colour: a missing value and an empty one are written in words
-/// and slanted, a number stands on the right, an error has its icon.
+/// How a cell reads. Each is told apart by more than its colour: a missing value and an empty one are words in a
+/// bordered pill (the text "NULL" has none), a number stands on the right, an error has its icon.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CellTone {
     #[default]
@@ -93,7 +95,8 @@ pub enum GridEvent {
     Copy(GridRect),
     /// A right press on a cell, Shift+F10 or the Menu key; `at` is where the menu opens, in window coordinates.
     Menu { row: usize, col: usize, at: Point<Pixels> },
-    /// The view came near the last row. Sent once for a number of rows: the module appends the next page if it has one.
+    /// The view came near the last row: the module appends the next page if it has one. Sent once for a number of
+    /// rows, so a page that comes back empty ends the asking. It is sent again after a load failed or rows went.
     NearEnd,
     /// The sort mark of a column was pressed (or Enter while columns are selected).
     Sort { col: usize },

@@ -6,6 +6,8 @@ use std::ops::Range;
 /// The narrowest and widest a column is, in design pixels.
 pub(crate) const COL_MIN: f32 = 64.0;
 pub(crate) const COL_MAX: f32 = 640.0;
+/// The widest a column is made on its own: one long value does not take the window. A drag or a fit goes to `COL_MAX`.
+pub(crate) const COL_AUTO: f32 = 360.0;
 /// The rows whose values the first widths are measured from.
 pub(crate) const SAMPLE_ROWS: usize = 50;
 /// How close to a column's right edge a press takes the edge.
@@ -32,12 +34,13 @@ pub(crate) fn offsets(widths: &[f32]) -> Vec<f32> {
 }
 
 /// The rows any part of which is between `scroll` and `scroll + view`.
-pub(crate) fn visible_rows(scroll: f32, view: f32, row_h: f32, rows: usize) -> Range<usize> {
+pub(crate) fn visible_rows(scroll: f64, view: f32, row_h: f32, rows: usize) -> Range<usize> {
     if row_h <= 0.0 || view <= 0.0 {
         return 0..0;
     }
+    let row_h = f64::from(row_h);
     let first = ((scroll / row_h).floor().max(0.0) as usize).min(rows);
-    let end = (((scroll + view) / row_h).ceil().max(0.0) as usize).min(rows);
+    let end = (((scroll + f64::from(view)) / row_h).ceil().max(0.0) as usize).min(rows);
     first..end.max(first)
 }
 
@@ -53,7 +56,7 @@ pub(crate) fn visible_cols(offsets: &[f32], scale: f32, scroll: f32, view: f32) 
 }
 
 /// The scroll that shows `start..start + len`, moving as little as it can; the start wins when it does not fit.
-pub(crate) fn reveal(scroll: f32, view: f32, start: f32, len: f32) -> f32 {
+pub(crate) fn reveal(scroll: f64, view: f64, start: f64, len: f64) -> f64 {
     if start < scroll {
         start
     } else if start + len > scroll + view {
@@ -81,6 +84,9 @@ pub(crate) struct Geometry {
     pub row_h: f32,
     /// The frozen column of row numbers.
     pub number_w: f32,
+    /// The strip under the rows where the sideways scrollbar lies. It keeps rows, their fills and the focus ring of a
+    /// cell off the island's round corners.
+    pub foot_h: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,11 +112,11 @@ fn column_at(offsets: &[f32], scale: f32, x: f32) -> Option<usize> {
 impl Geometry {
     /// The width and height cells scroll in.
     pub fn view(&self) -> (f32, f32) {
-        ((self.width - self.number_w).max(0.0), (self.height - self.header_h).max(0.0))
+        ((self.width - self.number_w).max(0.0), (self.height - self.header_h - self.foot_h).max(0.0))
     }
 
-    /// What is at `(x, y)` from the grid's corner.
-    pub fn hit(&self, offsets: &[f32], scale: f32, scroll: (f32, f32), rows: usize, x: f32, y: f32) -> Hit {
+    /// What is at `(x, y)` from the grid's corner. In a column of `numeric` the sort mark stands at the left.
+    pub fn hit(&self, offsets: &[f32], numeric: &[bool], scale: f32, scroll: (f32, f64), rows: usize, (x, y): (f32, f32)) -> Hit {
         if x < 0.0 || y < 0.0 || x >= self.width || y >= self.height {
             return Hit::Nothing;
         }
@@ -126,14 +132,18 @@ impl Geometry {
             if next < cols && (offsets[next + 1] * scale - along).abs() <= grab {
                 return Hit::Edge(next);
             }
+            let on_mark = |col: usize| match numeric.get(col) {
+                Some(true) => along < (offsets[col] + SORT_W) * scale,
+                _ => along >= (offsets[col + 1] - SORT_W) * scale,
+            };
             return match column_at(offsets, scale, along) {
-                Some(col) if along >= (offsets[col + 1] - SORT_W) * scale => Hit::Sort(col),
+                Some(col) if on_mark(col) => Hit::Sort(col),
                 Some(col) => Hit::Header(col),
                 None => Hit::Nothing,
             };
         }
-        let row = ((y - self.header_h + scroll.1) / self.row_h) as usize;
-        if row >= rows {
+        let row = self.row_at(f64::from(y - self.header_h) + scroll.1);
+        if y >= self.height - self.foot_h || row >= rows {
             return Hit::Nothing;
         }
         if x < self.number_w {
@@ -142,13 +152,18 @@ impl Geometry {
         column_at(offsets, scale, along).map_or(Hit::Nothing, |col| Hit::Cell(row, col))
     }
 
+    /// The row that holds `down`, measured from the start of the first row.
+    fn row_at(&self, down: f64) -> usize {
+        (down / f64::from(self.row_h)) as usize
+    }
+
     /// The row and column nearest to `(x, y)`, for a drag: a pointer outside the cells takes the one at the edge.
-    pub fn nearest(&self, offsets: &[f32], scale: f32, scroll: (f32, f32), rows: usize, x: f32, y: f32) -> (usize, usize) {
+    pub fn nearest(&self, offsets: &[f32], scale: f32, scroll: (f32, f64), rows: usize, x: f32, y: f32) -> (usize, usize) {
         let (view_w, view_h) = self.view();
-        let down = (y - self.header_h).clamp(0.0, (view_h - 1.0).max(0.0)) + scroll.1;
+        let down = f64::from((y - self.header_h).clamp(0.0, (view_h - 1.0).max(0.0))) + scroll.1;
         let along = (x - self.number_w).clamp(0.0, (view_w - 1.0).max(0.0)) + scroll.0;
         let cols = offsets.len().saturating_sub(1);
-        let row = ((down / self.row_h) as usize).min(rows.saturating_sub(1));
+        let row = self.row_at(down).min(rows.saturating_sub(1));
         let col = offsets[1..].partition_point(|&end| end * scale <= along).min(cols.saturating_sub(1));
         (row, col)
     }
@@ -156,7 +171,7 @@ impl Geometry {
     /// How far `(x, y)` is beyond the cells, on each axis.
     pub fn past(&self, x: f32, y: f32) -> (f32, f32) {
         let beyond = |at: f32, from: f32, to: f32| (at - from).min(0.0) + (at - to).max(0.0);
-        (beyond(x, self.number_w, self.width), beyond(y, self.header_h, self.height))
+        (beyond(x, self.number_w, self.width), beyond(y, self.header_h, self.height - self.foot_h))
     }
 }
 

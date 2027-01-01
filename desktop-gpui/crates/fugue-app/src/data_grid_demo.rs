@@ -1,6 +1,7 @@
 //! `FUGUE_DEMO=1 FUGUE_DEMO_GRID=<scene>` (FUG-453): one window with the data grid of `ui-kit` over 50,000 made-up
 //! rows of 100 columns, and nothing else of the app. Scenes: `rows`, `more`, `loading`, `empty`, `failed`, `narrow`,
-//! and `list`, the virtual list over the same rows, to compare frame times with. `FUGUE_PERF=1` prints them, and
+//! `long` (values of 10,000 characters and of 300 control characters), and `list`, the virtual list over the same rows,
+//! to compare frame times with. `FUGUE_PERF=1` prints them and how long the grid took to open, and
 //! `FUGUE_DEMO_SCALE=1.5` draws at that text size.
 //!
 //! Purpose: the place the grid is seen and measured.
@@ -63,6 +64,8 @@ fn value(row: usize, col: usize) -> (String, CellTone, bool) {
         4 if row.is_multiple_of(3) => (format!("2026-12-{:02} 08:{:02}:00+07", 1 + n % 28, n % 60), CellTone::Normal, false),
         4 => (String::new(), CellTone::Null, false),
         5 if row % 4 == 1 => (String::new(), CellTone::Empty, false),
+        // Texts that read like the grid's own words.
+        5 if row % 4 == 2 => ((if row % 8 == 2 { "NULL" } else { "empty" }).into(), CellTone::Normal, false),
         5 => (format!("user{}", n % 997), CellTone::Normal, false),
         6 => (GREETINGS[n % GREETINGS.len()].into(), CellTone::Normal, false),
         7 => (format!("{{\"n\":{n},\"tags\":[\"a\",\"b\"]"), CellTone::Normal, true),
@@ -70,6 +73,11 @@ fn value(row: usize, col: usize) -> (String, CellTone, bool) {
         _ if row % 5 == 2 => ("could not be read".into(), CellTone::Error, false),
         _ => ("ok".into(), CellTone::Normal, false),
     }
+}
+
+/// The values of the `long` scene, each far longer than a cell writes.
+fn long_values() -> [String; 4] {
+    ["many words in one value ".repeat(420), "\u{1}".repeat(300), "line\n".repeat(2_000), "kết quả 🚀 👨‍👩‍👧 東京 ".repeat(500)]
 }
 
 /// The page held whole, as a module holds one: all text in one buffer.
@@ -82,6 +90,8 @@ struct Page {
     names: Vec<String>,
     sort: Option<(usize, SortOrder)>,
     status: GridStatus,
+    /// Every cell takes one of these instead.
+    long: Option<[String; 4]>,
 }
 
 impl Page {
@@ -125,10 +135,14 @@ impl GridSource for Page {
 
     fn column(&self, col: usize) -> ColumnHead<'_> {
         let sort = self.sort.filter(|(by, _)| *by == col).map(|(_, order)| order);
-        ColumnHead { name: &self.names[col], detail: Some(KINDS[col % KINDS.len()].1), sort }
+        let kind = KINDS[col % KINDS.len()].1;
+        ColumnHead { name: &self.names[col], detail: Some(kind), sort, numeric: matches!(kind, "int8" | "numeric(12,2)") }
     }
 
     fn cell(&self, row: usize, col: usize) -> GridCell<'_> {
+        if let Some(long) = &self.long {
+            return GridCell::new(long[(row + col) % long.len()].as_str(), CellTone::Normal);
+        }
         let (_, tone, cut) = value(row, col);
         GridCell { text: self.held(row, col).into(), tone, cut }
     }
@@ -174,9 +188,11 @@ impl Demo {
             "empty" => Page::new(0, GridStatus::Ready),
             "failed" => Page::new(0, GridStatus::Failed("The server closed the connection.".into())),
             "more" => Page::new(40, GridStatus::LoadingMore),
+            "long" => Page { long: Some(long_values()), ..Page::new(ROWS, GridStatus::Ready) },
             _ => Page::new(ROWS, GridStatus::Ready),
         });
         let again = page.clone();
+        let began = Instant::now();
         let grid = cx.new(|cx| {
             DataGrid::new(page.clone(), "Made-up rows", cx).retry_slot(move |_, _| {
                 let page = again.clone();
@@ -190,6 +206,9 @@ impl Demo {
                     .into_any_element()
             })
         });
+        if perf::enabled() {
+            eprintln!("grid opened in {:.1} ms", began.elapsed().as_secs_f64() * 1e3);
+        }
         cx.subscribe_in(&grid, window, move |this: &mut Self, _, event: &GridEvent, window, cx| {
             this.said = match event {
                 GridEvent::Activate { row, col } => format!("Activate row {}, column {}", row + 1, col + 1),

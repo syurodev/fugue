@@ -1,18 +1,19 @@
-//! What the pointer and the keys do to the data grid.
+//! What the pointer and the wheel do to the data grid, and the drag that a press starts.
 
 use std::time::Duration;
 
-use gpui::{Context, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Task, Window};
+use gpui::{Context, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Task, Window};
 
-use crate::context_menu::is_menu_key;
 use crate::data_grid::DataGrid;
 use crate::data_grid_layout::{auto_step, Hit};
-use crate::data_grid_select::{Mode, Move, Pos, Selection};
+use crate::data_grid_select::{Mode, Pos, Selection};
 use crate::data_grid_source::{GridEvent, GridSource};
-use crate::{scale, screen_px};
+use crate::scale;
 
 /// How often a drag held past the edge scrolls.
 const AUTO_EVERY: Duration = Duration::from_millis(16);
+/// After so many steps with no frame painted (half a second), the grid is not on show any more.
+const LOST_STEPS: u32 = 30;
 
 /// A press that is still held.
 pub(crate) enum Drag {
@@ -20,6 +21,8 @@ pub(crate) enum Drag {
     Select { mode: Mode, at: Point<Pixels>, scrolling: Option<Task<()>> },
     /// A column's edge, taken at `from_x` when it was `from_width` design pixels wide.
     Resize { col: usize, from_x: Pixels, from_width: f32 },
+    /// A sort mark or the corner: nothing follows the pointer, but no column moves while it is held.
+    Press,
 }
 
 impl<S: GridSource> DataGrid<S> {
@@ -29,8 +32,8 @@ impl<S: GridSource> DataGrid<S> {
     }
 
     fn hit(&self, at: Point<Pixels>) -> Hit {
-        let (x, y) = self.local(at);
-        self.geometry.hit(self.model.offsets(), scale(), self.scroll.at(), self.model.rows(), x, y)
+        let model = &self.model;
+        self.geometry.hit(model.offsets(), model.numeric(), scale(), self.scroll.at(), model.rows(), self.local(at))
     }
 
     pub(crate) fn change(&mut self, selection: Option<Selection>, cx: &mut Context<Self>) {
@@ -40,15 +43,28 @@ impl<S: GridSource> DataGrid<S> {
         cx.notify();
     }
 
-    fn press(&mut self, mode: Mode, pos: Pos, extend: bool, at: Point<Pixels>, cx: &mut Context<Self>) {
+    fn press(&mut self, mode: Mode, pos: Pos, extend: bool, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.change(Some(Selection::press(self.model.selection(), mode, pos, extend)), cx);
-        self.drag = Some(Drag::Select { mode, at, scrolling: None });
+        self.begin_drag(Drag::Select { mode, at, scrolling: None }, window, cx);
+    }
+
+    /// The release may never come: the keyboard may move the focus elsewhere, or another window may take over.
+    fn begin_drag(&mut self, drag: Drag, window: &mut Window, cx: &mut Context<Self>) {
+        self.drag = Some(drag);
+        self.drag_watch = Some([
+            cx.on_blur(&self.focus, window, |grid, _, cx| grid.end_drag(cx)),
+            cx.observe_window_activation(window, |grid, window, cx| {
+                if !window.is_window_active() {
+                    grid.end_drag(cx);
+                }
+            }),
+        ]);
     }
 
     /// The first row and column wholly in view, where the keyboard starts.
-    fn first_in_view(&self) -> Pos {
+    pub(crate) fn first_in_view(&self) -> Pos {
         let (x, y) = self.scroll.at();
-        let row = (y / self.geometry.row_h.max(1.0)).ceil() as usize;
+        let row = (y / f64::from(self.geometry.row_h.max(1.0))).ceil() as usize;
         let col = self.model.offsets().partition_point(|&start| start * scale() < x);
         Pos { row, col }
     }
@@ -66,34 +82,44 @@ impl<S: GridSource> DataGrid<S> {
             return self.right_press(hit, event.position, cx);
         }
         let first = self.first_in_view();
+        let at = event.position;
         match hit {
             Hit::Cell(row, col) => {
-                self.press(Mode::Cells, Pos { row, col }, extend, event.position, cx);
+                self.press(Mode::Cells, Pos { row, col }, extend, at, window, cx);
                 if event.click_count == 2 {
                     cx.emit(GridEvent::Activate { row, col });
                 }
             }
-            Hit::RowNumber(row) => self.press(Mode::Rows, Pos { row, col: first.col }, extend, event.position, cx),
-            Hit::Header(col) => self.press(Mode::Cols, Pos { row: first.row, col }, extend, event.position, cx),
-            Hit::Edge(col) if event.click_count == 2 => self.fit_column(col, cx),
+            Hit::RowNumber(row) => self.press(Mode::Rows, Pos { row, col: first.col }, extend, at, window, cx),
+            Hit::Header(col) => self.press(Mode::Cols, Pos { row: first.row, col }, extend, at, window, cx),
+            Hit::Edge(col) if event.click_count == 2 => self.fit(col, cx),
             Hit::Edge(col) => {
                 let from_width = self.model.widths().get(col).copied().unwrap_or_default();
-                self.drag = Some(Drag::Resize { col, from_x: event.position.x, from_width });
+                self.begin_drag(Drag::Resize { col, from_x: at.x, from_width }, window, cx);
             }
-            Hit::Corner => self.change(Some(Selection::all(self.model.selection())), cx),
+            Hit::Corner => {
+                self.change(Some(Selection::all(self.model.selection(), first)), cx);
+                self.begin_drag(Drag::Press, window, cx);
+            }
             // The sort mark takes its own click.
-            Hit::Sort(_) | Hit::Nothing => {}
+            Hit::Sort(_) => self.begin_drag(Drag::Press, window, cx),
+            Hit::Nothing => {}
         }
     }
 
     /// A right press asks for the menu of a cell. One outside the selection selects what is under it first.
     fn right_press(&mut self, hit: Hit, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let (row, col, mode) = match hit {
-            Hit::Cell(row, col) => (row, col, Mode::Cells),
-            Hit::RowNumber(row) => (row, self.first_in_view().col.min(self.model.cols().saturating_sub(1)), Mode::Rows),
+        let cols = self.model.cols();
+        let rect = self.model.rect();
+        let (row, col, mode, inside) = match hit {
+            Hit::Cell(row, col) => (row, col, Mode::Cells, rect.is_some_and(|r| r.rows.contains(&row) && r.cols.contains(&col))),
+            // A row is inside a selection that has all of it, wherever the view stands sideways.
+            Hit::RowNumber(row) => {
+                let col = self.first_in_view().col.min(cols.saturating_sub(1));
+                (row, col, Mode::Rows, rect.is_some_and(|r| r.rows.contains(&row) && r.cols == (0..cols)))
+            }
             _ => return,
         };
-        let inside = self.model.rect().is_some_and(|r| r.rows.contains(&row) && r.cols.contains(&col));
         if !inside {
             self.change(Some(Selection::press(None, mode, Pos { row, col }, false)), cx);
         }
@@ -119,7 +145,7 @@ impl<S: GridSource> DataGrid<S> {
                 self.select_to_pointer(cx);
                 self.scroll_with_drag(cx);
             }
-            None => {}
+            Some(Drag::Press) | None => {}
         }
     }
 
@@ -152,31 +178,58 @@ impl<S: GridSource> DataGrid<S> {
 
     fn scroll_with_drag(&mut self, cx: &mut Context<Self>) {
         let moves = self.drag_step() != (0.0, 0.0);
+        let mut seen = self.painted.get();
         let Some(Drag::Select { scrolling, .. }) = &mut self.drag else { return };
         if !moves {
             *scrolling = None;
         } else if scrolling.is_none() {
-            *scrolling = Some(cx.spawn(async move |this, cx| loop {
-                cx.background_executor().timer(AUTO_EVERY).await;
-                let going = this.update(cx, |grid, cx| {
-                    let (x, y) = grid.drag_step();
-                    // At the end of the rows there is nothing more to draw.
-                    if grid.scroll.by(x, y) {
-                        grid.select_to_pointer(cx);
-                        cx.notify();
+            *scrolling = Some(cx.spawn(async move |this, cx| {
+                let mut unpainted = 0;
+                loop {
+                    cx.background_executor().timer(AUTO_EVERY).await;
+                    let going = this.update(cx, |grid, cx| {
+                        let now = grid.painted.get();
+                        unpainted = if now == seen { unpainted + 1 } else { 0 };
+                        seen = now;
+                        // A grid that is not painted hears no release.
+                        if unpainted >= LOST_STEPS {
+                            grid.end_drag(cx);
+                            return false;
+                        }
+                        grid.drag_on(cx)
+                    });
+                    if !matches!(going, Ok(true)) {
+                        break;
                     }
-                });
-                if going.is_err() {
-                    break;
                 }
             }));
         }
     }
 
-    pub(crate) fn end_drag(&mut self, cx: &mut Context<Self>) {
-        if self.drag.take().is_some() {
+    /// One step of a drag past the edge. False once there is nothing further to scroll to: a move starts it again.
+    fn drag_on(&mut self, cx: &mut Context<Self>) -> bool {
+        let (x, y) = self.drag_step();
+        if self.scroll.by(x, y) {
+            self.select_to_pointer(cx);
             cx.notify();
+            return true;
         }
+        if let Some(Drag::Select { scrolling, .. }) = &mut self.drag {
+            *scrolling = None;
+        }
+        false
+    }
+
+    pub(crate) fn end_drag(&mut self, cx: &mut Context<Self>) {
+        if self.drag.take().is_none() {
+            return;
+        }
+        self.drag_watch = None;
+        // Rows that came while the pointer was held may want wider columns.
+        if self.model.unsampled() {
+            self.sync(cx);
+        }
+        cx.notify();
     }
 
     pub(crate) fn wheel(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -196,111 +249,5 @@ impl<S: GridSource> DataGrid<S> {
             self.select_to_pointer(cx);
             cx.notify();
         }
-    }
-
-    pub(crate) fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // A control inside the grid (the retry slot) keeps its keys.
-        if !self.focus.is_focused(window) {
-            return;
-        }
-        if is_menu_key(event) {
-            cx.stop_propagation();
-            return self.menu_at_cursor(cx);
-        }
-        let stroke = &event.keystroke;
-        let mods = stroke.modifiers;
-        if mods.alt || mods.function {
-            return;
-        }
-        let (jump, extend) = (mods.secondary(cx), mods.shift);
-        let by = match (stroke.key.as_str(), jump) {
-            ("up", false) => Move::Up,
-            ("down", false) => Move::Down,
-            ("left", false) => Move::Left,
-            ("right", false) => Move::Right,
-            ("up", true) => Move::Top,
-            ("down", true) => Move::Bottom,
-            ("left", true) | ("home", false) => Move::RowStart,
-            ("right", true) | ("end", false) => Move::RowEnd,
-            ("home", true) => Move::First,
-            ("end", true) => Move::Last,
-            ("pageup", false) => Move::PageUp,
-            ("pagedown", false) => Move::PageDown,
-            ("a", true) if !extend => return self.select_all(cx),
-            ("c", true) if !extend => return self.copy(cx),
-            ("escape", false) if self.model.selection().is_some() || self.drag.is_some() => {
-                cx.stop_propagation();
-                self.drag = None;
-                return self.change(None, cx);
-            }
-            ("enter", false) => return self.enter(cx),
-            // The spreadsheet keys that take the whole column or row.
-            ("space", _) if mods.control && !extend => return self.whole(Mode::Cols, cx),
-            ("space", false) if extend => return self.whole(Mode::Rows, cx),
-            _ => return,
-        };
-        cx.stop_propagation();
-        let (_, view_h) = self.geometry.view();
-        let page = ((view_h / self.geometry.row_h.max(1.0)) as usize).saturating_sub(1);
-        let (rows, cols) = (self.model.rows(), self.model.cols());
-        let moved = Selection::moved(self.model.selection(), by, extend, self.first_in_view(), rows, cols, page);
-        self.change(moved, cx);
-        self.reveal_cursor();
-    }
-
-    pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        self.change(Some(Selection::all(self.model.selection())), cx);
-    }
-
-    pub(crate) fn copy(&mut self, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        if let Some(rect) = self.model.rect() {
-            cx.emit(GridEvent::Copy(rect));
-        }
-    }
-
-    fn enter(&mut self, cx: &mut Context<Self>) {
-        let Some(selection) = self.model.selection() else { return };
-        cx.stop_propagation();
-        let Pos { row, col } = selection.focus;
-        match selection.mode {
-            Mode::Cols => cx.emit(GridEvent::Sort { col }),
-            _ if self.model.rect().is_some() => cx.emit(GridEvent::Activate { row, col }),
-            _ => {}
-        }
-    }
-
-    fn whole(&mut self, mode: Mode, cx: &mut Context<Self>) {
-        let Some(selection) = self.model.selection() else { return };
-        cx.stop_propagation();
-        self.change(Some(Selection { mode, anchor: selection.focus, focus: selection.focus }), cx);
-    }
-
-    /// Scrolls the least that shows what the keyboard stands on.
-    pub(crate) fn reveal_cursor(&mut self) {
-        let Some(selection) = self.model.selection() else { return };
-        let Pos { row, col } = selection.focus;
-        let row = (selection.mode != Mode::Cols).then_some(row);
-        let col = (selection.mode != Mode::Rows).then_some(col);
-        self.reveal(row, col);
-    }
-
-    /// The menu of the cell the keyboard stands on, opened under it.
-    fn menu_at_cursor(&mut self, cx: &mut Context<Self>) {
-        let Some(selection) = self.model.selection() else { return };
-        if self.model.rect().is_none() {
-            return;
-        }
-        let Pos { row, col } = selection.focus;
-        self.reveal(Some(row), Some(col));
-        let (x, y) = self.scroll.at();
-        let geometry = self.geometry;
-        let (view_w, view_h) = geometry.view();
-        let left = (self.model.offsets()[col] * scale() - x).clamp(0.0, view_w);
-        let under = ((row + 1) as f32 * geometry.row_h - y).clamp(0.0, view_h);
-        let at = Point { x: self.origin.x + screen_px(geometry.number_w + left), y: self.origin.y + screen_px(geometry.header_h + under) };
-        cx.emit(GridEvent::Menu { row, col, at });
-        cx.notify();
     }
 }
