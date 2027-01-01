@@ -34,6 +34,11 @@ impl DatabaseState {
         self.workspaces.get(workspace_id).is_some_and(|w| w.open.contains(key))
     }
 
+    /// The nodes a person has open, in no order.
+    pub fn open_nodes<'a>(&'a self, workspace_id: &str) -> impl Iterator<Item = &'a DbNodeKey> {
+        self.workspaces.get(workspace_id).into_iter().flat_map(|w| w.open.iter())
+    }
+
     /// The refresh was asked and the host has not answered; what is read again after it shows as `Loading`.
     pub fn is_refreshing(&self, workspace_id: &str, key: &DbNodeKey) -> bool {
         let key = refreshed_as(key);

@@ -22,6 +22,18 @@ impl DatabaseState {
         }
     }
 
+    /// The list of a workspace is being read.
+    pub fn fake_listing(&mut self, workspace_id: &str) {
+        let ticket = self.next_ticket();
+        self.workspace(workspace_id).list.begin(ticket);
+    }
+
+    /// The read of a list was refused with this code.
+    pub fn fake_list_failed(&mut self, workspace_id: &str, code: &str) {
+        self.asked(workspace_id);
+        self.workspace(workspace_id).list.fail(failure(code, DbOp::Read));
+    }
+
     /// What the read of a node brought, or the code it was refused with.
     pub fn fake_node(&mut self, workspace_id: &str, key: &DbNodeKey, result: Result<DbNodeContent, &str>) {
         let node = self.workspace(workspace_id).nodes.entry(key.clone()).or_default();
@@ -40,6 +52,16 @@ impl DatabaseState {
     /// Marks a node open, with no read.
     pub fn fake_open(&mut self, workspace_id: &str, key: &DbNodeKey) {
         self.workspace(workspace_id).open.insert(key.clone());
+    }
+
+    /// A connection was deleted by someone else.
+    pub fn fake_deleted(&mut self, workspace_id: &str, id: &str) {
+        self.forget(workspace_id, id);
+    }
+
+    /// The host is back after it was lost: the lists are read again and the views are told.
+    pub fn fake_reconnect(&mut self) {
+        self.reconnected();
     }
 
     /// The vault locked: names only.
