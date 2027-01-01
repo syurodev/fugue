@@ -139,6 +139,8 @@ impl Shared {
                 self.look_through().await;
                 self.decide_noted().await;
             }
+            #[cfg(test)]
+            self.waiting.passed.store(true, Ordering::Release);
             if !changes.changed().await {
                 return;
             }

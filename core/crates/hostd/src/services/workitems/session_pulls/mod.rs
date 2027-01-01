@@ -20,7 +20,7 @@ mod unseen;
 use std::collections::HashSet;
 use std::sync::atomic::AtomicI64;
 #[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -86,6 +86,9 @@ struct Waiting {
     taken: AtomicUsize,
     #[cfg(test)]
     looked: AtomicUsize,
+    /// The pass has put what it found at the start in line.
+    #[cfg(test)]
+    passed: AtomicBool,
 }
 
 impl Waiting {
@@ -99,6 +102,8 @@ impl Waiting {
             taken: AtomicUsize::new(0),
             #[cfg(test)]
             looked: AtomicUsize::new(0),
+            #[cfg(test)]
+            passed: AtomicBool::new(false),
         }
     }
 
@@ -368,10 +373,12 @@ impl SessionPulls {
         waiting.looked.load(Ordering::Acquire) == waiting.taken.load(Ordering::Acquire)
     }
 
-    /// Whether every call taken was looked at and nothing waits for `gh`.
+    /// Whether every call taken was looked at, the pass of the start is over and nothing waits for
+    /// `gh`. Without the pass, its asks would fall into whatever the test does next (FUG-730).
     #[cfg(test)]
     pub(super) fn idle(&self) -> bool {
         let waiting = &self.shared.waiting;
-        waiting.looked.load(Ordering::Acquire) == waiting.taken.load(Ordering::Acquire) && held(&waiting.cache).idle()
+        let passed = waiting.passed.load(Ordering::Acquire);
+        passed && waiting.looked.load(Ordering::Acquire) == waiting.taken.load(Ordering::Acquire) && held(&waiting.cache).idle()
     }
 }
