@@ -143,6 +143,14 @@ impl DatabaseState {
         self.commands.push(DatabaseCommand::List { ticket, workspace_id: workspace_id.to_owned() });
     }
 
+    /// A list on its way may have been answered in full before the lock: its new ticket makes that answer moot.
+    fn reread_loading_lists(&mut self) {
+        let loading: Vec<String> = self.workspaces.iter().filter(|(_, w)| w.list.is_loading()).map(|(id, _)| id.clone()).collect();
+        for workspace_id in loading {
+            self.reread_list(&workspace_id);
+        }
+    }
+
     /// Reads again every list that was asked for.
     pub(crate) fn reread_lists(&mut self) {
         let asked: Vec<String> =
@@ -234,6 +242,7 @@ impl DatabaseState {
         if listing.details_withheld {
             // The host is locked, whether the vault's own news is here yet or not: every workspace's details go.
             self.drop_details();
+            self.reread_loading_lists();
         }
         for connection in listing.connections {
             // A read of this one alone that began after the list's is newer than what the list holds.

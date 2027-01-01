@@ -198,6 +198,8 @@ fn one_withheld_list_drops_the_details_of_every_workspace() {
     let commands = sent(&mut state);
     let first = commands.iter().find(|c| matches!(c, DatabaseCommand::List { workspace_id, .. } if workspace_id == W1)).unwrap();
     answer_withheld(&mut state, ticket(first));
+    // The list of W2 may have been answered before the lock: it is asked again.
+    assert!(matches!(only(&mut state), DatabaseCommand::List { workspace_id, .. } if workspace_id == W2));
 
     assert!(state.is_withheld(W2) && state.node(W2, &schema_key("b")).is_none());
     assert_eq!(state.connection(W2, "b").unwrap().value().unwrap().host, "");
@@ -226,5 +228,70 @@ fn a_list_older_than_the_read_of_one_connection_does_not_undo_it() {
             state.apply(got);
         }
         assert_eq!(state.connection(W1, "a").unwrap().value().unwrap().host, "other.internal", "{answered_first}");
+    }
+}
+
+const W3: &str = "w3";
+
+/// Three lists on their way: their tickets, by workspace.
+fn three_loading(state: &mut DatabaseState) -> [u64; 3] {
+    [W1, W2, W3].map(|workspace_id| {
+        state.read_list(workspace_id);
+        only_ticket(state)
+    })
+}
+
+/// The lists asked in `commands`, in the order of their sending.
+fn asked_lists(commands: Vec<DatabaseCommand>) -> Vec<(String, u64)> {
+    let lists = commands.into_iter().filter_map(|c| match c {
+        DatabaseCommand::List { ticket, workspace_id } => Some((workspace_id, ticket)),
+        _ => None,
+    });
+    let mut lists: Vec<(String, u64)> = lists.collect();
+    lists.sort_by_key(|(_, ticket)| *ticket);
+    lists
+}
+
+#[test]
+fn a_full_list_from_before_a_lock_does_not_bring_details_back() {
+    let mut state = DatabaseState::default();
+    let [first, second, _] = three_loading(&mut state);
+    answer_withheld(&mut state, first);
+    answer_list(&mut state, second, vec![conn("b")]);
+    assert!(state.is_withheld(W2) && state.connection(W2, "b").is_none());
+    assert_eq!(state.list_status(W2), &DbStatus::Loading);
+}
+
+#[test]
+fn withheld_answers_ask_only_for_what_is_on_its_way_and_the_unlock_gets_every_detail() {
+    // Without and with news of the vault while the three are read.
+    for (told_open, reads) in [(false, 3), (true, 6)] {
+        let mut state = DatabaseState::default();
+        let first = three_loading(&mut state);
+        if told_open {
+            assert!(!state.set_vault_locked(false));
+        }
+        let mut waiting: Vec<(String, u64)> = [W1, W2, W3].into_iter().map(str::to_owned).zip(first).collect();
+        let (mut asked, mut answered) = (0, 0);
+        while !waiting.is_empty() {
+            let (_, ticket) = waiting.remove(0);
+            answer_withheld(&mut state, ticket);
+            let again = asked_lists(sent(&mut state));
+            asked += again.len();
+            waiting.extend(again);
+            answered += 1;
+            assert!(answered < 32, "the reads do not end");
+        }
+        assert_eq!(asked, reads, "{told_open}");
+        assert!([W1, W2, W3].iter().all(|w| state.is_withheld(w) && state.list_status(w) == &DbStatus::Loaded));
+
+        assert!(state.set_vault_locked(false));
+        for (workspace_id, ticket) in asked_lists(sent(&mut state)) {
+            answer_list(&mut state, ticket, vec![conn(&workspace_id)]);
+        }
+        for workspace_id in [W1, W2, W3] {
+            assert!(!state.is_withheld(workspace_id), "{workspace_id}");
+            assert_eq!(state.connection(workspace_id, workspace_id).unwrap().value().unwrap().host, "db.internal");
+        }
     }
 }
