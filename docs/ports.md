@@ -2248,8 +2248,12 @@ Part 4a (PostgreSQL schema introspection: `ListSchemas`, `ListObjects`, `Describ
   is rolled back and returned instead of dropped; only I/O or protocol errors drop it (with one
   retry on a reused connection).
 - Foreign key queries skip child constraints whose `conparentid` belongs to the same `conrelid` so
-  keys to or from partitioned tables appear once while partitions of referencing tables still show
-  their own key (DBA-17).
+  keys to or from partitioned tables appear once; the incoming query also skips constraints whose
+  `conparentid` belongs to the same `confrelid` so partition clones do not flood `referenced_by`,
+  while the outgoing query keeps them so a partition of a referencing table still shows its own key
+  (DBA-17).
+- PostgreSQL 18 virtual generated columns (`attgenerated = 'v'`) report `generated = "virtual"`
+  with `has_default = false`.
 - Bounds: 2,000 schemas, 20,000 objects, 2,000 columns, 256 indexes or keys (per kind/direction),
   64 key columns, 1 KiB names, 4 KiB comments/defaults/definitions, and an 8 MiB response byte cap
   (`truncated` warning). Cache per `(connection, database, schema)`: 512 entries, 64 MiB total,

@@ -46,6 +46,7 @@ pub const WARN_TRUNCATED: &str = "truncated";
 pub const WARN_SKIPPED_NAME: &str = "skipped_name";
 
 pub(crate) const GENERATED_STORED: &str = "stored";
+pub(crate) const GENERATED_VIRTUAL: &str = "virtual";
 pub(crate) const GENERATED_IDENTITY_ALWAYS: &str = "identity_always";
 pub(crate) const GENERATED_IDENTITY_DEFAULT: &str = "identity_default";
 

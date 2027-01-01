@@ -76,6 +76,7 @@ pub(crate) struct RawTableDescription {
     pub(crate) indexes: Vec<RawIndex>,
     pub(crate) foreign_keys: Vec<RawForeignKey>,
     pub(crate) referenced_by: Vec<RawForeignKey>,
+    pub(crate) referenced_by_truncated: bool,
     pub(crate) estimated_rows: i64,
     pub(crate) warnings: Vec<Warning>,
 }

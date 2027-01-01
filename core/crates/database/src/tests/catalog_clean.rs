@@ -188,6 +188,7 @@ fn table_caps_sensitive_and_debug_omits_server_text() {
             indexes: ixs,
             foreign_keys: vec![fk],
             referenced_by: Vec::new(),
+            referenced_by_truncated: false,
             estimated_rows: 42,
             warnings: Vec::new(),
         },
@@ -207,4 +208,28 @@ fn table_caps_sensitive_and_debug_omits_server_text() {
     let warn_dbg =
         format!("{:?}", Warning { code: WARN_TRUNCATED.to_owned(), schema: "secret-schema".to_owned(), object: "secret-obj".to_owned() });
     assert!(!warn_dbg.contains("secret-schema") && !warn_dbg.contains("secret-obj"));
+}
+
+#[test]
+fn incoming_truncated_flag_emits_warning_even_below_row_cap() {
+    let desc = clean_table(
+        RawTableDescription {
+            schema: b"public".to_vec(),
+            name: b"users".to_vec(),
+            kind: ObjectKind::Table,
+            comment: Vec::new(),
+            columns: Vec::new(),
+            primary_key: None,
+            unique_keys: Vec::new(),
+            indexes: Vec::new(),
+            foreign_keys: Vec::new(),
+            referenced_by: Vec::new(),
+            referenced_by_truncated: true,
+            estimated_rows: 0,
+            warnings: Vec::new(),
+        },
+        &test_conn(),
+    );
+    assert!(desc.referenced_by.is_empty());
+    assert!(desc.warnings.iter().any(|w| w.code == WARN_TRUNCATED));
 }

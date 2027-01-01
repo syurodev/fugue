@@ -90,5 +90,6 @@ JOIN pg_catalog.pg_class cl ON cl.oid = con.conrelid JOIN pg_catalog.pg_namespac
 JOIN pg_catalog.pg_class rcl ON rcl.oid = con.confrelid JOIN pg_catalog.pg_namespace rns ON rns.oid = rcl.relnamespace \
 WHERE con.contype = 'f' \
 AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint p WHERE p.oid = con.conparentid AND p.conrelid = con.conrelid) \
+AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint p WHERE p.oid = con.conparentid AND p.confrelid = con.confrelid) \
 AND con.confrelid = $1::bigint::oid \
 ORDER BY ns.nspname, cl.relname, con.conname, con.oid LIMIT $3::bigint";

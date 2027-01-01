@@ -234,6 +234,22 @@ impl FakeCatalogPg {
                                         write_row(&mut s, &[Some(b"shop")]).await;
                                     } else if sql.contains("c.reltuples") && !mt.load(Ordering::SeqCst) {
                                         write_row(&mut s, &[Some(b"42"), Some(b"r"), Some(b"10"), Some(b""), Some(b"t")]).await;
+                                    } else if sql.contains("a.attgenerated::text") {
+                                        write_row(
+                                            &mut s,
+                                            &[
+                                                Some(b"vcol"),
+                                                Some(b"integer"),
+                                                Some(b"t"),
+                                                Some(b"(a + 1)"),
+                                                Some(b"t"),
+                                                Some(b""),
+                                                Some(b"1"),
+                                                Some(b""),
+                                                Some(b"v"),
+                                            ],
+                                        )
+                                        .await;
                                     }
                                     write_frame(&mut s, b'C', b"SELECT\0").await;
                                 }
@@ -271,6 +287,9 @@ async fn describe_round_trips_refusal_reuse_and_invalidation() {
     pg.round_trips.store(0, Ordering::SeqCst);
     let desc = f.db.describe_table(&saved.id, "", "", "public", "items").await.unwrap();
     assert_eq!(desc.estimated_rows, 10);
+    assert_eq!(desc.columns.len(), 1);
+    assert_eq!(desc.columns[0].generated, "virtual");
+    assert!(!desc.columns[0].has_default);
     let trips = pg.round_trips.load(Ordering::SeqCst);
     assert!(trips <= 8, "DescribeTable took {trips} round trips (limit 8)");
     assert_eq!(pg.conns.load(Ordering::SeqCst), 1);

@@ -1,8 +1,11 @@
 //! PostgreSQL `pg_catalog` introspection queries running in a hardened `READ ONLY` transaction.
 
+use std::collections::HashSet;
+
 use super::model::{
-    FkDirection, ObjectKind, Warning, GENERATED_IDENTITY_ALWAYS, GENERATED_IDENTITY_DEFAULT, GENERATED_STORED, MAX_CATALOG_COMMENT_BYTES,
-    MAX_KEY_COLUMNS, MAX_OBJECTS, MAX_SCHEMAS, MAX_TABLE_COLUMNS, MAX_TABLE_INDEXES, WARN_NOT_VISIBLE, WARN_PERMISSION_DENIED,
+    FkDirection, ObjectKind, Warning, GENERATED_IDENTITY_ALWAYS, GENERATED_IDENTITY_DEFAULT, GENERATED_STORED, GENERATED_VIRTUAL,
+    MAX_CATALOG_COMMENT_BYTES, MAX_KEY_COLUMNS, MAX_OBJECTS, MAX_SCHEMAS, MAX_TABLE_COLUMNS, MAX_TABLE_INDEXES, WARN_NOT_VISIBLE,
+    WARN_PERMISSION_DENIED,
 };
 use super::pg_sql::{
     PG_COLUMNS_SQL, PG_CURRENT_DB_SQL, PG_FK_INCOMING_SQL, PG_FK_OUTGOING_SQL, PG_INDEXES_SQL, PG_KEYS_SQL, PG_RELATIONS_SQL,
@@ -87,7 +90,7 @@ pub(crate) async fn read_schemas(tx: &mut PgTx<'_>) -> Result<RawSchemaList, PgC
             Vec::new()
         }
     };
-    let database = read_current_database(tx).await.unwrap_or_default();
+    let database = read_current_database(tx).await?;
     Ok(RawSchemaList { schemas, warnings, database })
 }
 
@@ -164,6 +167,8 @@ async fn read_columns(tx: &mut PgTx<'_>, oid: &str, text_cap: &str) -> Result<Op
             let gen_flag = col_str(&r, 8);
             let (generated, has_default) = if gen_flag == "s" {
                 (GENERATED_STORED.to_owned(), false)
+            } else if gen_flag == "v" {
+                (GENERATED_VIRTUAL.to_owned(), false)
             } else if identity == "a" {
                 (GENERATED_IDENTITY_ALWAYS.to_owned(), col_bool(&r, 4))
             } else if identity == "d" {
@@ -241,20 +246,24 @@ async fn read_fks(
     key_cap: &str,
     idx_cap: &str,
     warnings: &mut Vec<Warning>,
-) -> Result<Option<Vec<RawForeignKey>>, PgCatalogErr> {
+) -> Result<Option<(Vec<RawForeignKey>, bool)>, PgCatalogErr> {
     let Some(rows) = tx.query_optional(sql, &[oid, key_cap, idx_cap], MAX_TABLE_INDEXES + 1).await? else {
         return Ok(None);
     };
-    let mut out = Vec::with_capacity(rows.len());
-    for r in rows {
+    let truncated = rows.len() > MAX_TABLE_INDEXES;
+    let mut denied_schemas: HashSet<Vec<u8>> = HashSet::new();
+    let mut out = Vec::with_capacity(rows.len().min(MAX_TABLE_INDEXES));
+    for r in rows.into_iter().take(MAX_TABLE_INDEXES) {
         let schema_bytes = col_bytes(&r, 1);
         let usable = col_bool(&r, 9);
         if dir == FkDirection::Incoming && !usable {
-            warnings.push(Warning {
-                code: WARN_PERMISSION_DENIED.to_owned(),
-                schema: String::from_utf8_lossy(&schema_bytes).into_owned(),
-                object: String::new(),
-            });
+            if denied_schemas.insert(schema_bytes.clone()) {
+                warnings.push(Warning {
+                    code: WARN_PERMISSION_DENIED.to_owned(),
+                    schema: String::from_utf8_lossy(&schema_bytes).into_owned(),
+                    object: String::new(),
+                });
+            }
             continue;
         }
         out.push(RawForeignKey {
@@ -270,7 +279,7 @@ async fn read_fks(
             on_delete: fk_action(col_str(&r, 8)).to_vec(),
         });
     }
-    Ok(Some(out))
+    Ok(Some((out, truncated)))
 }
 
 /// Reads a full table, view, or materialized view description inside the caller's single transaction.
@@ -290,6 +299,7 @@ pub(crate) async fn read_table(tx: &mut PgTx<'_>, schema: &str, table: &str) -> 
         indexes: Vec::new(),
         foreign_keys: Vec::new(),
         referenced_by: Vec::new(),
+        referenced_by_truncated: false,
         estimated_rows: target.estimated_rows,
         warnings: Vec::new(),
     };
@@ -314,11 +324,14 @@ pub(crate) async fn read_table(tx: &mut PgTx<'_>, schema: &str, table: &str) -> 
         None => denied = true,
     }
     match read_fks(tx, PG_FK_OUTGOING_SQL, &target.oid, FkDirection::Outgoing, &key_cap, &idx_cap, &mut raw.warnings).await? {
-        Some(fks) => raw.foreign_keys = fks,
+        Some((fks, _)) => raw.foreign_keys = fks,
         None => denied = true,
     }
     match read_fks(tx, PG_FK_INCOMING_SQL, &target.oid, FkDirection::Incoming, &key_cap, &idx_cap, &mut raw.warnings).await? {
-        Some(fks) => raw.referenced_by = fks,
+        Some((fks, truncated)) => {
+            raw.referenced_by = fks;
+            raw.referenced_by_truncated = truncated;
+        }
         None => denied = true,
     }
     if denied {

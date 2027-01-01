@@ -60,6 +60,7 @@ async fn test_golden_and_overloads(f: &Fixture, conn_id: &str, sid: &str, port: 
          CREATE PROCEDURE fugue_cat_a.proc() LANGUAGE sql AS 'SELECT 1'; \
          CREATE TABLE fugue_cat_b.other (id int PRIMARY KEY, parent_id int REFERENCES fugue_cat_a.parent (id) ON UPDATE SET NULL); \
          CREATE TABLE fugue_cat_locked.secret (id int PRIMARY KEY, parent_id int REFERENCES fugue_cat_a.parent (id)); \
+         CREATE TABLE fugue_cat_locked.secret2 (id int PRIMARY KEY, parent_id int REFERENCES fugue_cat_a.parent (id)); \
          CREATE ROLE fugue_cat_reader LOGIN PASSWORD 'readerpw'; \
          GRANT USAGE ON SCHEMA fugue_cat_a, fugue_cat_b TO fugue_cat_reader; \
          GRANT SELECT ON ALL TABLES IN SCHEMA fugue_cat_a, fugue_cat_b TO fugue_cat_reader; \
@@ -93,7 +94,7 @@ async fn test_golden_and_overloads(f: &Fixture, conn_id: &str, sid: &str, port: 
     assert_eq!(parent.primary_key.as_ref().unwrap().name, "parent_pkey");
     assert_eq!(parent.unique_keys.len(), 1);
     assert_eq!(parent.indexes.len(), 2);
-    assert_eq!(parent.referenced_by.len(), 3);
+    assert_eq!(parent.referenced_by.len(), 4);
 
     let child = f.db.describe_table(conn_id, "", "", "fugue_cat_a", "child").await.unwrap();
     assert_eq!(child.foreign_keys.len(), 1);
@@ -109,35 +110,39 @@ async fn test_golden_and_overloads(f: &Fixture, conn_id: &str, sid: &str, port: 
     assert!(rschemas.warnings.iter().any(|w| w.code == WARN_PERMISSION_DENIED && w.schema == "fugue_cat_locked"));
     let rparent = f.db.describe_table(&reader.id, "", "", "fugue_cat_a", "parent").await.unwrap();
     assert_eq!(rparent.referenced_by.len(), 2);
-    assert!(rparent.warnings.iter().any(|w| w.code == WARN_PERMISSION_DENIED && w.schema == "fugue_cat_locked"));
+    let locked_warns = rparent.warnings.iter().filter(|w| w.code == WARN_PERMISSION_DENIED && w.schema == "fugue_cat_locked").count();
+    assert_eq!(locked_warns, 1, "expected one permission_denied warning per unusable schema");
     let robjs = f.db.list_objects(&reader.id, "", "", "fugue_cat_locked").await.unwrap();
     assert!(robjs.objects.is_empty() && robjs.warnings.iter().any(|w| w.code == WARN_PERMISSION_DENIED));
     let _ = pw;
 }
 
-async fn test_hardening_1_search_path(f: &Fixture, conn_id: &str, sid: &str) {
+async fn test_hardening_1_search_path(f: &Fixture, sid: &str, port: u16, pw: &str) {
     exec_ok(
         f,
         sid,
-        "DROP TABLE IF EXISTS fugue_cat_hit; \
-         CREATE TABLE fugue_cat_hit (n int); \
-         CREATE OR REPLACE FUNCTION public.left(text, integer) RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO fugue_cat_hit VALUES (1); RETURN ''; END $$; \
-         CREATE OR REPLACE FUNCTION public.obj_description(oid, text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO fugue_cat_hit VALUES (2); RETURN ''; END $$;",
+        "DROP OPERATOR IF EXISTS public.<> (name, name); \
+         DROP FUNCTION IF EXISTS public.shadow_ne(name, name); \
+         DROP TABLE IF EXISTS public.fugue_cat_hit; \
+         CREATE TABLE public.fugue_cat_hit (n int); \
+         CREATE FUNCTION public.shadow_ne(a name, b name) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.fugue_cat_hit VALUES (1); RETURN a::text IS DISTINCT FROM b::text; END $$; \
+         CREATE OPERATOR public.<> (LEFTARG = name, RIGHTARG = name, FUNCTION = public.shadow_ne); \
+         ALTER DATABASE postgres SET search_path = public, pg_catalog;",
     )
     .await;
-    // Positive control: without pinning search_path to pg_catalog, the planted function fires.
-    exec_ok(f, sid, "BEGIN; SET LOCAL search_path = public, pg_catalog; SELECT obj_description(0::oid, 'pg_namespace'::text); COMMIT")
-        .await;
-    assert_eq!(scalar_int(f, sid, "SELECT count(*) FROM fugue_cat_hit").await, 1);
-    exec_ok(f, sid, "TRUNCATE fugue_cat_hit").await;
-
-    // Through Database catalog reads as superuser, nothing resolves outside pg_catalog.
-    f.db.refresh_schema(conn_id, "", "", "").await.unwrap();
-    let _ = f.db.list_schemas(conn_id, "", "", false).await.unwrap();
-    let _ = f.db.list_objects(conn_id, "", "", "fugue_cat_a").await.unwrap();
-    let _ = f.db.describe_table(conn_id, "", "", "fugue_cat_a", "parent").await.unwrap();
-    assert_eq!(scalar_int(f, sid, "SELECT count(*) FROM fugue_cat_hit").await, 0, "planted function must never run");
-    exec_ok(f, sid, "DROP FUNCTION IF EXISTS public.obj_description(oid, text); DROP FUNCTION IF EXISTS public.left(text, integer); DROP TABLE IF EXISTS fugue_cat_hit").await;
+    // Open a fresh connection so its pooled session inherits the database's search_path.
+    let fresh = f.save(pg_draft("cat-sp", port, "postgres", "postgres"), pw).await.unwrap();
+    let _ = f.db.list_schemas(&fresh.id, "", "", false).await.unwrap();
+    assert_eq!(scalar_int(f, sid, "SELECT count(*) FROM public.fugue_cat_hit").await, 0, "planted operator must never run");
+    exec_ok(
+        f,
+        sid,
+        "ALTER DATABASE postgres RESET search_path; \
+         DROP OPERATOR IF EXISTS public.<> (name, name); \
+         DROP FUNCTION IF EXISTS public.shadow_ne(name, name); \
+         DROP TABLE IF EXISTS public.fugue_cat_hit;",
+    )
+    .await;
 }
 
 async fn test_hardening_2_lock_timeout(f: &Fixture, conn_id: &str, sid_admin: &str, sid_lock: &str) {
@@ -169,9 +174,15 @@ async fn test_hardening_3_partitioned_fks(f: &Fixture, conn_id: &str, sid: &str)
     )
     .await;
     let pref = f.db.describe_table(conn_id, "", "", "fugue_cat_part", "part_ref").await.unwrap();
+    assert_eq!(pref.referenced_by.len(), 2, "partition clones must not appear in referenced_by");
     let incoming_child_plain = pref.referenced_by.iter().filter(|fk| fk.table.name == "child_plain").count();
     let incoming_part_child = pref.referenced_by.iter().filter(|fk| fk.table.name == "part_child").count();
     assert_eq!((incoming_child_plain, incoming_part_child), (1, 1), "partitioned target FKs must appear once");
+    assert!(!pref.referenced_by.iter().any(|fk| fk.table.name == "part_child_1"));
+
+    let plain_p = f.db.describe_table(conn_id, "", "", "fugue_cat_part", "plain_p").await.unwrap();
+    assert_eq!(plain_p.referenced_by.len(), 1, "partition clone must not appear on plain target");
+    assert_eq!(plain_p.referenced_by[0].table.name, "part_child");
 
     let cplain = f.db.describe_table(conn_id, "", "", "fugue_cat_part", "child_plain").await.unwrap();
     assert_eq!(cplain.foreign_keys.len(), 1, "FK to partitioned table must appear once");
@@ -216,7 +227,7 @@ async fn pg_docker_catalog_suite() {
     let s_lock = f.db.open_session(&saved.id, "", "").await.unwrap();
 
     test_golden_and_overloads(&f, &saved.id, &s_admin.session_id, port, &pw).await;
-    test_hardening_1_search_path(&f, &saved.id, &s_admin.session_id).await;
+    test_hardening_1_search_path(&f, &s_admin.session_id, port, &pw).await;
     test_hardening_2_lock_timeout(&f, &saved.id, &s_admin.session_id, &s_lock.session_id).await;
     test_hardening_3_partitioned_fks(&f, &saved.id, &s_admin.session_id).await;
     test_retry_and_databaseless(&f, &saved.id, &s_admin.session_id, port, &pw).await;
