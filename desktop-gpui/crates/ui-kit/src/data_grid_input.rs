@@ -48,17 +48,11 @@ impl<S: GridSource> DataGrid<S> {
         self.begin_drag(Drag::Select { mode, at, scrolling: None }, window, cx);
     }
 
-    /// The release may never come: the keyboard may move the focus elsewhere, or another window may take over.
+    /// The release may never come: the keyboard may move the focus elsewhere, or another window may take over, which
+    /// gpui tells as the same loss of the focus.
     fn begin_drag(&mut self, drag: Drag, window: &mut Window, cx: &mut Context<Self>) {
         self.drag = Some(drag);
-        self.drag_watch = Some([
-            cx.on_blur(&self.focus, window, |grid, _, cx| grid.end_drag(cx)),
-            cx.observe_window_activation(window, |grid, window, cx| {
-                if !window.is_window_active() {
-                    grid.end_drag(cx);
-                }
-            }),
-        ]);
+        self.drag_watch = Some(cx.on_blur(&self.focus, window, |grid, _, cx| grid.end_drag(cx)));
     }
 
     /// The first row and column wholly in view, where the keyboard starts.

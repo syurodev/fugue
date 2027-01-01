@@ -99,12 +99,18 @@ fn a_drag_ends_when_the_window_is_left_or_the_focus_moves(cx: &mut TestAppContex
 
 #[gpui::test]
 fn a_release_ends_a_drag_over_a_control_that_keeps_it(cx: &mut TestAppContext) {
-    let mut bench = open(cx, Page { rows: 5, status: GridStatus::Failed("no".into()), ..Page::default() });
+    let mut bench = open(cx, Page::default());
+    bench.host.update(bench.cx, |host, cx| {
+        host.covered = true;
+        cx.notify();
+    });
+    bench.frame();
     let from = bench.cell(1, 0);
-    let retry = bench.cx.debug_bounds("retry").unwrap().center();
-    bench.drag(from, retry);
+    let cover = bench.cx.debug_bounds("cover").unwrap();
+    let over = point(from.x, cover.origin.y + crate::screen_px(20.0));
+    bench.drag(from, over);
     assert!(bench.dragging());
-    bench.release(retry);
+    bench.release(over);
     assert!(!bench.dragging());
 }
 

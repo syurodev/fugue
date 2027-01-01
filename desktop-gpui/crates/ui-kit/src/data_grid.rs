@@ -74,7 +74,7 @@ pub struct DataGrid<S: GridSource> {
     pub(crate) focus: FocusHandle,
     pub(crate) drag: Option<Drag>,
     /// What ends the drag when no release will come.
-    pub(crate) drag_watch: Option<[Subscription; 2]>,
+    pub(crate) drag_watch: Option<Subscription>,
     /// The last press took a column's edge: its release is no click on the sort mark under it.
     pub(crate) edge_pressed: bool,
     /// Whether a header has a second line.

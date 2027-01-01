@@ -70,6 +70,8 @@ struct Host {
     grid: Entity<DataGrid<Page>>,
     /// Another tab is on show.
     hidden: bool,
+    /// Something lies over the foot of the grid and keeps its releases to itself, as a toast may.
+    covered: bool,
     /// The keys that came past the grid.
     heard: Rc<RefCell<Vec<String>>>,
 }
@@ -82,6 +84,10 @@ impl Render for Host {
             .h(crate::screen_px(400.0))
             .on_key_down(move |event, _, _| heard.borrow_mut().push(event.keystroke.key.clone()))
             .when(!self.hidden, |el| el.child(self.grid.clone()))
+            .when(self.covered, |el| {
+                let cover = div().debug_selector(|| "cover".into()).absolute().left_0().top(crate::screen_px(300.0)).size_full();
+                el.child(cover.on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+            })
     }
 }
 
@@ -103,14 +109,11 @@ fn open(cx: &mut TestAppContext, page: Page) -> Bench<'_> {
     let (host, cx) = cx.add_window_view(move |_, cx| {
         let page = cx.new(|_| page);
         let grid = cx.new(|cx| {
-            DataGrid::new(page, "Made-up rows", cx).retry_slot(|_, _| {
-                // A control that keeps its release to itself, as a button may.
-                let retry = div().debug_selector(|| "retry".into()).child("Try again");
-                retry.on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()).into_any_element()
-            })
+            DataGrid::new(page, "Made-up rows", cx)
+                .retry_slot(|_, _| div().debug_selector(|| "retry".into()).child("Try again").into_any_element())
         });
         cx.subscribe(&grid, move |_, _, event: &GridEvent, _| log.borrow_mut().push(event.clone())).detach();
-        Host { grid, hidden: false, heard: Rc::default() }
+        Host { grid, hidden: false, covered: false, heard: Rc::default() }
     });
     let grid = host.read_with(cx, |host, _| host.grid.clone());
     let page = grid.read_with(cx, |grid, _| grid.source.clone());

@@ -165,7 +165,7 @@ fn a_right_press_on_a_row_number_keeps_the_rows_it_is_in_wherever_the_view_stand
     assert!(matches!(bench.took().as_slice(), [GridEvent::Menu { row: 3, .. }]));
     // A range of cells is not the row: the press takes the row.
     bench.wheel(-1e6, 0.0);
-    let cell = bench.cell(3, 1);
+    let cell = bench.cell(3, 0);
     bench.click(cell, Modifiers::default());
     bench.cx.simulate_mouse_down(inside, MouseButton::Right, Modifiers::default());
     bench.frame();
