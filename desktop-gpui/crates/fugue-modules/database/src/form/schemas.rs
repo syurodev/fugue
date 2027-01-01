@@ -47,6 +47,8 @@ impl Form {
             DbStatus::Loading | DbStatus::NotRead if !listed => {
                 column.child(waiting_rows("database-schemas-wait", "Reading the schemas\u{2026}", cx))
             }
+            // The banner above says why nothing can be read: a retry would find nothing.
+            DbStatus::Failed(_) if self.gone => column,
             DbStatus::Failed(failure) => {
                 let retry = button("database-schemas-retry", "Retry", ButtonKind::Secondary, ControlSize::Compact)
                     .on_click(cx.listener(|this, _, _, cx| this.retry_reads(cx)));

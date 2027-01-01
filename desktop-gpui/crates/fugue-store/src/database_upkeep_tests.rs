@@ -330,3 +330,19 @@ fn a_save_answered_after_a_withheld_list_brings_no_details_back() {
     assert!(state.detailed(W1, "a").is_none());
     assert_eq!(state.connection(W1, "a").unwrap().value().unwrap().host, "");
 }
+
+#[test]
+fn a_connection_found_deleted_by_a_locked_list_stays_deleted_after_the_unlock() {
+    let mut state = DatabaseState::default();
+    listed(&mut state, W1, vec![conn("a"), conn("b")]);
+    assert!(state.set_vault_locked(true));
+    let locked = only_ticket(&mut state);
+    let names = DbConnection { id: "b".to_owned(), name: "name-b".to_owned(), scope: DbScope::Global, ..DbConnection::default() };
+    state.apply(DatabaseUpdate::Listed { ticket: locked, result: Ok(DbListing { connections: vec![names], details_withheld: true }) });
+    assert!(state.set_vault_locked(false));
+    let open = only_ticket(&mut state);
+    answer_list(&mut state, open, vec![conn("b")]);
+    let gone = state.connection(W1, "a").unwrap();
+    assert!(gone.value().is_none());
+    assert_eq!(gone.status(), &DbStatus::Failed(failure("database.not_found", DbOp::Read)));
+}

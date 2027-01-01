@@ -53,8 +53,9 @@ impl DbWorkspace {
         self.open.clear();
         self.drop_form();
         let listed = self.list.value.as_deref().unwrap_or_default();
-        self.connections.retain(|id, _| listed.contains(id));
-        for slot in self.connections.values_mut() {
+        // A connection that is gone stays said to be gone: a lock hides details, and it has none.
+        self.connections.retain(|id, slot| listed.contains(id) || is_gone(slot));
+        for slot in self.connections.values_mut().filter(|slot| !is_gone(slot)) {
             let names = slot.value.as_ref().map(names_only);
             *slot = DbRead { value: names, ..Default::default() };
         }
@@ -72,6 +73,11 @@ pub struct DatabaseState {
     ticket: u64,
     pub(crate) commands: Vec<DatabaseCommand>,
     pub(crate) events: Vec<DatabaseEvent>,
+}
+
+/// The host or a newer list says there is no such connection.
+fn is_gone(slot: &DbRead<DbConnection>) -> bool {
+    slot.value.is_none() && matches!(&slot.status, DbStatus::Failed(f) if matches!(f.code.as_str(), "database.not_found" | "not_found"))
 }
 
 /// What the host lists while the vault is locked.
