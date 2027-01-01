@@ -180,6 +180,7 @@ impl AppFrame {
     }
 
     /// Opened, `from` a workspace when one says which: the list is read again.
+    // A changed record in that list reads open tree nodes again from the server: settle it before agents open Database.
     pub(crate) fn database_opened(&mut self, from: Option<String>, read: bool, cx: &mut Context<Self>) {
         if let Some(workspace) = from {
             self.grid.set_database_workspace(&workspace);

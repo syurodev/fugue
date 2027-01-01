@@ -41,13 +41,20 @@ struct Held {
     asks: Option<AskReason>,
 }
 
+/// What a screen was given.
+struct Shown {
+    request: Rc<AgentRequest>,
+    /// The user closed its banner. The page may still hold what was filled, so the request stays.
+    dismissed: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct AgentRequests {
     /// Oldest first.
     held: Vec<Held>,
     /// What screens were given, one for each screen at most, so that a view can say who asked and compare what was
     /// filled.
-    shown: Vec<Rc<AgentRequest>>,
+    shown: Vec<Shown>,
 }
 
 fn live(request: &AgentRequest, now_ms: i64) -> bool {
@@ -150,25 +157,28 @@ impl AgentRequests {
 
     /// The screen of `request` was given it: this replaces what it was given before.
     pub(crate) fn record(&mut self, request: Rc<AgentRequest>) {
-        self.shown.retain(|shown| shown.screen != request.screen);
-        self.shown.push(request);
+        self.shown.retain(|shown| shown.request.screen != request.screen);
+        self.shown.push(Shown { request, dismissed: false });
     }
 
     pub(crate) fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
-        self.shown.iter().find(|shown| shown.request_id == request_id)
+        self.shown.iter().find(|shown| shown.request.request_id == request_id).map(|shown| &shown.request)
     }
 
-    /// True when there was something to forget.
+    pub(crate) fn dismissed(&self, request_id: &str) -> bool {
+        self.shown.iter().any(|shown| shown.request.request_id == request_id && shown.dismissed)
+    }
+
+    /// Marks the banner of this request closed. True when that is news.
     pub(crate) fn dismiss(&mut self, request_id: &str) -> bool {
-        let before = self.shown.len();
-        self.shown.retain(|shown| shown.request_id != request_id);
-        self.shown.len() != before
+        let found = self.shown.iter_mut().find(|shown| shown.request.request_id == request_id && !shown.dismissed);
+        found.map(|shown| shown.dismissed = true).is_some()
     }
 
     /// Forgets what no page holds any more: all but the requests of `held`. True when something went.
     pub(crate) fn keep_shown(&mut self, held: &[String]) -> bool {
         let before = self.shown.len();
-        self.shown.retain(|shown| held.contains(&shown.request_id));
+        self.shown.retain(|shown| held.contains(&shown.request.request_id));
         self.shown.len() != before
     }
 
@@ -176,7 +186,7 @@ impl AgentRequests {
     pub(crate) fn forget_sessions(&mut self, session_ids: &[String]) -> bool {
         let held = self.retain(|request| !session_ids.contains(&request.session_id));
         let before = self.shown.len();
-        self.shown.retain(|shown| !session_ids.contains(&shown.session_id));
+        self.shown.retain(|shown| !session_ids.contains(&shown.request.session_id));
         held || self.shown.len() != before
     }
 

@@ -28,12 +28,12 @@ pub trait AgentScreen: 'static + Sized {
     /// as the user's own edits do.
     fn holds_unsaved(&self, request: &AgentRequest, cx: &App) -> bool;
 
-    /// The id of the request whose page the view still holds, from `show` on until the page is saved, left or given
-    /// to something else (notify when that happens). The banner that says who asked is for this id only, and what no
-    /// view says here is forgotten. The default says none: no banner can then name who asked.
-    fn showing(&self, _cx: &App) -> Option<String> {
-        None
-    }
+    /// The id of the request whose page the view still holds. The banner that says who asked is for this id only, and
+    /// what no view says here is forgotten, so give it from `show` on, also while the slot is closed if the view keeps
+    /// the page for when it opens again. A filled form: until it is saved, discarded or replaced. A screen that only
+    /// shows things: while it stays on what was asked for, and `None` once the user goes to something else. Notify
+    /// when the answer changes.
+    fn showing(&self, cx: &App) -> Option<String>;
 
     /// The saved value of `field` of the item `request` names, as the screen would show it: the old side of a table of
     /// old and new values (FUG-515). `None` where there is none, or the module does not say. Never a secret value.

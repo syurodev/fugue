@@ -249,13 +249,19 @@ impl AgentStore {
         cx.notify();
     }
 
-    /// The request a screen was given under `request_id`, until its page no longer holds it, it is dismissed or
-    /// replaced, or the vault or its session is gone.
+    /// The request a screen was given under `request_id`, until its page no longer holds it or it is replaced, or the
+    /// vault or its session is gone.
     pub fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
         self.requests.shown(request_id)
     }
 
-    /// The user dismissed the banner of this request: it is forgotten here.
+    /// True when the user closed the banner of this request.
+    pub fn dismissed(&self, request_id: &str) -> bool {
+        self.requests.dismissed(request_id)
+    }
+
+    /// The user closed the banner of this request. The request stays known while the page holds it: the old and new
+    /// values and an action's report still need it.
     pub fn dismiss(&mut self, request_id: &str, cx: &mut Context<Self>) {
         if self.requests.dismiss(request_id) {
             cx.notify();

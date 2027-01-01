@@ -94,6 +94,10 @@ impl<const K: u8> AgentScreen for Board<K> {
         self.unsaved
     }
 
+    fn showing(&self, _: &App) -> Option<String> {
+        self.shown.last().cloned()
+    }
+
     fn lock(&mut self, _: &mut Context<Self>) {
         self.shown.clear();
     }

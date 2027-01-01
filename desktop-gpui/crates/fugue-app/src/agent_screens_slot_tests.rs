@@ -217,13 +217,28 @@ fn a_layout_read_that_fails_holds_back_the_placing_and_not_the_watch(cx: &mut Te
     let other = BTreeMap::from([("id".to_owned(), "2".to_owned())]);
     rig.arrive(AgentRequest { target: other, ..request("b", "ws-hostd") });
     assert_eq!((rig.kinds(), rig.shown(), rig.held()), (vec![Session, Database], Vec::new(), 1));
-    assert_eq!(rig.said(), [crate::agent_slot::CLOSE_SLOT]);
+    assert_eq!(rig.said(), Vec::<String>::new(), "there is room: nothing says to make some");
     assert!(!settled(&mut rig), "a request gave the stored layout up");
 
     // The user's own press is a change they make.
     rig.press(request("card", "ws-hostd"));
     assert_eq!((rig.kinds(), rig.shown()), (vec![Session, Accounts, Database], vec!["b".to_owned(), "card".to_owned()]));
     assert!(settled(&mut rig));
+}
+
+#[gpui::test]
+fn that_there_is_no_room_is_said_only_once_the_restore_is_settled(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.change(fill);
+    rig.change(|frame, cx| frame.layout.clone().update(cx, |layout, cx| layout.await_stored(cx)));
+    rig.change(|frame, cx| frame.layout.clone().update(cx, |layout, cx| layout.report_read_failed(cx)));
+    let watched = rig.workspace_shown();
+    rig.arrive(request("a", &watched));
+    assert_eq!((rig.held(), rig.said()), (1, Vec::<String>::new()));
+    // A change of the grid that makes no room settles it, and the request still waits.
+    rig.change(|frame, cx| frame.grid_changed(cx));
+    assert_eq!(rig.said(), [crate::agent_slot::CLOSE_SLOT]);
 }
 
 #[gpui::test]

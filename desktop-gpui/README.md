@@ -2271,8 +2271,8 @@ nothing by itself. This part serves every module.
 
 1. Implement `fugue_store::AgentScreen` for the view of the module's slot: `IDS` (the screens' ids in the host's
    registry), `SLOT`, `show` (`request.screen` says which), `holds_unsaved`, `lock`, `showing` (the id of the request
-   its page still holds: without it no banner can say who asked), and `saved` where the module can say the old value of
-   a field. A draft an agent filled that the user has not saved counts as unsaved. `holds_unsaved` is asked before the
+   whose page the view still holds, which a banner names), and `saved` where the module can say the old value of a
+   field. A draft an agent filled that the user has not saved counts as unsaved. `holds_unsaved` is asked before the
    slot goes to the request's workspace.
 2. Add one line to `table` in `fugue-app/src/agent_screens.rs`. A test fails when an id is registered twice.
 3. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
@@ -2289,9 +2289,10 @@ No module has a screen yet, so the table is empty.
   sent on a later connection, for ten minutes.
 - **Store** (`fugue-store`, `agent_*.rs`): each window has an `AgentStore`. The latest request per screen and target
   wins, one that ran out is dropped, a move to another workspace drops what was for the one left, and a vault lock drops
-  everything. The request a screen was given stays known, whole (`shown`), while the module's page says it holds it
-  (`showing`) and its slot is open. It also goes when the user dismisses it, the screen gets another, the vault changes
-  or a session that was in a slot is gone. `AppFrame::agent_shown` is what a banner reads.
+  everything. The request a screen was given stays known, whole (`shown`), while the module's view reports it
+  (`showing`), with its slot open or closed. It also goes when the screen gets another, the vault changes or a session
+  that was in a slot is gone. A banner reads `AppFrame::agent_shown` when it draws and stores nothing; dismissing it
+  only marks the request (`dismissed`), since the page may still hold the form.
 - **Frame**: the window watches the workspace of the active slot's draft, else of the session the person is on or left
   last, else the one in view. The watch is open also with no screen, so that an agent is told "not supported" and not
   "no window". Behind the vault gate, and until the saved layout has been read or the read has failed, nothing is
@@ -2303,7 +2304,8 @@ No module has a screen yet, so the table is empty.
   workspace just before the request is shown, so a question that is answered no moves nothing.
 - **No room**: the window says once that something waits ("Restore the slot to see it" when restoring is enough, else
   "Close a slot to see it"), says it again only after nothing has waited and at most once a minute, and tries again at
-  each change of the grid until the request runs out (30 s).
+  each change of the grid until the request runs out (30 s). While the saved layout is still to be restored nothing is
+  said: there may be room.
 - **Two windows on one workspace**: the host sends a request to the window whose watch is newest, which need not be the
   one the user is in.
 - **A yes first**: unsaved work, or a draft for a saved item the session did not open itself, is never written over. The

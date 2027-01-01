@@ -4,8 +4,8 @@
 //! To let an agent open screens of a module:
 //! 1. Implement `fugue_store::AgentScreen` for the view of the module's slot: the ids of its screens in the host's
 //!    registry, the slot they are drawn in, `show` (`request.screen` says which), `holds_unsaved`, `lock`, `showing`
-//!    (the request its page still holds: without it no banner names who asked), and `saved` where the module can say
-//!    the old value of a field. With `load` on click, `show` reads nothing that reaches another machine and opens no
+//!    (the request whose page the view still holds, which a banner names), and `saved` where the module can say the
+//!    old value of a field. With `load` on click, `show` reads nothing that reaches another machine and opens no
 //!    item before the click; the module's own list may be read from the Fugue host.
 //! 2. Add one line to `table` below: `screen(&frame.<that view>)`.
 //! 3. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
@@ -184,7 +184,8 @@ impl AppFrame {
         (self.agent.of(&request.screen)?.saved)(request, field, cx)
     }
 
-    /// The request the page in the slot of `kind` still holds: what a banner there is about.
+    /// The request the page in the slot of `kind` still holds: what a banner there is about. A banner reads this when it
+    /// draws, and asks `AgentStore::dismissed` whether to draw at all; it stores nothing.
     // The banner (FUG-515) is its first caller outside the tests.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn agent_shown(&self, kind: SlotKind, cx: &App) -> Option<Rc<AgentRequest>> {
@@ -193,10 +194,9 @@ impl AppFrame {
         screens.find_map(|screen| requests.shown(&(screen.showing)(cx)?).cloned())
     }
 
-    /// Forgets what screens were given once no page holds it, or its slot is closed.
+    /// Forgets what screens were given once no view holds it. A closed slot forgets nothing: its view may keep the page.
     pub(crate) fn forget_unshown(&mut self, cx: &mut Context<Self>) {
-        let open = self.agent.screens.iter().filter(|screen| self.grid.is_open(screen.kind));
-        let held: Vec<String> = open.filter_map(|screen| (screen.showing)(cx)).collect();
+        let held: Vec<String> = self.agent.screens.iter().filter_map(|screen| (screen.showing)(cx)).collect();
         let requests = self.window_state.read(cx).agent().clone();
         requests.update(cx, |requests, cx| requests.keep_shown(&held, cx));
     }
@@ -204,6 +204,8 @@ impl AppFrame {
     /// New requests get their slot; then every request whose screen is on screen goes to it, or waits for a yes.
     fn take_requests(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.gated(cx) {
+            // Nothing waits behind the gate: the next one without room is news again, at most once a minute.
+            self.say_room(None, cx);
             return;
         }
         let requests = self.window_state.read(cx).agent().clone();
@@ -277,7 +279,10 @@ impl AppFrame {
             }
         }
         self.forget_unshown(cx);
-        self.say_room(without_room, cx);
+        // While the restore is unsettled there may be room that no request may use yet, so none is said to be missing.
+        if settled || without_room.is_none() {
+            self.say_room(without_room, cx);
+        }
     }
 }
 

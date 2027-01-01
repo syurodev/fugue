@@ -1,7 +1,7 @@
 //! What is kept of a request that was shown, the answers to one that asked, and what a lock, a reconnect and a second
 //! window do.
 
-use fugue_store::{LinkState, WINDOW_IDS};
+use fugue_store::{LinkState, Split, WINDOW_IDS};
 use gpui::{AppContext as _, TestAppContext};
 
 use super::rig::*;
@@ -29,7 +29,7 @@ fn one_view_draws_two_screens_and_no_id_is_registered_twice(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-fn a_banner_has_the_whole_request_of_the_page_in_view_until_it_is_dismissed(cx: &mut TestAppContext) {
+fn a_banner_has_the_whole_request_of_the_page_in_view(cx: &mut TestAppContext) {
     let store = demo(cx);
     let mut rig = open_window(&store, "main", cx);
     rig.on_session("sess-claude-host");
@@ -46,8 +46,24 @@ fn a_banner_has_the_whole_request_of_the_page_in_view_until_it_is_dismissed(cx: 
         frame.toggle_maximize(other, cx);
     });
     assert_eq!(rig.banner_id(Accounts).as_deref(), Some("a"));
+}
+
+#[gpui::test]
+fn a_dismissed_banner_keeps_the_request_until_the_page_lets_go(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.arrive(draft("a", "ws-hostd", Some("7"), true));
+    let dismissed = |rig: &mut Rig<'_>| rig.requests.read_with(rig.cx, |requests, _| requests.dismissed("a"));
+    assert!(!dismissed(&mut rig));
     rig.requests.update(rig.cx, |requests, cx| requests.dismiss("a", cx));
-    assert_eq!(rig.banner_id(Accounts), None);
+    rig.cx.run_until_parked();
+    // The form is still filled and unsaved: the old values are still to be compared with it.
+    let shown = rig.banner(Accounts).unwrap();
+    let old = rig.frame.read_with(rig.cx, |frame, cx| frame.agent_saved(&shown, "name", cx));
+    assert_eq!((dismissed(&mut rig), old), (true, Some("the saved name of 7".into())));
+    rig.leave_page();
+    assert_eq!((rig.banner_id(Accounts), rig.kept("a"), dismissed(&mut rig)), (None, false, false));
 }
 
 #[gpui::test]
@@ -63,22 +79,25 @@ fn what_no_page_holds_any_more_is_forgotten(cx: &mut TestAppContext) {
     rig.arrive(request("b", "ws-hostd"));
     rig.arrive(AgentRequest { screen: "example.list".into(), ..request("c", "ws-hostd") });
     assert_eq!((rig.banner_id(Accounts).as_deref(), rig.kept("b")), (Some("c"), false));
-    // The slot closes.
+}
+
+#[gpui::test]
+fn a_page_kept_with_its_slot_closed_still_says_who_asked_when_it_opens_again(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.arrive(draft("a", "ws-hostd", None, false));
     rig.change(|frame, cx| {
         let slot = frame.grid.slots().into_iter().find(|slot| slot.kind == Accounts).unwrap().id;
         frame.close_slot(slot, cx);
     });
-    assert!(!rig.kept("c"));
-}
-
-#[gpui::test]
-fn a_screen_that_says_no_page_keeps_no_record(cx: &mut TestAppContext) {
-    let store = demo(cx);
-    let mut rig = open_window(&store, "main", cx);
-    rig.on_session("sess-claude-host");
-    let _board = rig.board::<VAULT>();
-    rig.arrive(AgentRequest { screen: "example.vault".into(), ..draft("a", "ws-hostd", None, false) });
-    assert_eq!((rig.banner_id(SlotKind::Vault), rig.kept("a")), (None, false));
+    assert_eq!((rig.kinds(), rig.kept("a")), (vec![Session], true));
+    rig.change(|frame, cx| frame.split_slot(frame.grid.active(), Split::Right, cx));
+    rig.change(|frame, cx| frame.open_kind(Accounts, cx));
+    assert_eq!(rig.banner_id(Accounts).as_deref(), Some("a"));
+    // The view lets the page go.
+    rig.leave_page();
+    assert_eq!((rig.banner_id(Accounts), rig.kept("a")), (None, false));
 }
 
 #[gpui::test]

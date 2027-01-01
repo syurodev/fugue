@@ -237,6 +237,35 @@ fn what_waits_without_room_is_said_once_and_again_only_a_minute_later(cx: &mut T
 }
 
 #[gpui::test]
+fn after_a_lock_the_next_one_without_room_is_said_again(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.store.update(rig.cx, |store, cx| {
+        store.gate_demo(cx);
+        store.report_vault("unlocked", cx);
+    });
+    rig.cx.run_until_parked();
+    rig.change(|frame, cx| {
+        let first = frame.grid.active();
+        frame.split_slot(first, Split::Right, cx);
+        frame.focus_slot(first, cx);
+        frame.toggle_maximize(first, cx);
+    });
+    let lasting = |id: &str| AgentRequest { expires_at_ms: 600_000, ..request(id, "ws-hostd") };
+    rig.arrive(lasting("a"));
+    assert_eq!(rig.said(), [RESTORE_SLOT]);
+    for state in ["locked", "unlocked"] {
+        rig.store.update(rig.cx, |store, cx| store.report_vault(state, cx));
+        rig.cx.run_until_parked();
+    }
+    assert_eq!(rig.held(), 0);
+    rig.requests.update(rig.cx, |requests, cx| requests.on_test_clock(62_000, cx));
+    rig.arrive(lasting("b"));
+    assert_eq!(rig.said(), [RESTORE_SLOT, RESTORE_SLOT]);
+}
+
+#[gpui::test]
 fn a_full_grid_with_a_maximized_slot_still_needs_a_slot_closed(cx: &mut TestAppContext) {
     let store = demo(cx);
     let mut rig = open_window(&store, "main", cx);

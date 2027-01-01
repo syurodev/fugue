@@ -109,8 +109,11 @@ fn what_a_screen_was_given_is_kept_whole_one_for_each_until_it_is_forgotten() {
     let has = |held: &AgentRequests, id: &str| held.shown(id).map(|shown| (shown.screen.clone(), shown.workspace_id.clone()));
     assert_eq!(has(&held, "a"), None, "the next one of its screen replaced it");
     assert_eq!(has(&held, "b"), Some(("one".to_owned(), "ws".to_owned())));
+    // A closed banner is remembered; the request stays, for what the page still holds.
+    assert!(!held.dismissed("b"));
     assert!(held.dismiss("b"));
     assert!(!held.dismiss("b"));
+    assert!(held.dismissed("b") && has(&held, "b").is_some());
     held.record(mine("d", "one", "s2"));
     assert!(held.add(request("e", "three", "1", 100), false, 0));
     assert!(held.forget_sessions(&["s1".to_owned()]));
