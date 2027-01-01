@@ -464,7 +464,11 @@ type UiEvent struct {
 	// The app drops the event after this time.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	// Empty for an open.
-	Draft         []*UiValue `protobuf:"bytes,11,rep,name=draft,proto3" json:"draft,omitempty"`
+	Draft []*UiValue `protobuf:"bytes,11,rep,name=draft,proto3" json:"draft,omitempty"`
+	// A result the host keeps for this session, to be shown on the screen; empty for none. With one,
+	// the app reads that result, with the module's own call, and nothing else by itself. One that is
+	// gone by then is shown as gone.
+	ResultId      string `protobuf:"bytes,13,opt,name=result_id,json=resultId,proto3" json:"result_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -574,6 +578,13 @@ func (x *UiEvent) GetDraft() []*UiValue {
 		return x.Draft
 	}
 	return nil
+}
+
+func (x *UiEvent) GetResultId() string {
+	if x != nil {
+		return x.ResultId
+	}
+	return ""
 }
 
 // MuteUISessionRequest silences one screen and target of one agent session for ten minutes
@@ -694,7 +705,7 @@ const file_fugue_uiactions_v1_uiactions_proto_rawDesc = "" +
 	"\x05value\x18\x06 \x01(\tR\x05value\x125\n" +
 	"\aentries\x18\a \x03(\v2\x1b.fugue.uiactions.v1.UiEntryR\aentries\">\n" +
 	"\aUiEntry\x123\n" +
-	"\x06values\x18\x01 \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x06values\"\xf4\x03\n" +
+	"\x06values\x18\x01 \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x06values\"\x91\x04\n" +
 	"\aUiEvent\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -710,7 +721,8 @@ const file_fugue_uiactions_v1_uiactions_proto_rawDesc = "" +
 	"\n" +
 	"expires_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x121\n" +
-	"\x05draft\x18\v \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x05draft\x1a9\n" +
+	"\x05draft\x18\v \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x05draft\x12\x1b\n" +
+	"\tresult_id\x18\r \x01(\tR\bresultId\x1a9\n" +
 	"\vTargetEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd6\x01\n" +

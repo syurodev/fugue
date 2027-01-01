@@ -3,9 +3,13 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_uiactions::{Answer, At, Draft, Field, Invalid, Kind, Saved, Screen, UiModule, Value, MAX_LIST_BYTES, SESSION_LIMIT};
+use fugue_platform::redact::Secret;
+use fugue_uiactions::{
+    Answer, At, Draft, Field, Invalid, Kind, Mark, NewResult, Saved, Screen, Target, UiModule, Value, MAX_LIST_BYTES, SESSION_LIMIT,
+};
 use serde_json::{json, Value as Json};
 
+use super::callers::{envelope, hello, send};
 use super::ui::{host, SESSION};
 use super::*;
 use crate::services::sessiontools::{SessionBinding, TokenGrant};
@@ -189,5 +193,90 @@ async fn uia_e11_a_failure_and_a_draft_that_does_not_fit_say_what_to_do() {
     let (answer, _) = s.call(PREFILL, r#"{"screen":"unready.form","draft":{"note":"whole"}}"#).await;
     assert!(answer["code"] == "invalid_value" && answer.get("field").is_none(), "{answer}");
     assert!(answer["next"].as_str().unwrap().contains("do not fit together"), "{answer}");
+    s.host.stop().await;
+}
+
+fn mark(host: &Host) -> Option<Mark> {
+    host.core.ui.get().unwrap().service.mark(SESSION)
+}
+
+/// A result of the session on a screen with no items.
+fn keep(host: &Host, mark: Mark) -> Result<String, Error> {
+    let (session_id, workspace_id) = (SESSION.to_owned(), "w1".to_owned());
+    let content = b"what the tool made".to_vec();
+    let made = NewResult { mark, session_id, workspace_id, screen: "secrets.list", target: Target::default(), content };
+    host.core.ui.get().unwrap().service.put_result(made)
+}
+
+fn refused_as_stale(kept: Result<String, Error>) -> bool {
+    kept.is_err_and(|error| error.code() == Code::FailedPrecondition)
+}
+
+fn held(host: &Host, id: &str) -> bool {
+    host.core.ui.get().unwrap().service.result("secrets", "w1", id).is_some()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_tool_shows_a_result_and_the_event_names_it() {
+    let s = session().await;
+    let id = keep(&s.host, mark(&s.host).unwrap()).unwrap();
+    let mut stream = hello(&s.host, Some("CLIENT_KIND_APP")).await;
+    let request = envelope(r#"{"workspaceId":"w1","screens":["secrets.list"]}"#);
+    send(&mut stream, "fugue.uiactions.v1.UiActionsService/Watch", "application/connect+json", "", &request).await;
+    let head = whole::head(&mut stream).await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let open = |id: &str| json!({"screen": "secrets.list", "result_id": id}).to_string();
+    let (answer, _) = s.call(OPEN, &open("0000")).await;
+    assert_eq!(answer["code"], "unknown_result", "{answer}");
+    let (answer, is_error) = s.call(OPEN, &open(&id)).await;
+    assert_eq!((answer["status"].as_str(), is_error), (Some("delivered"), false));
+    assert!(!answer.to_string().contains("what the tool made"), "{answer}");
+    let event = whole::message(&mut stream).await;
+    assert!(event.contains(&format!(r#""resultId":"{id}""#)) && event.contains("UI_LOAD_AUTO"), "{event}");
+    // A result keeps its own item: none is named beside it.
+    for more in [json!({"target": {"id": "a"}}), json!({"view": "a"}), json!({"result_id": 7})] {
+        let mut arguments = json!({"screen": "secrets.list", "result_id": id});
+        arguments.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let (answer, _) = s.call(OPEN, &arguments.to_string()).await;
+        assert_eq!(answer["code"], "invalid_value", "{arguments}");
+    }
+    let log = s.host.log();
+    assert!(!log.contains("what the tool made") && !log.contains(&id), "{log}");
+    drop(stream);
+    s.host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn uia_e23_a_lock_of_the_vault_drops_every_result_and_what_was_read_before_it() {
+    let s = session().await;
+    let before = mark(&s.host).unwrap();
+    let id = keep(&s.host, before).unwrap();
+    assert!(held(&s.host, &id));
+    s.host.core.vault.lock();
+    assert!(!held(&s.host, &id), "a result outlived a lock");
+    assert!(mark(&s.host).is_none() && refused_as_stale(keep(&s.host, before)));
+    // Open again: what was read before the lock stays out.
+    s.host.core.vault.unlock(Secret::new(PASSWORD.into())).await.unwrap();
+    assert!(refused_as_stale(keep(&s.host, before)));
+    assert!(keep(&s.host, mark(&s.host).unwrap()).is_ok());
+    s.host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_is_kept_only_in_the_run_its_data_was_read_in() {
+    let s = session().await;
+    let before = mark(&s.host).unwrap();
+    let id = keep(&s.host, before).unwrap();
+    // What the runtime calls once the session's token is gone.
+    let tokens = s.host.core.vendors.tokens();
+    tokens.revoke_session(SESSION);
+    (s.host.core.vendors.on_end.get().unwrap())(SESSION);
+    assert!(!held(&s.host, &id), "a result outlived its session");
+    // A tool of the session that was still running.
+    assert!(mark(&s.host).is_none() && refused_as_stale(keep(&s.host, before)));
+    // Resumed: the same session in another run.
+    let _resumed = tokens.mint(SESSION, "assistant", "w1").unwrap();
+    assert!(refused_as_stale(keep(&s.host, before)));
+    assert!(keep(&s.host, mark(&s.host).unwrap()).is_ok());
     s.host.stop().await;
 }

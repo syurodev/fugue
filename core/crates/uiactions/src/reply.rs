@@ -43,6 +43,8 @@ pub enum Code {
     TooLarge,
     RateLimited,
     VaultLocked,
+    /// No result of this id for this session and screen: never kept, dropped, or another's.
+    UnknownResult,
 }
 
 impl Code {
@@ -60,6 +62,7 @@ impl Code {
             Self::TooLarge => "too_large",
             Self::RateLimited => "rate_limited",
             Self::VaultLocked => "vault_locked",
+            Self::UnknownResult => "unknown_result",
         }
     }
 }

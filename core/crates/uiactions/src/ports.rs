@@ -25,8 +25,11 @@ pub trait Ports: Send + Sync {
     fn secret_visible<'a>(&'a self, workspace_id: &'a str, name: &'a str) -> Answer<'a, Result<bool, Error>>;
     /// A mark of the present unlock; `None` while the vault is locked.
     fn unlock_mark(&self) -> Option<u64>;
+    /// The run of the session that holds now, another after each end and start; `None` for one that
+    /// ended. It is asked under the lock of the result store, so it must not call into the service.
+    fn session_run(&self, session_id: &str) -> Option<u64>;
     /// Hands the event to the newest window of the workspace. With a `mark` (the event carries a
-    /// draft) only while that unlock still holds.
+    /// draft or names a result) only while that unlock still holds.
     fn publish(&self, workspace_id: &str, event: UiEvent, mark: Option<u64>) -> Delivery;
     /// Records one request.
     fn audit(&self, entry: AuditEntry);
@@ -47,6 +50,9 @@ pub enum Delivery {
 /// What a window gets. It treats every value as untrusted and saves nothing by itself.
 pub struct UiEvent {
     pub request_id: String,
+    /// The result the screen shows, for the module's own call; empty for none. With one, the app
+    /// reads that result and nothing else by itself.
+    pub result_id: String,
     pub session_id: String,
     pub session_label: String,
     pub screen: &'static str,

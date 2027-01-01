@@ -14,7 +14,7 @@ use std::sync::Arc;
 use fugue_platform::clock::{Clock, SystemClock};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_secretstore::SecretService;
-use fugue_uiactions::{Service, UiModule};
+use fugue_uiactions::{Results, Service, UiModule};
 use fugue_vault::State;
 
 use self::ports::HostPorts;
@@ -37,6 +37,11 @@ impl UiHost {
         self.service.register(module).map_err(|error| format!("register the screens: {error}"))
     }
 
+    /// The session ended: what was kept for it goes.
+    pub(crate) fn end_session(&self, session_id: &str) {
+        self.service.end_session(session_id);
+    }
+
     /// The windows that watch.
     #[cfg(test)]
     pub(crate) fn watching(&self) -> usize {
@@ -48,10 +53,14 @@ impl UiHost {
 pub(crate) fn open(core: &Core, stored: &Arc<SecretService>) -> Arc<UiHost> {
     let watchers = Arc::new(Watchers::default());
     let waiting = Arc::clone(&watchers);
-    // A lock drops what no window has taken yet: a draft was checked against an open vault.
+    let results = Arc::new(Results::new(Arc::new(OsRandom)));
+    let kept = Arc::clone(&results);
+    // A lock drops what no window has taken yet, a draft was checked against an open vault, and
+    // every result: its data was read with the vault open.
     core.vault.register_lock_guard(move |snapshot| {
         if snapshot.state != State::Unlocked {
             waiting.forget();
+            kept.forget();
         }
     });
     let ports = HostPorts {
@@ -60,8 +69,9 @@ pub(crate) fn open(core: &Core, stored: &Arc<SecretService>) -> Arc<UiHost> {
         vault: core.vault.clone(),
         watchers: Arc::clone(&watchers),
         logger: Arc::clone(&core.logger),
+        tokens: Arc::downgrade(core.vendors.tokens()),
     };
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
-    Arc::new(UiHost { service: Service::new(Arc::new(ports), clock, ids), watchers })
+    Arc::new(UiHost { service: Service::new(Arc::new(ports), clock, ids, results), watchers })
 }

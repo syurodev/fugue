@@ -206,6 +206,9 @@ impl Actor {
         // The token first, then what waits for an answer, both before the reap, which takes time.
         self.live.revoke_token();
         self.host.relay.end_session(&self.info.id);
+        if let Some(ended) = self.host.on_end.get() {
+            ended(&self.info.id);
+        }
         let owner = self.live.session.peer_owner();
         if !self.stop_proved {
             let identity = owner.identity();

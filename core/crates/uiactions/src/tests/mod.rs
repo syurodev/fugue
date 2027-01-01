@@ -3,6 +3,7 @@
 mod draft;
 mod parity;
 mod registry;
+mod results;
 mod service;
 mod state;
 
@@ -15,11 +16,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fugue_platform::clock::FakeClock;
 use fugue_platform::errcode::{Code as ErrorCode, Error};
-use fugue_platform::ids::Sequence;
+use fugue_platform::ids::{OsRandom, Sequence};
 
 use crate::{
-    Answer, At, AuditEntry, Code, Delivery, Draft, Field, Found, Invalid, Kind, Load, Ports, Refusal, Role, Saved, Screen, Service,
-    SessionInfo, Status, Target, TargetError, UiEvent, UiModule, Value,
+    Answer, At, AuditEntry, Code, Delivery, Draft, Field, Found, Invalid, Kind, Load, Ports, Refusal, Results, Role, Saved, Screen,
+    Service, SessionInfo, Status, Target, TargetError, UiEvent, UiModule, Value,
 };
 
 /// Every fake future is ready at once, so no runtime is needed.
@@ -55,6 +56,10 @@ pub(super) struct Host {
     pub(super) asked: Mutex<Vec<String>>,
     pub(super) looked_up: Mutex<Vec<String>>,
     pub(super) during: Mutex<Option<During>>,
+    /// The run of a session that is not in its first: another, or `None` once it ended.
+    pub(super) runs: Mutex<BTreeMap<String, Option<u64>>>,
+    /// Done when the run of a session is asked.
+    pub(super) on_run: Mutex<Option<During>>,
 }
 
 impl Ports for Host {
@@ -90,6 +95,14 @@ impl Ports for Host {
 
     fn unlock_mark(&self) -> Option<u64> {
         *lock(&self.mark)
+    }
+
+    fn session_run(&self, session_id: &str) -> Option<u64> {
+        let on_run = lock(&self.on_run).take();
+        if let Some(on_run) = on_run {
+            on_run();
+        }
+        lock(&self.runs).get(session_id).copied().unwrap_or(Some(1))
     }
 
     fn publish(&self, _workspace_id: &str, event: UiEvent, mark: Option<u64>) -> Delivery {
@@ -201,6 +214,7 @@ pub(super) struct Fixture {
     pub(super) host: Arc<Host>,
     pub(super) clock: Arc<FakeClock>,
     pub(super) service: Arc<Service>,
+    pub(super) results: Arc<Results>,
 }
 
 pub(super) fn start() -> SystemTime {
@@ -219,12 +233,15 @@ pub(super) fn fixture() -> Fixture {
         asked: Mutex::new(Vec::new()),
         looked_up: Mutex::new(Vec::new()),
         during: Mutex::new(None),
+        runs: Mutex::new(BTreeMap::new()),
+        on_run: Mutex::new(None),
     });
     let clock = Arc::new(FakeClock::new(start()));
-    let service = Service::new(host.clone(), clock.clone(), Arc::new(Sequence::new("req")));
+    let results = Arc::new(Results::new(Arc::new(OsRandom)));
+    let service = Service::new(host.clone(), clock.clone(), Arc::new(Sequence::new("req")), Arc::clone(&results));
     service.register(Arc::new(Example)).unwrap();
     service.register(Arc::new(Sample)).unwrap();
-    Fixture { host, clock, service: Arc::new(service) }
+    Fixture { host, clock, service: Arc::new(service), results }
 }
 
 pub(super) fn item(folder: &str, id: &str) -> Target {

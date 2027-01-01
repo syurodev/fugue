@@ -9,6 +9,10 @@
 //! agent tool -> [`Service::open`] or [`Service::prefill`] -> checks -> one [`UiEvent`] -> the
 //! newest app window of the session's workspace -> the user.
 //!
+//! What a tool of a module produced takes the same way: the module keeps it with
+//! [`Service::put_result`] and gives the agent the screen and the id, and [`Service::open_result`]
+//! shows it.
+//!
 //! The checks run in this order and the first refusal wins: rate limit, screen and view, vault,
 //! target ([`UiModule::resolve`]), mute, field names, sizes, each value (known secret, then the
 //! rule of its [`Kind`]), the module's [`UiModule::check`], the mute again (the user may have said
@@ -24,11 +28,14 @@
 //! - With the vault locked no value passes and nothing waits: no value can be checked for a secret.
 //! - "Not there" and "not visible here" are one refusal: else an agent learns what other
 //!   workspaces hold.
-//! - A request names its target, or means a new form. The host never guesses.
+//! - A request names its target or a kept result, or means a new form. The host never guesses.
+//! - This layer gives an agent no data of a result. Your tool answers the `screen` and the
+//!   `result_id`; what else it tells the agent keeps to your module's own limits and masking.
 //! - Every value is untrusted: the app shows it as text and marks it as the agent's.
 //! - The layer names no module and no technology. A module brings its words in its registration.
 //!
-//! Nothing is stored beyond the process.
+//! Nothing is stored beyond the process. A lock of the vault drops every result, and the end of a
+//! session its own.
 //!
 //! # To add a module
 //!
@@ -55,6 +62,15 @@
 //!    screen ids to what `Watch` sends.
 //! 7. Test your screen: an unknown field, a value your save refuses, a target of another
 //!    workspace. Put it in `hostd/src/services/<module>/tests/ui.rs`, as registered modules do.
+//! 8. If a tool of yours makes more data than an agent should read: take [`Service::mark`] before
+//!    you read the data (none: read nothing), encode your own message, keep it with
+//!    [`Service::put_result`] and that mark (not inside `Vault::with_unlocked`: it asks the vault
+//!    itself), and answer the agent the `screen` and the `result_id`, with at most a short masked
+//!    part of the data. Your tool and your RPC get the service from the host's `ui.service`,
+//!    handed to the module's routes in `services/mod.rs`. The app reads the result with an RPC of
+//!    yours: for the app client alone, with the workspace taken from the request, answering
+//!    [`Service::result`]. The oldest results make room, at most [`MAX_SESSION_RESULTS`] of a
+//!    session and [`MAX_MODULE_RESULT_BYTES`] of a module.
 //!
 //! You change nothing else: not this crate, the tools or the proto. If you have to, the layer is
 //! missing something: change its design first.
@@ -70,6 +86,8 @@
 //! - When a field with a role differs from the saved value it says so, and on save drops the
 //!   stored secret unless the user types a new one.
 //! - With `load` `on_click` it reads nothing until the user clicks.
+//! - With a `result_id` it reads that result, with the module's own RPC, and nothing else by
+//!   itself. One that is gone by then is shown as gone.
 //!
 //! # Limits
 //!
@@ -82,7 +100,8 @@
 //! use std::task::{Context, Poll, Waker};
 //!
 //! use fugue_uiactions::{
-//!     Answer, At, Draft, Field, Found, Invalid, Kind, Load, Registry, Role, Saved, Screen, Target, TargetError, UiModule, Value,
+//!     Answer, At, Draft, Field, Found, Invalid, Kind, Load, NewResult, Registry, Role, Saved, Screen, Service, Target, TargetError,
+//!     UiModule, Value,
 //! };
 //!
 //! struct Example;
@@ -133,6 +152,22 @@
 //!     }
 //! }
 //!
+//! // In a tool of yours: the mark first, then the read. Answer the agent the `screen` and the
+//! // `result_id`, never the kept content.
+//! fn keep(service: &Service, session: &str, workspace: &str) -> Option<(&'static str, String)> {
+//!     let mark = service.mark(session)?;
+//!     let content = b"your own message, made of what you read now".to_vec();
+//!     let target = Target::default().with("folder", "a").with("id", "7");
+//!     let (session_id, workspace_id, screen) = (session.to_string(), workspace.to_string(), "example.editor");
+//!     let made = NewResult { mark, session_id, workspace_id, screen, target, content };
+//!     Some((screen, service.put_result(made).ok()?))
+//! }
+//!
+//! // In your RPC for the app client alone: the workspace is the request's.
+//! fn read(service: &Service, workspace: &str, result_id: &str) -> Option<Arc<[u8]>> {
+//!     service.result("example", workspace, result_id)
+//! }
+//!
 //! // For this example alone: every answer here is ready at once.
 //! fn now<T>(mut answer: Answer<'_, T>) -> T {
 //!     let Poll::Ready(value) = answer.as_mut().poll(&mut Context::from_waker(Waker::noop())) else { panic!("not ready") };
@@ -156,6 +191,7 @@ mod module;
 mod ports;
 mod registry;
 mod reply;
+mod results;
 mod rules;
 mod screen;
 mod service;
@@ -167,6 +203,7 @@ pub use module::{Answer, At, Found, Invalid, Load, TargetError, UiModule};
 pub use ports::{AuditEntry, Delivery, Filled, Ports, SessionInfo, UiEvent, Verb};
 pub use registry::{ModuleScreens, Registry};
 pub use reply::{Code, Refusal, Status};
+pub use results::{Mark, NewResult, Results};
 pub use screen::{Field, Kind, Role, Screen, TargetKey};
 pub use service::Service;
 pub use value::{Draft, Entry, Saved, Target, Value};
@@ -202,6 +239,12 @@ pub const DEFAULT_FIELD_BYTES: usize = 1 << 10;
 pub const MAX_TARGET_BYTES: usize = 2 << 10;
 /// One answer of the screen listing.
 pub const MAX_LIST_BYTES: usize = 32 << 10;
+/// The results of one module kept for one session.
+pub const MAX_SESSION_RESULTS: usize = 20;
+/// The bytes of one module's results, and so of the largest result.
+pub const MAX_MODULE_RESULT_BYTES: usize = 16 << 20;
+/// The bytes of all results.
+pub const MAX_HOST_RESULT_BYTES: usize = 64 << 20;
 /// The longest session label, in characters.
 const MAX_LABEL_CHARS: usize = 40;
 

@@ -169,6 +169,12 @@ impl SessionTokens {
         self.state().entries.iter().any(|entry| entry.binding == *binding)
     }
 
+    /// The run of `session_id` whose token still works, the newest where there are more.
+    pub(crate) fn run_of(&self, session_id: &str) -> Option<u64> {
+        let state = self.state();
+        state.entries.iter().filter(|entry| entry.binding.session_id == session_id).map(|entry| entry.binding.run).max()
+    }
+
     /// Ends the token of every run of `session_id`, also of one still starting.
     pub(crate) fn revoke_session(&self, session_id: &str) {
         self.state().entries.retain(|entry| entry.binding.session_id != session_id);

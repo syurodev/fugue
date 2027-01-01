@@ -12,6 +12,7 @@ use crate::module::{At, Found, Load, TargetError, UiModule};
 use crate::ports::{AuditEntry, Delivery, Ports, SessionInfo, UiEvent, Verb};
 use crate::registry::{ModuleScreens, Registry};
 use crate::reply::{refused, Code, Refusal, Status};
+use crate::results::Results;
 use crate::screen::Screen;
 use crate::state::{Shown, State};
 use crate::text::is_clean;
@@ -20,10 +21,11 @@ use crate::{MAX_LABEL_CHARS, REQUEST_TTL};
 
 /// Checks, limits, audits and delivers. It starts no task.
 pub struct Service {
-    ports: Arc<dyn Ports>,
+    pub(crate) ports: Arc<dyn Ports>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGenerator>,
-    registry: Registry,
+    pub(crate) registry: Registry,
+    pub(crate) results: Arc<Results>,
     state: Mutex<State>,
 }
 
@@ -35,19 +37,21 @@ struct Attempt<'a> {
     target: Target,
     view: Option<&'a str>,
     draft: Draft,
+    /// Shows a kept result, on the item kept with it: then `target` is empty.
+    result_id: Option<&'a str>,
     /// The arguments did not parse.
     malformed: bool,
 }
 
 impl<'a> Attempt<'a> {
     fn new(verb: Verb, session_id: &'a str, screen: &'a str, target: Target) -> Self {
-        Self { verb, session_id, screen, target, view: None, draft: Draft::new(), malformed: false }
+        Self { verb, session_id, screen, target, view: None, draft: Draft::new(), result_id: None, malformed: false }
     }
 }
 
 impl Service {
-    pub fn new(ports: Arc<dyn Ports>, clock: Arc<dyn Clock>, ids: Arc<dyn IdGenerator>) -> Self {
-        Self { ports, clock, ids, registry: Registry::default(), state: Mutex::default() }
+    pub fn new(ports: Arc<dyn Ports>, clock: Arc<dyn Clock>, ids: Arc<dyn IdGenerator>, results: Arc<Results>) -> Self {
+        Self { ports, clock, ids, registry: Registry::default(), results, state: Mutex::default() }
     }
 
     /// See [`Registry::register`].
@@ -71,6 +75,14 @@ impl Service {
     pub async fn open(&self, session_id: &str, screen: &str, target: Target, view: Option<&str>) -> Result<Status, Refusal> {
         let mut attempt = Attempt::new(Verb::Open, session_id, screen, target);
         attempt.view = view;
+        self.handle(attempt).await
+    }
+
+    /// Asks the app to show a kept result on its screen (see [`Service::put_result`]). It takes no
+    /// target: the result keeps its own. The app reads that result and nothing else by itself.
+    pub async fn open_result(&self, session_id: &str, screen: &str, result_id: &str) -> Result<Status, Refusal> {
+        let mut attempt = Attempt::new(Verb::Open, session_id, screen, Target::default());
+        attempt.result_id = Some(result_id);
         self.handle(attempt).await
     }
 
@@ -153,8 +165,10 @@ impl Service {
             }
         };
         // With the vault locked no value can be checked for a secret, so none passes.
+        // A lock drops every result, so a locked vault is answered before one is looked for.
         let mark = self.ports.unlock_mark();
-        if (screen.needs_vault || !attempt.draft.is_empty()) && mark.is_none() {
+        let of_vault = !attempt.draft.is_empty() || attempt.result_id.is_some();
+        if (screen.needs_vault || of_vault) && mark.is_none() {
             return Err(refused(Code::VaultLocked));
         }
         if let Some(code) = screen.target_refusal(&attempt.target) {
@@ -165,10 +179,11 @@ impl Service {
             return Err(refused(Code::InvalidTarget));
         }
         let at = At { screen: screen.id, workspace: &info.workspace_id };
-        let found = match attempt.target.is_empty() {
+        let found = match attempt.result_id {
+            Some(id) => self.kept_item(attempt.session_id, &info.workspace_id, screen.id, id)?,
             // Nothing is named, so the screen shows what it would show the user.
-            true => Found { target: Target::default(), saved: Saved::new(), load: Load::Auto },
-            false => named(module.as_ref(), &screen, at, &attempt.target).await?,
+            None if attempt.target.is_empty() => Found { target: Target::default(), saved: Saved::new(), load: Load::Auto },
+            None => named(module.as_ref(), &screen, at, &attempt.target).await?,
         };
         let shown = Shown::new(attempt.session_id, screen.id, found.target.clone());
         // The time is read again: the lookup may have taken a while.
@@ -189,9 +204,11 @@ impl Service {
         }
         // A form an agent filled reads nothing by itself: what it would read with is the agent's.
         let load = if draft.is_empty() { found.load } else { Load::OnClick };
-        let mark = mark.filter(|_| !draft.is_empty());
+        // A lock between here and the delivery drops a draft, and the result an event names.
+        let mark = mark.filter(|_| of_vault);
         let event = UiEvent {
             request_id,
+            result_id: attempt.result_id.unwrap_or_default().to_string(),
             session_id: attempt.session_id.to_string(),
             session_label: info.label.clone(),
             screen: screen.id,
@@ -205,7 +222,8 @@ impl Service {
         };
         match self.ports.publish(&info.workspace_id, event, mark) {
             Delivery::Delivered => {
-                if attempt.verb == Verb::Open {
+                // A result shown is not the item opened: a draft for it is still asked about.
+                if attempt.verb == Verb::Open && attempt.result_id.is_none() {
                     self.state().remember(now, shown);
                 }
                 Ok(Status::Delivered)

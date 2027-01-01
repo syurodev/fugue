@@ -96,6 +96,10 @@ message UiEvent {
   google.protobuf.Timestamp expires_at = 10;
   // Empty for an open.
   repeated UiValue draft = 11;
+  // A result the host keeps for this session, to be shown on the screen; empty for none. With one,
+  // the app reads that result, with the module's own call, and nothing else by itself. One that is
+  // gone by then is shown as gone.
+  string result_id = 13;
 }
 
 // MuteUISessionRequest silences one screen and target of one agent session for ten minutes
