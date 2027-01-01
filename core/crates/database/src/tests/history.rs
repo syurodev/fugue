@@ -298,3 +298,52 @@ async fn agent_history_searches_shown_text_withholds_wrong_engine_and_stops_on_c
         fugue_platform::errcode::Code::DatabaseAgentRefused
     );
 }
+
+#[tokio::test]
+async fn agent_history_cancels_between_pages() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("pg-cancel-pages"), "").await.unwrap();
+    let at = f.clock_now();
+    // Write HISTORY_PAGE + 5 entries with a non-matching search so paging must advance to page 2.
+    for i in 0..(crate::history::HISTORY_PAGE + 5) {
+        f.db.record(
+            &c,
+            crate::Run {
+                sql: &format!("SELECT {i}"),
+                started_at: at + Duration::from_millis(u64::try_from(i).unwrap()),
+                duration: Duration::ZERO,
+                rows: 1,
+                error_code: "",
+                by_agent: false,
+                session_id: "sess-a",
+            },
+        )
+        .await;
+    }
+    let tok = tokio_util::sync::CancellationToken::new();
+    let tok_cb = tok.clone();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls_cb = std::sync::Arc::clone(&calls);
+    let mask: crate::AgentTextMask = std::sync::Arc::new(move |s: &str| {
+        calls_cb.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        tok_cb.cancel();
+        s.to_owned()
+    });
+    let err =
+        f.db.list_history_agent(crate::AgentHistoryReq {
+            connection_id: &c.id,
+            workspace_id: "",
+            caller_session_id: "sess-b",
+            scope_all: true,
+            has_sensitive_patterns: false,
+            search: "never_matches_anything",
+            limit: 10,
+            mask: Some(mask),
+            cancel: tok,
+        })
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err.code(), fugue_platform::errcode::Code::DatabaseAgentRefused);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), crate::history::HISTORY_PAGE);
+}

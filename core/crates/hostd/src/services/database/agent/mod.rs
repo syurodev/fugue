@@ -105,6 +105,9 @@ impl AuditSink for HostAudit {
     }
 }
 
+#[cfg(test)]
+type AfterHistoryReadHook = Box<dyn FnOnce() -> futures::future::BoxFuture<'static, ()> + Send>;
+
 pub(crate) struct DbAgentTools {
     db: Arc<Database>,
     vault: Vault,
@@ -114,6 +117,8 @@ pub(crate) struct DbAgentTools {
     limiter: AgentCallLimiter,
     limits: AgentLimits,
     tickets: HistoryTicketStore,
+    #[cfg(test)]
+    after_history_read: tokio::sync::Mutex<Option<AfterHistoryReadHook>>,
 }
 
 impl DbAgentTools {
@@ -130,7 +135,31 @@ impl DbAgentTools {
         limits: AgentLimits,
     ) -> Self {
         let limiter = AgentCallLimiter::new(Arc::clone(&clock));
-        Self { db, vault, mask, clock, audit, limiter, limits, tickets: HistoryTicketStore::default() }
+        Self {
+            db,
+            vault,
+            mask,
+            clock,
+            audit,
+            limiter,
+            limits,
+            tickets: HistoryTicketStore::default(),
+            #[cfg(test)]
+            after_history_read: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn set_after_history_read_hook(&self, hook: AfterHistoryReadHook) {
+        *self.after_history_read.lock().await = Some(hook);
+    }
+
+    #[cfg(test)]
+    pub(super) async fn run_after_history_read_hook(&self) {
+        let hook = self.after_history_read.lock().await.take();
+        if let Some(f) = hook {
+            f().await;
+        }
     }
 
     pub(crate) fn descriptors() -> Vec<ToolDescriptor> {

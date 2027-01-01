@@ -4,7 +4,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use fugue_platform::errcode::Code;
 use tokio::net::TcpListener;
@@ -187,15 +187,15 @@ async fn agent_test_reports_closed_port_refused_login_single_conn_save_cancel_an
     assert!(!ar.ok && ar.steps.iter().any(|s| s.name == "auth" && s.status == "failed"), "{ar:?}");
 
     // Item 1: successful test opens exactly ONE connection (no pool warmup + second dial).
-    // Item 12: zero-width bidi chars inside a secret in server_version are stripped before masking.
-    let secret = "VER_BIDI_SECRET_77";
-    let mask: AgentTextMask = Arc::new(move |s: &str| s.replace(secret, "[VER]"));
-    let srv_ok = start_fake(FakeCfg { server_version: "17.2 VER_BIDI_\u{200B}SECRET_77".to_owned(), ..FakeCfg::default() }).await;
+    // Item 12: zero-width bidi chars inside a canary token in server_version are stripped before masking.
+    let canary = "CANARY_VER_77";
+    let mask: AgentTextMask = Arc::new(move |s: &str| s.replace(canary, "[VER]"));
+    let srv_ok = start_fake(FakeCfg { server_version: "17.2 CANARY_\u{200B}VER_77".to_owned(), ..FakeCfg::default() }).await;
     let ok_c = f.save(conn_draft("test-once", srv_ok.addr.port(), "dev", vec![]), "").await.unwrap();
     let ok_r = f.db.agent_test(&ok_c.id, WS, AgentLimits::default(), Some(mask), CancellationToken::new()).await.unwrap();
     assert!(ok_r.ok, "{ok_r:?}");
     assert_eq!(srv_ok.obs.lock().unwrap().conns, 1, "agent_test must connect exactly once");
-    assert!(!ok_r.server_version.contains("VER_BIDI") && ok_r.server_version.contains("[VER]"), "{}", ok_r.server_version);
+    assert!(!ok_r.server_version.contains("CANARY_") && ok_r.server_version.contains("[VER]"), "{}", ok_r.server_version);
 
     // Item 1: saving the connection mid-test cancels it with "connection changed".
     let save_started = Arc::new(Notify::new());
@@ -305,5 +305,4 @@ async fn agent_role_check_cancel_lock_and_query_saves_session_id() {
     let own = f.db.list_history_own(&cq.id, WS, "sess-fake", "", 10).await.unwrap();
     assert_eq!(own.len(), 1);
     assert_eq!(own[0].session_id, "sess-fake");
-    let _ = UNIX_EPOCH;
 }

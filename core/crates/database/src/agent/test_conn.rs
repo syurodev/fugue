@@ -181,7 +181,7 @@ impl Database {
             if conn.engine != Engine::Postgres {
                 return Err(refuse(REFUSE_MYSQL));
             }
-            let password = match self.secret(&conn, Slot::Password).await {
+            let password = match self.peek_secret(&conn, Slot::Password).await {
                 Ok(Some(pw)) => pw,
                 Ok(None) => zeroize::Zeroizing::new(Vec::new()),
                 Err(err) if err.code() == Code::FailedPrecondition => return Err(refuse(REFUSE_CONN_CHANGED)),

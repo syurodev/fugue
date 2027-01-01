@@ -33,7 +33,7 @@ use crate::services::sessiontools::{DbTools, RUNNING};
 
 #[path = "session_db_history_pg.rs"]
 mod role_pg;
-use role_pg::start_role_pg;
+use role_pg::start_role_pg_stall;
 
 struct NoDbHost;
 impl DbHost for NoDbHost {
@@ -54,6 +54,8 @@ struct HistRig {
     session_id: String,
     token: Secret<String>,
     powerful: Arc<AtomicBool>,
+    stall_role: Arc<AtomicBool>,
+    role_started: Arc<tokio::sync::Notify>,
     pg_task: JoinHandle<()>,
 }
 
@@ -64,7 +66,9 @@ impl HistRig {
 
     async fn start_with_patterns(mode: &str, global: bool, env_label: &str, patterns: Vec<String>) -> Self {
         let powerful = Arc::new(AtomicBool::new(false));
-        let (port, pg_task) = start_role_pg(Arc::clone(&powerful)).await;
+        let stall_role = Arc::new(AtomicBool::new(false));
+        let role_started = Arc::new(tokio::sync::Notify::new());
+        let (port, pg_task) = start_role_pg_stall(Arc::clone(&powerful), Arc::clone(&stall_role), Arc::clone(&role_started)).await;
         let host = Host::start().await;
         let secrets =
             SecretStore::new(Arc::clone(&host.data.store), host.data.vault.clone(), Arc::new(SystemClock), Arc::new(Sequence::new("dsec")));
@@ -144,7 +148,7 @@ impl HistRig {
             },
         )
         .await;
-        Self { host, served, db, conn, session_id, token, powerful, pg_task }
+        Self { host, served, db, conn, session_id, token, powerful, stall_role, role_started, pg_task }
     }
 
     async fn wait_card(&self) -> Ticket {

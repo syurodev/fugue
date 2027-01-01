@@ -1,7 +1,7 @@
 //! `fugue_db_history` helpers: single-use host-held approval tickets, card specification with
 //! visible control/bidi characters, and literal-replacing + masking formatter bounded to 32 KiB.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -74,7 +74,6 @@ pub(crate) struct HistoryTicket {
     pub(crate) run_key: String,
     pub(crate) session_id: String,
     pub(crate) args: HistoryArgs,
-    pub(crate) args_digest: String,
     pub(crate) conn_id: String,
     pub(crate) conn_updated_at: SystemTime,
     pub(crate) conn_name: String,
@@ -96,7 +95,14 @@ pub(crate) struct HistoryTicketStore {
 #[derive(Default)]
 struct TicketStateInner {
     tickets: HashMap<String, HistoryTicket>,
-    pending_runs: HashSet<String>,
+    /// Maps `run_key -> ticket_id` so a stale ticket never clears a newer run's slot.
+    pending_runs: HashMap<String, String>,
+}
+
+fn release_run(pending_runs: &mut HashMap<String, String>, run_key: &str, ticket_id: &str) {
+    if pending_runs.get(run_key).map(String::as_str) == Some(ticket_id) {
+        pending_runs.remove(run_key);
+    }
 }
 
 fn new_ticket_id() -> Result<String, AgentToolRefusal> {
@@ -120,19 +126,17 @@ impl HistoryTicketStore {
         conn: &Connection,
     ) -> Result<String, AgentToolRefusal> {
         let ticket_id = new_ticket_id()?;
-        let args_digest = args.canonical_digest();
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if guard.pending_runs.contains(run_key) {
+        if guard.pending_runs.contains_key(run_key) {
             return Err(AgentToolRefusal { code: Code::DatabaseAgentRefused, message: MSG_HISTORY_ALREADY_WAITING.to_owned() });
         }
-        guard.pending_runs.insert(run_key.to_owned());
+        guard.pending_runs.insert(run_key.to_owned(), ticket_id.clone());
         guard.tickets.insert(
             ticket_id.clone(),
             HistoryTicket {
                 run_key: run_key.to_owned(),
                 session_id: session_id.to_owned(),
                 args,
-                args_digest,
                 conn_id: conn.id.clone(),
                 conn_updated_at: conn.updated_at,
                 conn_name: conn.settings.name.clone(),
@@ -148,53 +152,65 @@ impl HistoryTicketStore {
         Ok(ticket_id)
     }
 
-    /// Marks the ticket with the card's outcome and releases the run's pending-card slot.
+    /// Marks the ticket with the card's outcome and releases the run's pending-card slot if owned.
     pub(crate) fn resolve(&self, ticket_id: &str, state: TicketState) {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(t) = guard.tickets.get_mut(ticket_id) {
+        let rk = if let Some(t) = guard.tickets.get_mut(ticket_id) {
             if t.state == TicketState::Pending {
                 t.state = state;
             }
-            let rk = t.run_key.clone();
-            guard.pending_runs.remove(&rk);
+            Some(t.run_key.clone())
+        } else {
+            None
+        };
+        if let Some(rk) = rk {
+            release_run(&mut guard.pending_runs, &rk, ticket_id);
         }
     }
 
-    /// Drops a pending ticket and releases its run slot when the caller stops waiting.
+    /// Drops a pending ticket and releases its run slot if owned when the caller stops waiting.
     pub(crate) fn cancel_pending(&self, ticket_id: &str) {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(t) = guard.tickets.get(ticket_id) {
-            if t.state == TicketState::Pending {
-                let rk = t.run_key.clone();
-                guard.pending_runs.remove(&rk);
-                guard.tickets.remove(ticket_id);
-            }
+        let rk = guard.tickets.get(ticket_id).filter(|t| t.state == TicketState::Pending).map(|t| t.run_key.clone());
+        if let Some(rk) = rk {
+            release_run(&mut guard.pending_runs, &rk, ticket_id);
+            guard.tickets.remove(ticket_id);
         }
     }
 
-    /// Unconditionally removes a ticket and releases its run slot (used when a call is dropped
-    /// before or after the card completes).
+    /// Unconditionally removes a ticket and releases its run slot if owned (used when a call is
+    /// dropped before or after the card completes).
     pub(crate) fn drop_ticket(&self, ticket_id: &str) {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(t) = guard.tickets.remove(ticket_id) {
-            guard.pending_runs.remove(&t.run_key);
+            release_run(&mut guard.pending_runs, &t.run_key, ticket_id);
         }
     }
 
-    /// Consumes a ticket exactly once. Returns `None` if unknown, still pending, bound to a
-    /// different session, or if its canonical arguments digest no longer matches.
+    /// Consumes a ticket exactly once. Returns `None` if unknown, still pending, or bound to a
+    /// different session.
     pub(crate) fn consume(&self, ticket_id: &str, session_id: &str) -> Option<HistoryTicket> {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let t = guard.tickets.remove(ticket_id)?;
-        guard.pending_runs.remove(&t.run_key);
+        release_run(&mut guard.pending_runs, &t.run_key, ticket_id);
         if t.state == TicketState::Pending || t.session_id != session_id {
-            return None;
-        }
-        if t.args.canonical_digest() != t.args_digest {
             return None;
         }
         Some(t)
     }
+}
+
+/// Checks whether two connection records match on all fields relevant to history access and masking.
+pub(crate) fn conn_snapshot_eq(a: &Connection, b: &Connection) -> bool {
+    a.id == b.id
+        && a.updated_at == b.updated_at
+        && a.settings.name == b.settings.name
+        && a.settings.host == b.settings.host
+        && a.port == b.port
+        && a.settings.database == b.settings.database
+        && a.settings.env_label == b.settings.env_label
+        && a.settings.sensitive_columns == b.settings.sensitive_columns
+        && (a.scope.kind == fugue_database::ScopeKind::Global) == (b.scope.kind == fugue_database::ScopeKind::Global)
 }
 
 /// Checks whether a connection still matches the exact snapshot approved on the card.

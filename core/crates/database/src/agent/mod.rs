@@ -8,8 +8,10 @@ mod plan_io;
 mod policy;
 mod read;
 mod redact;
+mod redact_text;
 mod role;
 mod schema;
+mod schema_mask;
 mod sources;
 mod test_conn;
 

@@ -40,7 +40,7 @@ pub use model::{
 };
 use postgres::PgReadErr;
 use raw::{object_list_size, schema_list_size, table_size};
-use text::{catalog_text, check_names, schema_allowed};
+use text::{check_names, schema_allowed};
 
 /// Cache database key for the connection's own database.
 /// TODO(FUG-672): key by resolved database name when part 4c adds multi-database introspection.
@@ -235,50 +235,9 @@ async fn run_once(checked: &mut CheckedOut, active_key: &BackendKeySlot, op: &Ca
     (outcome, idle)
 }
 
-async fn resolve_effective_db(handle: &Arc<PoolHandle>, lease: &Lease, requested: &str) -> Result<String, Error> {
-    let saved = &handle.conn().settings.database;
-    if !saved.is_empty() {
-        if !requested.is_empty() && requested != saved {
-            return Err(catalog_unimplemented("introspection of other databases is not yet implemented"));
-        }
-        return Ok(saved.clone());
-    }
-    let current = match handle.current_database() {
-        Some(name) => name,
-        None => {
-            let CatalogVal::CurrentDb(bytes) = run_pg_tx(handle, lease, CatalogOp::CurrentDb).await? else {
-                return Err(catalog_error(Code::Internal, "unexpected catalog response"));
-            };
-            let (name, _) = catalog_text(&bytes, MAX_CATALOG_NAME_BYTES);
-            if !name.is_empty() {
-                handle.set_current_database(name.clone());
-            }
-            name
-        }
-    };
-    if !requested.is_empty() && requested != current {
-        return Err(catalog_unimplemented("introspection of other databases is not yet implemented"));
-    }
-    Ok(current)
-}
-
 impl Database {
     pub(super) async fn catalog_for(self: &Arc<Self>, id: &str, workspace_id: &str, database: &str) -> Result<(CatalogCtx, String), Error> {
-        let epoch = self.catalog.epoch(id);
-        let conn = self.get(id, workspace_id).await?;
-        #[cfg(test)]
-        self.catalog.run_after_get();
-        if conn.engine != Engine::Postgres {
-            return Err(catalog_unimplemented("schema introspection for MySQL is not yet implemented"));
-        }
-        if !conn.settings.database.is_empty() && !database.is_empty() && database != conn.settings.database {
-            return Err(catalog_unimplemented("introspection of other databases is not yet implemented"));
-        }
-        let lease = self.acquire(id, workspace_id).await?;
-        let handle = lease.handle();
-        let effective_db = resolve_effective_db(&handle, &lease, database).await?;
-        let rev = conn_rev(&conn);
-        Ok((CatalogCtx { conn, rev, epoch, lease, handle }, effective_db))
+        self.catalog_for_cancellable(id, workspace_id, database, &tokio_util::sync::CancellationToken::new()).await
     }
 
     /// Lists non-system schemas of the connection's own database.
@@ -384,7 +343,7 @@ impl Database {
         } else if !database.is_empty() {
             let lease = self.acquire(id, workspace_id).await?;
             let handle = lease.handle();
-            let _ = resolve_effective_db(&handle, &lease, database).await?;
+            let _ = agent_api::resolve_effective_db(&handle, &lease, database, &tokio_util::sync::CancellationToken::new()).await?;
         }
         self.catalog.invalidate(id, OWN_DB_CACHE_KEY, schema, schema.is_empty());
         Ok(())

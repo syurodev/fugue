@@ -105,7 +105,7 @@ impl fmt::Debug for Warning {
 }
 
 /// One schema entry returned by `ListSchemas`.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct SchemaInfo {
     pub name: Ident,
     pub comment: String,

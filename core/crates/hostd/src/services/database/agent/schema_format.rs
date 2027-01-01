@@ -67,7 +67,11 @@ fn warnings_json(warnings: &[fugue_database::Warning]) -> (Vec<WarningJson<'_>>,
 }
 
 fn format_schemas(list: fugue_database::SchemaList, role_note: Option<String>, needle: &str, max_bytes: usize) -> (String, Value) {
-    let (warnings, warn_trunc) = warnings_json(&list.warnings);
+    // Drop per-schema permission_denied warnings because each schema row already reports `accessible`.
+    let filtered_warnings: Vec<fugue_database::Warning> =
+        list.warnings.into_iter().filter(|w| !(w.code == fugue_database::WARN_PERMISSION_DENIED && !w.schema.is_empty())).collect();
+    let (all_warnings, warn_trunc) = warnings_json(&filtered_warnings);
+    let (warnings, _, warn_cut) = take_fitting(all_warnings, 0, max_bytes / 4);
     let items: Vec<Value> = list
         .schemas
         .into_iter()
@@ -79,16 +83,16 @@ fn format_schemas(list: fugue_database::SchemaList, role_note: Option<String>, n
         "database": list.database,
         "schemas": [],
         "warnings": warnings,
-        "truncated": warn_trunc,
+        "truncated": warn_trunc || warn_cut,
         "role_note": role_note.as_deref().unwrap_or(""),
         "note": NOTE_SCHEMAS_CATALOG,
     });
     let base = envelope(base_val).0.len();
     let (kept, _, cut) = take_fitting(items, base, max_bytes);
-    let truncated = warn_trunc || cut;
+    let truncated = warn_trunc || warn_cut || cut;
     let note = if warn_trunc {
         NOTE_SCHEMAS_CATALOG
-    } else if cut {
+    } else if cut || warn_cut {
         NOTE_SCHEMAS_BYTES
     } else {
         ""

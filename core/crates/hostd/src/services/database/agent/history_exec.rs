@@ -10,8 +10,8 @@ use fugue_platform::errcode::Code;
 use tokio_util::sync::CancellationToken;
 
 use super::history::{
-    build_history_card, connection_unchanged, format_history, HistoryArgs, TicketState, DB_HISTORY_TOOL, MSG_HISTORY_BLOCKED,
-    MSG_HISTORY_CONN_CHANGED, MSG_HISTORY_DENIED, MSG_HISTORY_EXPIRED, MSG_HISTORY_UNUSABLE, MSG_HISTORY_WITHDRAWN,
+    build_history_card, conn_snapshot_eq, connection_unchanged, format_history, HistoryArgs, TicketState, DB_HISTORY_TOOL,
+    MSG_HISTORY_BLOCKED, MSG_HISTORY_CONN_CHANGED, MSG_HISTORY_DENIED, MSG_HISTORY_EXPIRED, MSG_HISTORY_UNUSABLE, MSG_HISTORY_WITHDRAWN,
 };
 use super::{err_result, refusal_of, refusal_result, AgentCaller, AgentToolResult, DbAgentTools, PreparedCall};
 
@@ -24,6 +24,10 @@ impl DbAgentTools {
         text_mask: &fugue_database::AgentTextMask,
         cancel: CancellationToken,
     ) -> AgentToolResult {
+        let admitted = match self.require_caller_and_vault(caller) {
+            Ok(snap) => snap,
+            Err(refusal) => return err_result(refusal.code, &refusal.message, None),
+        };
         let role_note = match self.db.agent_role_check(&conn.id, &caller.workspace_id, self.limits, cancel.clone()).await {
             Ok(note) => note,
             Err(e) => return refusal_result(refusal_of(e)),
@@ -43,6 +47,21 @@ impl DbAgentTools {
             Ok(list) => list,
             Err(e) => return refusal_result(refusal_of(e)),
         };
+        #[cfg(test)]
+        self.run_after_history_read_hook().await;
+        if self.vault.snapshot() != admitted {
+            return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
+        }
+        let after = match self.db.agent_resolve_connection(&caller.workspace_id, &conn.id).await {
+            Ok(c) => c,
+            Err(e) => return refusal_result(refusal_of(e)),
+        };
+        if !conn_snapshot_eq(conn, &after) {
+            return err_result(Code::FailedPrecondition, MSG_HISTORY_CONN_CHANGED, None);
+        }
+        if self.vault.snapshot() != admitted {
+            return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
+        }
         let (content, structured) = format_history(entries, role_note, self.limits.bytes);
         AgentToolResult { content, structured, is_error: false, result_code: "ok" }
     }
@@ -157,6 +176,18 @@ impl DbAgentTools {
             Ok(list) => list,
             Err(e) => return refusal_result(refusal_of(e)),
         };
+        #[cfg(test)]
+        self.run_after_history_read_hook().await;
+        if self.vault.snapshot() != admitted {
+            return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
+        }
+        let after = match self.db.agent_resolve_connection(&caller.workspace_id, &ticket.conn_id).await {
+            Ok(c) => c,
+            Err(e) => return refusal_result(refusal_of(e)),
+        };
+        if !connection_unchanged(&ticket, &after) {
+            return err_result(Code::FailedPrecondition, MSG_HISTORY_CONN_CHANGED, None);
+        }
         if self.vault.snapshot() != admitted {
             return err_result(Code::FailedPrecondition, "the vault locked before the result could be returned", None);
         }

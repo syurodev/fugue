@@ -21,6 +21,9 @@ use super::super::history::{
 use super::super::schema_format::{format_schema, format_test};
 use super::{caller, rig, save_draft};
 
+#[path = "part_b_round2.rs"]
+mod round2;
+
 fn conn_draft(name: &str, ws: &str, scope: ScopeKind, engine: Engine) -> Draft {
     let mut d = save_draft(name, scope, if scope == ScopeKind::Global { "" } else { ws });
     d.engine = Some(engine);

@@ -17,6 +17,7 @@ use fugue_platform::redact::Secret;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use zeroize::Zeroizing;
 
 use actor::{Actor, ActorMsg};
 #[cfg(test)]
@@ -140,6 +141,19 @@ impl Pools {
 
     pub(crate) fn held_secrets(&self, limit: usize) -> Vec<Secret<Vec<u8>>> {
         self.sync.lock().unwrap_or_else(PoisonError::into_inner).held_passwords.values().take(limit).cloned().collect()
+    }
+
+    /// Returns the password held by an open pool for `conn_id` (highest generation), if any.
+    pub(crate) fn open_password(&self, conn_id: &str) -> Option<Zeroizing<Vec<u8>>> {
+        let sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        if sync.closed {
+            return None;
+        }
+        sync.held_passwords
+            .iter()
+            .filter(|((id, _), _)| id == conn_id)
+            .max_by_key(|((_, gen), _)| *gen)
+            .map(|(_, pw)| Zeroizing::new(pw.reveal().clone()))
     }
 
     /// Closes any open or opening pool for `conn_id` and waits until it has been removed.

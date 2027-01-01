@@ -246,3 +246,26 @@ fn plan_json_walker_enforces_operator_allow_list() {
     assert!(evaluate_plan_json("not json").is_none());
     assert!(evaluate_plan_json("[{}]").is_none());
 }
+
+#[test]
+fn mask_url_credentials_and_password_kv_table() {
+    use crate::agent::mask_agent_text;
+    let cases = [
+        ("postgres://u:pa/ss@db.local/app", "pa/ss"),
+        ("postgres://u:pa'ss@db.local/app", "pa'ss"),
+        ("postgres://u:pa\"ss@db.local/app", "pa\"ss"),
+        ("postgres://u:p@ss@db.local/app", "p@ss"),
+        ("postgres://tokenonly@db.local/app", "tokenonly"),
+        ("postgres://db.local/app?sslmode=require&password=qval&user=a", "qval"),
+        ("host=db user=u password=kvval dbname=app", "kvval"),
+        ("host=db password='quoted''val' dbname=app", "quoted"),
+        ("host=db PASSWD=\"dquoted\\\"val\" dbname=app", "dquoted"),
+        ("Server=db;Pwd=semi_val;Database=app", "semi_val"),
+    ];
+    for (input, hidden) in cases {
+        let out = mask_agent_text(input, None);
+        assert!(!out.contains(hidden), "input={input} leaked {hidden} in {out}");
+    }
+    let clean = "postgres://db.local/app";
+    assert_eq!(mask_agent_text(clean, None), clean);
+}

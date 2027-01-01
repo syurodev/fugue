@@ -106,6 +106,12 @@ impl DbTools {
         // Create the drop guard immediately with the ticket so dropping before `ready` is polled
         // still releases the run's pending-card slot.
         let guard = PendingTicketGuard { tools: Arc::clone(&self.tools), ticket_id: ticket_id.clone(), done: false };
+        // Recheck after creating the ticket in case three denials completed concurrently.
+        if limits.history_closed() {
+            drop(guard);
+            self.tools.record_refusal(agent_caller, DB_HISTORY_TOOL, Code::DatabaseAgentRefused);
+            return Outcome { text: HISTORY_CLOSED_ERROR.to_owned(), is_error: true, later: None, sent: None };
+        }
         let approvals = Arc::clone(&self.approvals);
         let tools = Arc::clone(&self.tools);
         let mut vault_sub = self.vault.observe();
@@ -176,14 +182,11 @@ impl ToolGroup for DbTools {
         .boxed()
     }
 
-    fn on_later_dropped<'a>(&'a self, _caller: &'a SessionBinding, tool: &'static str, arguments: Vec<u8>) -> BoxFuture<'a, ()> {
-        async move {
-            if tool == DB_HISTORY_TOOL {
-                let ticket_id = String::from_utf8_lossy(&arguments);
-                self.tools.tickets().drop_ticket(&ticket_id);
-            }
+    fn on_later_dropped(&self, _caller: &SessionBinding, tool: &'static str, arguments: &[u8]) {
+        if tool == DB_HISTORY_TOOL {
+            let ticket_id = String::from_utf8_lossy(arguments);
+            self.tools.tickets().drop_ticket(&ticket_id);
         }
-        .boxed()
     }
 
     fn call<'a>(
@@ -233,17 +236,20 @@ impl ToolGroup for DbTools {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Outcome> {
         async move {
+            let ticket_id = String::from_utf8_lossy(&arguments).into_owned();
+            if tool != DB_HISTORY_TOOL {
+                self.tools.tickets().drop_ticket(&ticket_id);
+                return self.call(caller, tool, arguments, cancel).await;
+            }
             let Some(tokens) = self.tokens.upgrade() else {
+                self.tools.tickets().drop_ticket(&ticket_id);
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
             let Some(mut rev) = tokens.revocation(caller) else {
+                self.tools.tickets().drop_ticket(&ticket_id);
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
             let agent_caller = self.caller_for(caller).await;
-            let ticket_id = String::from_utf8_lossy(&arguments).into_owned();
-            if tool != DB_HISTORY_TOOL {
-                return self.call(caller, tool, arguments, cancel).await;
-            }
             let _drop_cancel = cancel.clone().drop_guard();
             let tok = cancel.clone();
             let watcher = tokio::spawn(async move {

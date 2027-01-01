@@ -21,6 +21,8 @@ use super::draft;
 use crate::agent::{AgentCall, AgentLimits, AgentTextMask};
 use crate::{Auth, ScopeKind, SslChoice, SslMode};
 
+#[path = "agent_fake_pg_b2.rs"]
+mod b2_cases;
 #[path = "agent_fake_pg_b.rs"]
 mod b_cases;
 #[path = "agent_fake_pg_cases.rs"]
@@ -28,7 +30,10 @@ mod cases;
 #[path = "agent_fake_pg_wire.rs"]
 mod wire;
 
-use wire::{send_data_row, send_err, send_err_code, send_notice, send_param, send_row_desc, send_row_desc_src, write_frame};
+use wire::{
+    describe_table_sql, execute_table_sql, finish_startup_auth, send_data_row, send_err, send_err_code, send_notice, send_param,
+    send_row_desc, send_row_desc_src, write_frame, TableFixture,
+};
 
 const CANCEL_CODE: u32 = 80877102;
 const WS: &str = "ws-agent-fake";
@@ -41,6 +46,7 @@ enum StallAt {
     Explain,
     Stmt,
     Catalog,
+    CurrentDb,
 }
 
 #[derive(Default)]
@@ -56,11 +62,14 @@ struct Obs {
 struct FakeCfg {
     stall: StallAt,
     auth_fail: bool,
+    expect_md5: Option<String>,
+    untrusted_scs: bool,
     role_powerful: bool,
     role_powerful_flag: Option<Arc<AtomicBool>>,
     jit_unsupported: bool,
     server_version: String,
     schema_comment: Option<String>,
+    table_fixture: Option<TableFixture>,
     stmt_err: Option<String>,
     stmt_notice: Option<String>,
     col_name: String,
@@ -81,11 +90,14 @@ impl Default for FakeCfg {
         Self {
             stall: StallAt::None,
             auth_fail: false,
+            expect_md5: None,
+            untrusted_scs: false,
             role_powerful: false,
             role_powerful_flag: None,
             jit_unsupported: false,
             server_version: "17.2 fake".to_owned(),
             schema_comment: None,
+            table_fixture: None,
             stmt_err: None,
             stmt_notice: None,
             col_name: "secret_col".to_owned(),
@@ -131,13 +143,11 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
         s.read_exact(&mut rest).await?;
     }
     cfg.obs.lock().unwrap().conns += 1;
-    if cfg.auth_fail {
-        send_err_code(&mut s, "28P01", "password authentication failed").await?;
+    if !finish_startup_auth(&mut s, cfg.auth_fail, cfg.expect_md5.as_deref()).await? {
         return Ok(());
     }
-    write_frame(&mut s, b'R', &0i32.to_be_bytes()).await?;
     send_param(&mut s, "client_encoding", "UTF8").await?;
-    send_param(&mut s, "standard_conforming_strings", "on").await?;
+    send_param(&mut s, "standard_conforming_strings", if cfg.untrusted_scs { "off" } else { "on" }).await?;
     let mut bkd = [0u8; 8];
     bkd[..4].copy_from_slice(&pid.to_be_bytes());
     bkd[4..].copy_from_slice(&(pid + 7).to_be_bytes());
@@ -205,39 +215,34 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                 } else if cur_sql.contains("EXPLAIN (VERBOSE, FORMAT JSON)") {
                     send_row_desc(&mut s, "QUERY PLAN").await?;
                 } else if cur_sql.contains("over_lim") {
-                    send_row_desc_src(
-                        &mut s,
-                        &[
-                            ("k", 0, 0, 25),
-                            ("o", 0, 0, 23),
-                            ("i", 0, 0, 20),
-                            ("v", 0, 0, 16),
-                            ("a", 0, 0, 25),
-                            ("s", 0, 0, 25),
-                            ("r", 0, 0, 25),
-                            ("c", 0, 0, 25),
-                        ],
-                    )
-                    .await?;
+                    let cols = [
+                        ("k", 0, 0, 25),
+                        ("o", 0, 0, 23),
+                        ("i", 0, 0, 20),
+                        ("v", 0, 0, 16),
+                        ("a", 0, 0, 25),
+                        ("s", 0, 0, 25),
+                        ("r", 0, 0, 25),
+                        ("c", 0, 0, 25),
+                    ];
+                    send_row_desc_src(&mut s, &cols).await?;
                 } else if cur_sql.contains("attrelid = req.rel") {
-                    send_row_desc_src(
-                        &mut s,
-                        &[
-                            ("a", 0, 0, 20),
-                            ("b", 0, 0, 23),
-                            ("c", 0, 0, 25),
-                            ("d", 0, 0, 25),
-                            ("e", 0, 0, 25),
-                            ("f", 0, 0, 25),
-                            ("g", 0, 0, 25),
-                            ("h", 0, 0, 25),
-                            ("i", 0, 0, 16),
-                            ("j", 0, 0, 25),
-                            ("k", 0, 0, 25),
-                            ("l", 0, 0, 16),
-                        ],
-                    )
-                    .await?;
+                    let cols = [
+                        ("a", 0, 0, 20),
+                        ("b", 0, 0, 23),
+                        ("c", 0, 0, 25),
+                        ("d", 0, 0, 25),
+                        ("e", 0, 0, 25),
+                        ("f", 0, 0, 25),
+                        ("g", 0, 0, 25),
+                        ("h", 0, 0, 25),
+                        ("i", 0, 0, 16),
+                        ("j", 0, 0, 25),
+                        ("k", 0, 0, 25),
+                        ("l", 0, 0, 16),
+                    ];
+                    send_row_desc_src(&mut s, &cols).await?;
+                } else if describe_table_sql(&mut s, &cur_sql).await? {
                 } else {
                     let cols: Vec<(&str, u32, i16, u32)> =
                         (0..cfg.col_count.max(1)).map(|_| (cfg.col_name.as_str(), cfg.col_source.0, cfg.col_source.1, 25)).collect();
@@ -262,6 +267,14 @@ async fn handle_fake(mut s: TcpStream, cfg: Arc<FakeCfg>, pid: i32) -> std::io::
                     }
                 } else if cur_sql == "SAVEPOINT fugue_cat" || cur_sql == "RELEASE SAVEPOINT fugue_cat" {
                     write_frame(&mut s, b'C', b"SAVEPOINT\0").await?;
+                } else if cur_sql.contains("current_database()") {
+                    if cfg.stall == StallAt::CurrentDb {
+                        cfg.started.notify_waiters();
+                        cfg.release.notified().await;
+                    }
+                    send_data_row(&mut s, &[Some("postgres".to_owned())]).await?;
+                    write_frame(&mut s, b'C', b"SELECT 1\0").await?;
+                } else if execute_table_sql(&mut s, &cur_sql, cfg.table_fixture.as_ref()).await? {
                 } else if cur_sql.contains("obj_description(n.oid, 'pg_namespace')") {
                     if cfg.stall == StallAt::Catalog {
                         cfg.started.notify_waiters();
@@ -374,11 +387,11 @@ fn conn_draft(name: &str, port: u16, label: &str, sensitive: Vec<&str>) -> crate
 }
 
 fn call_of<'a>(
-    conn: &'a crate::Connection,
+    c: &'a crate::Connection,
     sql: &'a str,
     limits: AgentLimits,
     cancel: CancellationToken,
     mask: Option<AgentTextMask>,
 ) -> AgentCall<'a> {
-    AgentCall { conn, workspace_id: WS, session_id: "sess-fake", sql, limits, mask, cancel }
+    AgentCall { conn: c, workspace_id: WS, session_id: "sess-fake", sql, limits, mask, cancel }
 }
