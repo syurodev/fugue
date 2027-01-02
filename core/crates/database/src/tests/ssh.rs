@@ -86,7 +86,7 @@ async fn a_refused_save_keeps_until_restart_and_provided_secrets() {
     assert_eq!(password_of(&f, &until.id).await, Some(b"new-pw".to_vec()));
 
     let never = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    f.db.provide_secret(&never.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
+    f.db.provide_secret(&never.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await.unwrap();
     ssh.push([Ok(global()), Err(Error::new(Code::SSHNotFound, "gone"))]);
     let mut moved_never = draft_of(&never);
     moved_never.settings.ssh_config_id = "ssh-vanishing".to_owned();

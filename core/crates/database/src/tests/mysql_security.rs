@@ -291,7 +291,7 @@ async fn leftover_unencrypted_key_ignores_key_password_and_test_keeps_provided_p
     let mut d = my_draft(srv.addr.port(), SslMode::Disable, Auth::UserPassword);
     d.save_mode = Some(SaveMode::Never);
     let saved = f.db.save(SaveInput { draft: d.clone(), secrets: Secrets::default(), ..SaveInput::default() }).await.unwrap();
-    f.db.provide_secret(&saved.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
+    f.db.provide_secret(&saved.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await.unwrap();
     d.id = saved.id.clone();
 
     let (_, res1) = run_my(&f, d.clone(), "").await.unwrap();

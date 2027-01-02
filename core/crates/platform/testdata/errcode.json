@@ -778,6 +778,14 @@
    "public": true
   },
   {
+   "code": "database.password_expired",
+   "public": true
+  },
+  {
+   "code": "database.connection_changed",
+   "public": true
+  },
+  {
    "code": "database.auth_failed",
    "public": true
   },

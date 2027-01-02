@@ -106,7 +106,7 @@ async fn a_lock_drops_what_is_held_in_memory() {
     let f = Fixture::new().await;
     let kept = f.save(Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("kept") }, CANARY).await.unwrap();
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
+    f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await.unwrap();
     let pending = f.db.parse_url(&url()).await.unwrap().pending_id;
     f.vault.lock();
     assert_eq!(code(f.db.parse_url(&url()).await), Code::FailedPrecondition);
@@ -115,15 +115,15 @@ async fn a_lock_drops_what_is_held_in_memory() {
     f.unlock().await;
     assert_eq!((password_of(&f, &kept.id).await, password_of(&f, &asked.id).await), (None, None));
     assert!(!f.db.get(&kept.id, "").await.unwrap().has_password);
-    let c = f.db.save(SaveInput { draft: draft("from url"), pending_id: pending, ..SaveInput::default() }).await.unwrap();
-    assert!(!c.has_password);
+    let refused = f.db.save(SaveInput { draft: draft("from url"), pending_id: pending, ..SaveInput::default() }).await;
+    assert_eq!(code(refused), Code::DatabasePasswordExpired);
 }
 
 #[tokio::test]
 async fn a_provided_password_is_given_once_and_not_for_long() {
     let f = Fixture::new().await;
     let c = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    let provide = |text: &str| f.db.provide_secret(&c.id, "", Secrets { password: secret(text), ..Secrets::default() });
+    let provide = |text: &str| f.db.provide_secret(&c.id, "", Secrets { password: secret(text), ..Secrets::default() }, None);
     provide(CANARY).await.unwrap();
     assert_eq!((password_of(&f, &c.id).await, password_of(&f, &c.id).await), (Some(CANARY.into()), None));
     provide(CANARY).await.unwrap();
@@ -132,7 +132,7 @@ async fn a_provided_password_is_given_once_and_not_for_long() {
     assert_eq!(code(provide("").await), Code::DatabaseInvalidConnection);
     assert_eq!(code(provide(&"p".repeat(MAX_SECRET_BYTES + 1)).await), Code::DatabaseInvalidConnection);
     let other = f.save(draft("saved"), CANARY).await.unwrap();
-    let refused = f.db.provide_secret(&other.id, "", Secrets { password: secret("x"), ..Secrets::default() }).await;
+    let refused = f.db.provide_secret(&other.id, "", Secrets { password: secret("x"), ..Secrets::default() }, None).await;
     assert_eq!(code(refused), Code::DatabaseInvalidConnection);
     for i in 0..=MAX_PROVIDED {
         f.db.memory.provide(&format!("c{i}"), Slot::Password, secret("x"), f.clock.as_ref());
@@ -152,7 +152,7 @@ async fn the_password_of_a_url_goes_only_where_the_url_said() {
     let c = f.db.save(with(draft("shop"), &found.pending_id)).await.unwrap();
     assert_eq!(password_of(&f, &c.id).await, Some(CANARY.into()));
     // Once only.
-    assert!(!f.db.save(with(draft("again"), &found.pending_id)).await.unwrap().has_password);
+    assert_eq!(code(f.db.save(with(draft("again"), &found.pending_id)).await), Code::DatabasePasswordExpired);
 
     let refused = async |change: fn(&mut Draft)| {
         let handle = parsed(format!("{}?sslmode=verify-full", url())).await.pending_id;
@@ -193,10 +193,11 @@ async fn the_password_of_a_url_goes_only_where_the_url_said() {
     let c = f.db.save(input).await.unwrap();
     assert_eq!(password_of(&f, &c.id).await, Some("explicit".into()));
 
-    // A save that fails has used it up.
+    // A save refused for a taken name leaves the pending password for the next save.
     let found = parsed(url()).await;
     assert_eq!(code(f.db.save(with(draft("shop"), &found.pending_id)).await), Code::DatabaseNameTaken);
-    assert!(!f.db.save(with(draft("after"), &found.pending_id)).await.unwrap().has_password);
+    let saved = f.db.save(with(draft("after"), &found.pending_id)).await.unwrap();
+    assert_eq!(password_of(&f, &saved.id).await, Some(CANARY.into()));
 }
 
 #[tokio::test]
@@ -205,13 +206,13 @@ async fn pending_passwords_expire_and_are_bounded() {
     let save = |name: &str, handle: String| f.db.save(SaveInput { draft: draft(name), pending_id: handle, ..SaveInput::default() });
     let old = f.db.parse_url(&url()).await.unwrap().pending_id;
     f.clock.advance(PENDING_TTL + Duration::from_millis(1));
-    assert!(!save("late", old).await.unwrap().has_password);
+    assert_eq!(code(save("late", old).await), Code::DatabasePasswordExpired);
     let mut handles = Vec::new();
     for _ in 0..=MAX_PENDING {
         f.clock.advance(Duration::from_millis(1));
         handles.push(f.db.parse_url(&url()).await.unwrap().pending_id);
     }
-    assert!(!save("evicted", handles[0].clone()).await.unwrap().has_password);
+    assert_eq!(code(save("evicted", handles[0].clone()).await), Code::DatabasePasswordExpired);
     assert!(save("kept", handles[1].clone()).await.unwrap().has_password);
     let too_long = format!("postgres://app:{}@db.example/shop", "p".repeat(MAX_SECRET_BYTES + 1));
     assert_eq!(code(f.db.parse_url(&too_long).await), Code::DatabaseInvalidURL);

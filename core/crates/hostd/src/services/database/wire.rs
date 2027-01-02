@@ -40,6 +40,24 @@ fn since_epoch(at: SystemTime) -> (i64, i32) {
     }
 }
 
+/// Converts a protobuf timestamp `(seconds, nanos)` into a [`SystemTime`].
+pub(super) fn timestamp(seconds: i64, nanos: i32) -> RpcResult<SystemTime> {
+    let bad = || rpc_error(&Error::new(Code::InvalidArgument, "expected_updated_at is not a valid timestamp"));
+    if !(0..1_000_000_000).contains(&nanos) {
+        return Err(bad());
+    }
+    let nanos = u32::try_from(nanos).map_err(|_| bad())?;
+    let time = if seconds >= 0 {
+        UNIX_EPOCH.checked_add(std::time::Duration::new(seconds.unsigned_abs(), nanos))
+    } else if nanos == 0 {
+        UNIX_EPOCH.checked_sub(std::time::Duration::new(seconds.unsigned_abs(), 0))
+    } else {
+        let sub_secs = seconds.unsigned_abs().checked_sub(1).ok_or_else(bad)?;
+        UNIX_EPOCH.checked_sub(std::time::Duration::new(sub_secs, 1_000_000_000 - nanos))
+    };
+    time.ok_or_else(bad)
+}
+
 fn scope_word(kind: ScopeKind) -> pb::DbScopeKind {
     match kind {
         ScopeKind::Global => pb::DbScopeKind::DB_SCOPE_KIND_GLOBAL,
@@ -282,5 +300,20 @@ mod tests {
         let taken = draft(given).unwrap();
         assert_eq!(taken.settings.ssh_config_id, "jump");
         assert_eq!(settings_of(&taken.settings, None).ssh_config_id, "jump");
+    }
+
+    #[test]
+    fn timestamps_round_trip_and_reject_invalid_nanos() {
+        for at in [
+            UNIX_EPOCH,
+            UNIX_EPOCH + std::time::Duration::new(1_793_613_600, 123_000_000),
+            UNIX_EPOCH - std::time::Duration::new(5, 0),
+            UNIX_EPOCH - std::time::Duration::new(0, 250_000_000),
+        ] {
+            let (seconds, nanos) = since_epoch(at);
+            assert_eq!(timestamp(seconds, nanos).unwrap(), at);
+        }
+        assert!(timestamp(0, -1).is_err());
+        assert!(timestamp(0, 1_000_000_000).is_err());
     }
 }
