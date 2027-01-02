@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use fugue_hostlink::{AgentField, AgentValue};
+use similar::{capture_diff_slices, Algorithm, DiffOp};
 
 use crate::agent_script::foreign_letter;
 
@@ -149,19 +150,14 @@ fn matched<'a>(entries: &'a [Entry], others: &'a [Entry]) -> Vec<bool> {
 /// True where the entries that both lists have stand in another order: the longest run of them that both keep in the
 /// same order is shorter than what they have in common. Entries that were added or taken out do not move the others.
 fn reordered(entries: &[Entry], others: &[Entry]) -> bool {
+    let ours: Vec<Keyed<'_>> = entries.iter().map(|entry| sorted(entry)).collect();
     let theirs: Vec<Keyed<'_>> = others.iter().map(|entry| sorted(entry)).collect();
-    // The length of the longest common sequence, one row of its table at a time.
-    let mut row = vec![0usize; theirs.len() + 1];
-    for entry in entries.iter().map(|entry| sorted(entry)) {
-        let mut before = 0;
-        for (at, other) in theirs.iter().enumerate() {
-            let above = row[at + 1];
-            row[at + 1] = if entry == *other { before + 1 } else { above.max(row[at]) };
-            before = above;
-        }
-    }
+    let kept = capture_diff_slices(Algorithm::Myers, &ours, &theirs).into_iter().map(|run| match run {
+        DiffOp::Equal { len, .. } => len,
+        _ => 0,
+    });
     let common = matched(entries, others).into_iter().filter(|found| *found).count();
-    row[theirs.len()] < common
+    kept.sum::<usize>() < common
 }
 
 impl FieldValue {
