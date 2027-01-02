@@ -109,7 +109,8 @@
 //! # What the app does
 //!
 //! - `UiActionsService.Watch` with the workspace it shows and the screen ids it can draw; an event
-//!   past its expiry is dropped.
+//!   past its expiry is dropped, and one whose vault incarnation and revision are not those of the
+//!   vault status the app holds: the vault locked since it was handed over.
 //! - It takes no keyboard focus, and shows whose request it is, with a Dismiss.
 //! - It marks each field the agent filled until the user edits it, and shows invisible characters.
 //! - It asks before it fills a form with unsaved edits, or a saved item with

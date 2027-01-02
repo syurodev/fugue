@@ -141,6 +141,8 @@ async fn uia_e19_asking_puts_one_entry_before_the_user_and_runs_nothing() {
         (event.screen.as_str(), event.request_id.as_str(), event.draft[0].value.as_str()),
         ("asker.form", id.as_str(), "marked-note")
     );
+    let now = agent.host.core.vault.snapshot();
+    assert_eq!((event.vault_incarnation.as_str(), event.vault_revision), (now.incarnation.as_str(), now.revision));
     let action = event.action.as_option().unwrap();
     assert_eq!(
         (action.id.as_str(), action.label.as_str(), action.effect.as_known()),

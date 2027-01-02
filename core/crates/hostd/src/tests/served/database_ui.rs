@@ -1,6 +1,7 @@
 //! A connection form filled by an agent, through the served host: the tool of the session, the
 //! checks and the stream the app watches.
 
+use fugue_proto::generated::fugue::vault::v1 as vaultpb;
 use serde_json::{json, Value as Json};
 
 use super::callers::{envelope, hello, send};
@@ -14,7 +15,7 @@ fn event(message: &str) -> Json {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_prefill_of_the_agent_reaches_the_watching_app() {
+async fn a_prefill_of_the_agent_reaches_the_watching_app_with_the_vault_state_it_was_made_in() {
     let host = host().await;
     let mut stream = hello(&host, Some("CLIENT_KIND_APP")).await;
     let watch = envelope(r#"{"workspaceId":"w1","screens":["database.connection"]}"#);
@@ -56,6 +57,10 @@ async fn a_prefill_of_the_agent_reaches_the_watching_app() {
         ("comment", "read only", ""),
     ];
     assert_eq!(filled, want);
+    let status = host.app().await.vault_status(vaultpb::GetStatusRequest::default()).await.unwrap().status.into_option().unwrap();
+    assert!(!status.incarnation.is_empty() && status.revision > 0);
+    assert_eq!(event["vaultIncarnation"].as_str(), Some(status.incarnation.as_str()), "{event}");
+    assert_eq!(event["vaultRevision"].as_str(), Some(status.revision.to_string().as_str()), "{event}");
     drop(stream);
     host.stop().await;
 }

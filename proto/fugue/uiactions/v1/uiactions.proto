@@ -103,6 +103,11 @@ message UiEvent {
   // the app reads that result, with the module's own call, and nothing else by itself. One that is
   // gone by then is shown as gone.
   string result_id = 13;
+  // The vault state the event was handed over in: the incarnation and revision that the status of
+  // the vault gives. An event may be on its way while the vault locks, and arrive after it opens
+  // again. The app drops one whose pair is not that of the status it holds.
+  string vault_incarnation = 14;
+  uint64 vault_revision = 15;
 }
 
 // UiEffect says whether the action, with this content, changes anything.

@@ -178,6 +178,43 @@ async fn uia_e17_a_lock_forgets_what_waits_and_no_draft_is_published_after_one()
     f.host.stop().await;
 }
 
+impl Fixture {
+    /// The vault state of the next event that waits, and the one the status gives now.
+    fn stamped(&self, watch: &Watch) -> [(String, u64); 2] {
+        let event = self.taken(watch).unwrap();
+        let event = event.event.as_option().unwrap();
+        let now = self.host.core.vault.snapshot();
+        [(event.vault_incarnation.clone(), event.vault_revision), (now.incarnation, now.revision)]
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_carries_the_vault_state_it_was_handed_over_in() {
+    let f = fixture().await;
+    let watch = f.watch("w1");
+    let open = || f.ui.service.open(SESSION, "secrets.list", Target::default(), None);
+    let mut seen = Vec::new();
+    // A draft, which is bound to its unlock, and an open, which is not.
+    assert_eq!(f.fill(SESSION, &[("note", text("a"))]).await.unwrap(), Status::Delivered);
+    let [carried, now] = f.stamped(&watch);
+    assert_eq!(carried, now);
+    seen.push(carried);
+    f.host.core.vault.lock();
+    assert_eq!(open().await.unwrap(), Status::Delivered);
+    let [carried, now] = f.stamped(&watch);
+    assert_eq!(carried, now);
+    seen.push(carried);
+    f.host.core.vault.unlock(Secret::new(PASSWORD.into())).await.unwrap();
+    assert_eq!(open().await.unwrap(), Status::Delivered);
+    let [carried, now] = f.stamped(&watch);
+    assert_eq!(carried, now);
+    seen.push(carried);
+    // One incarnation, and each lock and unlock is a state of its own.
+    assert!(!seen[0].0.is_empty() && seen.iter().all(|(incarnation, _)| *incarnation == seen[0].0), "{seen:?}");
+    assert!(seen[0].1 < seen[1].1 && seen[1].1 < seen[2].1, "{seen:?}");
+    f.host.stop().await;
+}
+
 fn screens(ids: &[&str]) -> HashSet<String> {
     ids.iter().map(|id| id.to_string()).collect()
 }

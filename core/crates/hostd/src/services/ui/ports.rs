@@ -84,9 +84,11 @@ impl Ports for HostPorts {
 
     fn publish(&self, workspace_id: &str, event: UiEvent, mark: Option<u64>) -> Delivery {
         let screen = event.screen;
-        let message = wire::event(event);
-        let Some(mark) = mark else { return self.watchers.offer(workspace_id, screen, message) };
+        // Taken before the event is queued: a lock from here on leaves it with a state that has
+        // passed, and the app drops it.
         let now = self.vault.snapshot();
+        let message = wire::event(event, &now);
+        let Some(mark) = mark else { return self.watchers.offer(workspace_id, screen, message) };
         if now.revision != mark {
             return Delivery::Locked;
         }

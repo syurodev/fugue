@@ -521,9 +521,14 @@ type UiEvent struct {
 	// A result the host keeps for this session, to be shown on the screen; empty for none. With one,
 	// the app reads that result, with the module's own call, and nothing else by itself. One that is
 	// gone by then is shown as gone.
-	ResultId      string `protobuf:"bytes,13,opt,name=result_id,json=resultId,proto3" json:"result_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ResultId string `protobuf:"bytes,13,opt,name=result_id,json=resultId,proto3" json:"result_id,omitempty"`
+	// The vault state the event was handed over in: the incarnation and revision that the status of
+	// the vault gives. An event may be on its way while the vault locks, and arrive after it opens
+	// again. The app drops one whose pair is not that of the status it holds.
+	VaultIncarnation string `protobuf:"bytes,14,opt,name=vault_incarnation,json=vaultIncarnation,proto3" json:"vault_incarnation,omitempty"`
+	VaultRevision    uint64 `protobuf:"varint,15,opt,name=vault_revision,json=vaultRevision,proto3" json:"vault_revision,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *UiEvent) Reset() {
@@ -645,6 +650,20 @@ func (x *UiEvent) GetResultId() string {
 		return x.ResultId
 	}
 	return ""
+}
+
+func (x *UiEvent) GetVaultIncarnation() string {
+	if x != nil {
+		return x.VaultIncarnation
+	}
+	return ""
+}
+
+func (x *UiEvent) GetVaultRevision() uint64 {
+	if x != nil {
+		return x.VaultRevision
+	}
+	return 0
 }
 
 // UiAction is what the user is asked to start. Only the user starts it.
@@ -936,7 +955,7 @@ const file_fugue_uiactions_v1_uiactions_proto_rawDesc = "" +
 	"\x05value\x18\x06 \x01(\tR\x05value\x125\n" +
 	"\aentries\x18\a \x03(\v2\x1b.fugue.uiactions.v1.UiEntryR\aentries\">\n" +
 	"\aUiEntry\x123\n" +
-	"\x06values\x18\x01 \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x06values\"\xc7\x04\n" +
+	"\x06values\x18\x01 \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x06values\"\x9b\x05\n" +
 	"\aUiEvent\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -954,7 +973,9 @@ const file_fugue_uiactions_v1_uiactions_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x121\n" +
 	"\x05draft\x18\v \x03(\v2\x1b.fugue.uiactions.v1.UiValueR\x05draft\x124\n" +
 	"\x06action\x18\f \x01(\v2\x1c.fugue.uiactions.v1.UiActionR\x06action\x12\x1b\n" +
-	"\tresult_id\x18\r \x01(\tR\bresultId\x1a9\n" +
+	"\tresult_id\x18\r \x01(\tR\bresultId\x12+\n" +
+	"\x11vault_incarnation\x18\x0e \x01(\tR\x10vaultIncarnation\x12%\n" +
+	"\x0evault_revision\x18\x0f \x01(\x04R\rvaultRevision\x1a9\n" +
 	"\vTargetEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa8\x01\n" +
