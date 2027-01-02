@@ -180,8 +180,14 @@ impl AppFrame {
         self.session_workspace(self.person_session()?, cx)
     }
 
+    /// While `on`, what a module reads is for a request, not for the user: the list that is read then folds the open
+    /// nodes of a changed connection instead of asking its server again.
+    pub(crate) fn quiet_modules(&mut self, on: bool, cx: &mut Context<Self>) {
+        let database = self.store.read(cx).database().clone();
+        database.update(cx, |store, _| store.set_quiet(on));
+    }
+
     /// Opened, `from` a workspace when one says which: the list is read again.
-    // A changed record in that list reads open tree nodes again from the server: settle it before agents open Database.
     pub(crate) fn database_opened(&mut self, from: Option<String>, read: bool, cx: &mut Context<Self>) {
         if let Some(workspace) = from {
             self.grid.set_database_workspace(&workspace);

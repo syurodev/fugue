@@ -12,7 +12,7 @@ use fugue_store::AgentScreen as _;
 
 use SlotKind::Accounts;
 
-const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
 
 pub(super) fn settle(rig: &mut Rig<'_>) {
     for _ in 0..12 {

@@ -12,6 +12,9 @@ impl DatabaseState {
     /// Reads the list of a workspace, unless it is being read.
     pub(crate) fn read_list(&mut self, workspace_id: &str) {
         self.asked(workspace_id);
+        // Also one that joins a read already on its way.
+        let quiet = self.quiet;
+        self.workspace(workspace_id).quiet |= quiet;
         if !self.workspace(workspace_id).list.is_loading() {
             self.reread_list(workspace_id);
         }
@@ -45,6 +48,7 @@ impl DatabaseState {
         let Some(workspace_id) = self.workspaces.iter().find(|(_, w)| w.list.takes(ticket)).map(|(id, _)| id.clone()) else {
             return false;
         };
+        let quiet = std::mem::take(&mut self.workspace(&workspace_id).quiet);
         let listing = match result {
             Ok(listing) => listing,
             Err(e) => {
@@ -67,6 +71,7 @@ impl DatabaseState {
             self.drop_details();
             self.reread_loading_lists();
         }
+        self.collapsing = quiet;
         for connection in listing.connections {
             // A read of this one alone that began after the list's is newer than what the list holds.
             if self.connection(&workspace_id, &connection.id).is_some_and(|slot| slot.begun > ticket) {
@@ -76,6 +81,7 @@ impl DatabaseState {
             let connection = if listing.details_withheld { names_only(&connection) } else { connection };
             self.learn(&workspace_id, connection);
         }
+        self.collapsing = false;
         // The vault was said to be open while this was read: the answer may be from before, and it took the details
         // of every workspace. Each is asked once more; those that were loading are being asked already.
         if listing.details_withheld && again {

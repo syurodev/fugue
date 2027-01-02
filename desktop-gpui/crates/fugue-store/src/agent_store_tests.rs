@@ -186,7 +186,7 @@ fn one_the_user_said_yes_to_still_runs_out_on_its_own(cx: &mut TestAppContext) {
     let window = window(&rig, 0, cx);
     watch(&window, Some("ws-a"), cx);
     arrive(&rig, &window, request("a", "ws-a", 3_000), cx);
-    let reason = AskReason { unsaved: true, saved_item: false };
+    let reason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
     window.agent.update(cx, |agent, cx| {
         agent.ask("a", reason, cx);
         agent.on_screen(&["a".to_owned()], cx);

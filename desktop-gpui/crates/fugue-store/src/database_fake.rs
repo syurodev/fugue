@@ -1,7 +1,7 @@
 //! A host played by a test (FUG-529): the views of the Database state are driven with what a host would have
 //! answered, with no link and no wire type in the test. Compiled only with the `test-support` feature.
 
-use fugue_hostlink::{DatabaseUpdate, DbConnection, DbListing, DbNodeContent, RpcFailure};
+use fugue_hostlink::{DatabaseCommand, DatabaseUpdate, DbConnection, DbListing, DbNodeContent, DbSshChoice, RpcFailure};
 use gpui::Context;
 
 use crate::database::DatabaseStore;
@@ -30,6 +30,16 @@ impl DatabaseState {
     pub fn fake_list_failed(&mut self, workspace_id: &str, code: &str) {
         self.asked(workspace_id);
         self.workspace(workspace_id).list.fail(failure(code, DbOp::Read));
+    }
+
+    /// The SSH configurations of a workspace, or the code their read was refused with.
+    pub fn fake_ssh(&mut self, workspace_id: &str, result: Result<Vec<DbSshChoice>, &str>) {
+        self.asked(workspace_id);
+        let ssh = &mut self.workspace(workspace_id).ssh;
+        match result {
+            Ok(choices) => ssh.set(choices),
+            Err(code) => ssh.fail(failure(code, DbOp::Read)),
+        }
     }
 
     /// What the read of a node brought, or the code it was refused with.
@@ -84,6 +94,11 @@ impl DatabaseStore {
     /// in the call that made it.
     pub fn fake_unreachable(&mut self) {
         (self.held, self.host) = (false, None);
+    }
+
+    /// What the store asked of the host since the last call.
+    pub fn fake_sent(&mut self) -> Vec<DatabaseCommand> {
+        std::mem::take(&mut self.sent)
     }
 
     /// Changes the state as a host's answers would have, and tells the views.

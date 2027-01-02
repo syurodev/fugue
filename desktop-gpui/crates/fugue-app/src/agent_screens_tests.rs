@@ -13,8 +13,8 @@ use crate::sample_data;
 
 use SlotKind::{Accounts, Empty, Session};
 
-const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
-const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true };
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
+const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true, elsewhere: false };
 
 #[gpui::test]
 fn the_watch_follows_the_workspace_of_the_session_the_person_is_on(cx: &mut TestAppContext) {
@@ -143,7 +143,7 @@ fn the_first_of_two_that_wait_for_one_screen_is_filled_before_the_second_is_deci
     assert_eq!((rig.held(), rig.shown()), (2, Vec::new()));
     rig.change(|frame, cx| frame.toggle_maximize(frame.grid.active(), cx));
     assert_eq!(rig.shown(), ["one"]);
-    let both = AskReason { unsaved: true, saved_item: true };
+    let both = AskReason { unsaved: true, saved_item: true, elsewhere: false };
     assert_eq!(rig.asking(), [("two".to_owned(), both)], "the draft of the first is not saved");
 }
 

@@ -16,6 +16,8 @@
 //!
 //! What to keep: after every call into the state, `flush`.
 
+#[cfg(feature = "test-support")]
+use fugue_hostlink::DatabaseCommand;
 use fugue_hostlink::{Command, DatabaseUpdate, DbConnection, DbParsedUrl, DbSave, DbSecrets, Handle, SecretText};
 use gpui::{Context, EventEmitter};
 
@@ -42,6 +44,9 @@ pub struct DatabaseStore {
     /// A test stands in for the host: what is asked stays waiting until the test answers it (`database_fake.rs`).
     #[cfg(feature = "test-support")]
     pub(crate) held: bool,
+    /// What a held store would have sent.
+    #[cfg(feature = "test-support")]
+    pub(crate) sent: Vec<DatabaseCommand>,
 }
 
 impl EventEmitter<DatabaseEvent> for DatabaseStore {}
@@ -53,6 +58,8 @@ impl DatabaseStore {
             host,
             #[cfg(feature = "test-support")]
             held: false,
+            #[cfg(feature = "test-support")]
+            sent: Vec::new(),
         }
     }
 
@@ -64,6 +71,7 @@ impl DatabaseStore {
         for command in std::mem::take(&mut self.state.commands) {
             #[cfg(feature = "test-support")]
             if self.held {
+                self.sent.push(command);
                 continue;
             }
             if !self.host.as_ref().is_some_and(|host| host.send(Command::Database(command))) {
@@ -92,6 +100,12 @@ impl DatabaseStore {
     /// Reads the connections of a workspace. The store then keeps them fresh by itself.
     pub fn read_list(&mut self, workspace_id: &str, cx: &mut Context<Self>) {
         self.run(cx, |s| s.read_list(workspace_id));
+    }
+
+    /// While on, a list that is asked for is not a person's: a connection it changes folds its open nodes instead of
+    /// reading them from its server again.
+    pub fn set_quiet(&mut self, on: bool) {
+        self.state.quiet = on;
     }
 
     /// Reads one connection by id, with or without a list.

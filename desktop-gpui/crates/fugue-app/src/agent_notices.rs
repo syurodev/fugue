@@ -148,7 +148,7 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
         total: changes.total,
         rows: change_rows(changes.rows),
         secret,
-        yes: Some(yes_label(fill.filled())),
+        yes: Some(yes_label(reason, fill.filled())),
     }
 }
 

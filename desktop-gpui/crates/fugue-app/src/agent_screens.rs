@@ -65,6 +65,7 @@ pub(crate) struct Screen {
     pub(crate) holds: Holds,
     pub(crate) secrets: Secrets,
     pub(crate) place: Place,
+    elsewhere: Place,
     pub(crate) showing: Showing,
     lock: Lock,
     /// Calls `forget_unshown` when the view notifies.
@@ -75,6 +76,7 @@ pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
     let (shown, held, asked, locked) = (view.clone(), view.clone(), view.clone(), view.clone());
     let (showing, followed) = (view.clone(), view.clone());
     let (holding, secret, placed) = (view.clone(), view.clone(), view.clone());
+    let moved = view.clone();
     Rc::new(Screen {
         ids: S::IDS,
         kind: S::SLOT,
@@ -84,6 +86,7 @@ pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
         holds: Box::new(move |field, cx| holding.read(cx).holds(field, cx)),
         secrets: Box::new(move |request, cx| secret.read(cx).secrets(request, cx)),
         place: Box::new(move |request, cx| placed.read(cx).target_is_place(request, cx)),
+        elsewhere: Box::new(move |request, cx| moved.read(cx).elsewhere(request, cx)),
         showing: Box::new(move |cx, take| {
             if let Some(fill) = showing.read(cx).showing(cx) {
                 take(fill)
@@ -287,6 +290,9 @@ impl AppFrame {
             return;
         }
         let requests = self.window_state.read(cx).agent().clone();
+        // A module that reads its list for a request does not read again what the user had unfolded.
+        let quiet = requests.read(cx).unplaced().next().is_some() || requests.read(cx).waiting().next().is_some();
+        self.quiet_modules(quiet, cx);
         // Opening a slot changes the grid, which gives up a stored layout that is still to be restored: only the user
         // does that.
         let layout = self.layout.read(cx);
@@ -336,6 +342,8 @@ impl AppFrame {
             let ask = AskReason {
                 unsaved: !agreed.unsaved && (screen.holds_unsaved)(&request, cx),
                 saved_item: !agreed.saved_item && saved_item,
+                // A card the user pressed is their yes to where it is.
+                elsewhere: !pressed && !agreed.elsewhere && (screen.elsewhere)(&request, cx),
             };
             if ask.any() {
                 // The slot does not move for a question, so that a no leaves it where it was. One made for this request
@@ -365,6 +373,7 @@ impl AppFrame {
             }
         }
         self.forget_unshown(cx);
+        self.quiet_modules(false, cx);
         // Until the first answer about the stored layout nothing is said: the restore may still bring the slot.
         if settled || answered || without_room.is_none() {
             self.say_room(without_room, cx);
