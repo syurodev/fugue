@@ -2435,7 +2435,8 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
 takes of a draft and `form/agent.rs` what the page says and which stored secrets go. Copy from it: a fill is checked
 whole and goes into a new form; the SSL floor and an SSH name are judged again against the record as it is read now; a
 Test that would send a stored password to a changed place does not run; a moved connection asks for its environment
-label again; and what is read for a request reads no server.
+label again; SSL off that an agent set does not stay once the host or the tunnel would not start that way; and what
+is read for a request reads no server.
 
 **Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
 `saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script`, `narrow` or `low` (a window 600 high);
