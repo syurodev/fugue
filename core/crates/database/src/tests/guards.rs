@@ -176,7 +176,7 @@ async fn a_lock_between_the_check_and_the_keeping_keeps_nothing() {
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
     let vault = f.vault.clone();
     *f.host.at_held.lock().unwrap() = Some(Box::new(move || vault.lock()));
-    let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await;
+    let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await;
     assert_eq!((code(provided), f.db.memory.waiting()), (Code::FailedPrecondition, 0));
     f.unlock().await;
     // Between the two secrets a save keeps: the first stored one has just been deleted.
@@ -192,7 +192,7 @@ async fn a_lock_between_the_check_and_the_keeping_keeps_nothing() {
 async fn what_was_provided_goes_with_a_save_and_with_the_connection() {
     let f = Fixture::new().await;
     let c = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    let provide = || f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Secrets::default() });
+    let provide = || f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None);
     provide().await.unwrap();
     f.db.save(SaveInput { draft: draft_of(&c), ..SaveInput::default() }).await.unwrap();
     assert_eq!(f.db.memory.waiting(), 0);
@@ -206,7 +206,7 @@ async fn changes_wait_for_each_other_and_run_to_their_end() {
     let f = Fixture::new().await;
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
     let held = f.db.writes.lock().await;
-    let provide = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() });
+    let provide = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None);
     tokio::pin!(provide);
     assert!(waits(&f, provide.as_mut()).await);
     // A save that its caller drops half way still ends, and close waits for it.
@@ -231,7 +231,7 @@ async fn a_secret_that_waited_too_long_is_dropped_without_a_call() {
     let f = Fixture::new().await;
     let c = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
     f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await.unwrap();
-    f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
+    f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await.unwrap();
     for (age, left) in [(PROVIDED_TTL, 1), (PENDING_TTL - PROVIDED_TTL, 0)] {
         f.clock.advance(age + Duration::from_millis(1));
         tokio::time::sleep(age + Duration::from_secs(1)).await;
@@ -253,7 +253,7 @@ async fn a_record_loaded_before_a_move_gets_no_password_of_the_new_endpoint() {
         moved.settings.host = "b.example".to_owned();
         f.save(moved, if never { "" } else { "second" }).await.unwrap();
         if never {
-            f.db.provide_secret(&c.id, "", Secrets { password: secret("second"), ..Secrets::default() }).await.unwrap();
+            f.db.provide_secret(&c.id, "", Secrets { password: secret("second"), ..Secrets::default() }, None).await.unwrap();
         }
         assert_eq!(code(f.db.secret(&loaded, Slot::Password).await), Code::FailedPrecondition, "{name}");
         assert_eq!(password_of(&f, &c.id).await, Some(b"second".to_vec()), "{name}");
@@ -265,7 +265,7 @@ async fn a_refused_update_leaves_the_record_and_its_password_as_they_were() {
     let f = Fixture::new().await;
     let c = f.save(draft("shop"), CANARY).await.unwrap();
     let asked = f.save(Draft { save_mode: Some(SaveMode::Never), ..draft("asked") }, "").await.unwrap();
-    f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await.unwrap();
+    f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await.unwrap();
     let long = "p".repeat(MAX_SECRET_BYTES + 1);
     let refused = [
         (Secrets { password: secret(&long), ..Secrets::default() }, false),
@@ -323,7 +323,7 @@ async fn a_closed_service_takes_no_write_and_no_new_secret() {
     assert_eq!(code(f.db.clear_history(&kept.id, "").await), Code::Unavailable);
     assert_eq!(f.number("SELECT COUNT(*) FROM database_history").await, 1);
     assert!(!f.db.memory.has(&kept.id, Slot::Password));
-    let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }).await;
+    let provided = f.db.provide_secret(&asked.id, "", Secrets { password: secret(CANARY), ..Secrets::default() }, None).await;
     assert_eq!(code(provided), Code::Unavailable);
     assert_eq!(code(f.db.parse_url(&format!("postgres://app:{CANARY}@db.example/shop")).await), Code::Unavailable);
     let again = Draft { save_mode: Some(SaveMode::UntilRestart), ..draft("late") };

@@ -119,6 +119,7 @@ pub(crate) fn provide_request(workspace_id: String, id: String, secrets: DbSecre
         workspace_id,
         password: bytes(secrets.password),
         key_password: bytes(secrets.key_password),
+        expected_updated_at: None,
     })
 }
 

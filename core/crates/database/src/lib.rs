@@ -21,6 +21,7 @@ mod mysql;
 mod pg;
 mod pool;
 mod ports;
+mod provide;
 mod purge;
 mod records;
 mod remove;

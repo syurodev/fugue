@@ -69,7 +69,12 @@ async fn one_save_gets_the_password_of_a_parsed_url() {
     assert!(waits(&f, first.as_mut()).await && waits(&f, second.as_mut()).await);
     drop(held);
     let (first, second) = tokio::join!(first, second);
-    assert_ne!(first.unwrap().has_password, second.unwrap().has_password);
+    let (ok, err) = match (first, second) {
+        (Ok(ok), Err(err)) | (Err(err), Ok(ok)) => (ok, err),
+        other => panic!("expected one save to win and one to fail expired, got {other:?}"),
+    };
+    assert!(ok.has_password);
+    assert_eq!(err.code(), Code::DatabasePasswordExpired);
 }
 
 #[tokio::test]
@@ -115,7 +120,7 @@ async fn a_provide_from_before_a_lock_touches_nothing_newer() {
         memory.keep("other", Slot::Password, secret("newer"));
     }));
     let secrets = Secrets { password: secret(CANARY), ..Secrets::default() };
-    assert_eq!(code(f.db.provide_secret(&c.id, "", secrets).await), Code::FailedPrecondition);
+    assert_eq!(code(f.db.provide_secret(&c.id, "", secrets, None).await), Code::FailedPrecondition);
     assert!(f.db.memory.has("other", Slot::Password));
     assert_eq!(f.db.memory.waiting(), 0);
 }
@@ -131,7 +136,7 @@ async fn what_is_held_in_memory_only_is_given_to_the_mask() {
     // The password of a URL may wait for minutes before a save takes it.
     f.db.parse_url("postgres://app:parsed-password@db.example/shop").await.unwrap();
     let secrets = Secrets { password: secret("provided-password"), ..Secrets::default() };
-    f.db.provide_secret(&c.id, "", secrets).await.unwrap();
+    f.db.provide_secret(&c.id, "", secrets, None).await.unwrap();
     let held = ["until-restart-password", "parsed-password", "provided-password"].map(|value| value.as_bytes().to_vec());
     assert_eq!(*f.host.held.lock().unwrap(), held);
     // And every one of them is there to be given to it again.
@@ -187,7 +192,7 @@ async fn a_close_waits_for_a_password_that_is_being_handed_over() {
             assert!(found.password_present);
         } else {
             let secrets = Secrets { password: secret(CANARY), ..Secrets::default() };
-            f.db.provide_secret(&c.id, "", secrets).await.unwrap();
+            f.db.provide_secret(&c.id, "", secrets, None).await.unwrap();
         }
         assert_eq!(f.db.memory.waiting(), 1, "{parsed}");
         f.db.close().await;

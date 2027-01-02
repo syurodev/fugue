@@ -246,6 +246,59 @@ async fn every_field_of_a_connection_survives_the_wire() {
     host.stop().await;
 }
 
+async fn detail_code(host: &Host, method: &str, json_body: &str) -> String {
+    use base64::engine::general_purpose::STANDARD_NO_PAD;
+    use base64::Engine;
+    use fugue_rpc::decode_message;
+
+    let mut raw = super::callers::hello(host, Some("CLIENT_KIND_APP")).await;
+    let path = format!("fugue.database.v1.DatabaseService/{method}");
+    super::callers::send(&mut raw, &path, "application/json", "", json_body.as_bytes()).await;
+    let resp = super::whole::answer(&mut raw).await;
+    let body = resp.split_once("\r\n\r\n").unwrap().1;
+    let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
+    let value_b64 = parsed["details"][0]["value"].as_str().unwrap();
+    let detail_bytes = STANDARD_NO_PAD.decode(value_b64).unwrap();
+    let detail: hostpb::ErrorDetail = decode_message(&detail_bytes).unwrap();
+    detail.code
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn password_expired_and_connection_changed_codes_reach_the_wire() {
+    let (host, app) = started().await;
+    let stored = saved(&app, save(connection("shop"), "old-pw")).await.unwrap();
+
+    let mut expired_req = save(stored.clone(), "");
+    expired_req.pending_id = "missing-pending-id".to_owned();
+    assert_eq!(refusal(saved(&app, expired_req).await).0, "failed_precondition");
+    let expired_json = format!(
+        r#"{{"connection":{{"id":"{}","name":"shop","engine":"DB_ENGINE_POSTGRES","host":"db.example","user":"app","envLabel":"prod","auth":"DB_AUTH_USER_PASSWORD","saveMode":"DB_SAVE_MODE_FOREVER","scopeKind":"DB_SCOPE_KIND_GLOBAL"}},"pendingId":"missing-pending-id"}}"#,
+        stored.id
+    );
+    assert_eq!(detail_code(&host, "SaveConnection", &expired_json).await, "database.password_expired");
+
+    let never = pb::DbConnection { save_mode: pb::DbSaveMode::DB_SAVE_MODE_NEVER.into(), ..connection("asked") };
+    let never = saved(&app, save(never, "")).await.unwrap();
+    let first_stamp = never.updated_at.clone().into_option().unwrap();
+    let match_req = pb::ProvidePasswordRequest {
+        id: never.id.clone(),
+        password: CANARY.into(),
+        expected_updated_at: Some(first_stamp).into(),
+        ..Default::default()
+    };
+    call!(app, "ProvidePassword", match_req, ProvidePasswordResponse).unwrap();
+
+    let mut stale_req = pb::ProvidePasswordRequest { id: never.id.clone(), password: CANARY.into(), ..Default::default() };
+    let _ = stale_req.expected_updated_at.get_or_insert_default();
+    assert_eq!(refusal(call!(app, "ProvidePassword", stale_req, ProvidePasswordResponse)).0, "failed_precondition");
+    let stale_json = format!(r#"{{"id":"{}","password":"YQ==","expectedUpdatedAt":"1970-01-01T00:00:00Z"}}"#, never.id);
+    assert_eq!(detail_code(&host, "ProvidePassword", &stale_json).await, "database.connection_changed");
+
+    let untagged = pb::ProvidePasswordRequest { id: never.id.clone(), password: CANARY.into(), ..Default::default() };
+    call!(app, "ProvidePassword", untagged, ProvidePasswordResponse).unwrap();
+    host.stop().await;
+}
+
 #[path = "database_rpc_catalog.rs"]
 mod catalog;
 #[path = "database_rpc_list.rs"]

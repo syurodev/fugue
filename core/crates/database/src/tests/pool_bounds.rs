@@ -46,7 +46,7 @@ async fn rule6_held_secrets_keeps_taken_provided_password_until_pool_closes_or_l
     d.save_mode = Some(SaveMode::Never);
     let c = f.save(d, "").await.unwrap();
 
-    f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Default::default() }).await.unwrap();
+    f.db.provide_secret(&c.id, "", Secrets { password: secret(CANARY), ..Default::default() }, None).await.unwrap();
     let lease = f.db.acquire(&c.id, "").await.unwrap();
     // `take_provided` removed it from `memory`, yet `held_secrets` must still report it while the pool lives.
     assert!(f.db.memory.waiting() == 0, "provided password was taken from memory");
