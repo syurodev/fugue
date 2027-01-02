@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::export::{resolve_export_path, ExportGrant, ExportGrantInput};
 use crate::model::Engine;
 use crate::service::{locked, Database};
+use crate::session::owner::ClosedOwners;
 use crate::session::session_unimplemented;
 
 /// How long a save-dialog export grant remains valid.
@@ -30,9 +31,21 @@ pub(crate) struct StoredGrant {
     pub(crate) overwrite_allowed: bool,
 }
 
+pub(crate) enum AddGrant {
+    Added,
+    Full,
+    OwnerClosed,
+}
+
+#[derive(Default)]
+struct GrantsSync {
+    map: HashMap<[u8; 32], StoredGrant>,
+    closed_owners: ClosedOwners,
+}
+
 #[derive(Default)]
 pub(crate) struct ExportGrants {
-    map: Mutex<HashMap<[u8; 32], StoredGrant>>,
+    sync: Mutex<GrantsSync>,
 }
 
 fn token_key(token: &str) -> [u8; 32] {
@@ -66,14 +79,17 @@ fn hex_encode(bytes: &[u8]) -> String {
 }
 
 impl ExportGrants {
-    pub(crate) fn add(&self, key: [u8; 32], grant: StoredGrant, now: SystemTime) -> bool {
-        let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
-        map.retain(|_, old| now < old.expires);
-        if map.len() >= MAX_EXPORT_GRANTS {
-            return false;
+    pub(crate) fn add(&self, key: [u8; 32], grant: StoredGrant, now: SystemTime) -> AddGrant {
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        if sync.closed_owners.contains(&grant.owner) {
+            return AddGrant::OwnerClosed;
         }
-        map.insert(key, grant);
-        true
+        sync.map.retain(|_, old| now < old.expires);
+        if sync.map.len() >= MAX_EXPORT_GRANTS {
+            return AddGrant::Full;
+        }
+        sync.map.insert(key, grant);
+        AddGrant::Added
     }
 
     /// Removes and returns the grant if it exists, has not expired, and matches `owner`,
@@ -87,31 +103,33 @@ impl ExportGrants {
         now: SystemTime,
     ) -> Result<StoredGrant, Error> {
         let key = token_key(token);
-        let mut map = self.map.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(g) = map.get(&key) else {
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(g) = sync.map.get(&key) else {
             return Err(err_grant_invalid());
         };
         if now >= g.expires {
-            map.remove(&key);
+            sync.map.remove(&key);
             return Err(err_grant_invalid());
         }
         if !same_text(&g.owner, owner) || !same_text(&g.session_id, session_id) || !same_text(&g.workspace_id, workspace_id) {
             return Err(err_grant_invalid());
         }
-        map.remove(&key).ok_or_else(err_grant_invalid)
+        sync.map.remove(&key).ok_or_else(err_grant_invalid)
     }
 
     pub(crate) fn remove_owner(&self, owner: &str) {
-        self.map.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, g| g.owner != owner);
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        sync.closed_owners.insert(owner);
+        sync.map.retain(|_, g| g.owner != owner);
     }
 
     pub(crate) fn clear(&self) {
-        self.map.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.sync.lock().unwrap_or_else(PoisonError::into_inner).map.clear();
     }
 
     #[cfg(test)]
     pub(crate) fn live_count(&self) -> usize {
-        self.map.lock().unwrap_or_else(PoisonError::into_inner).len()
+        self.sync.lock().unwrap_or_else(PoisonError::into_inner).map.len()
     }
 }
 
@@ -147,10 +165,11 @@ impl Database {
             overwrite_allowed: input.overwrite_allowed,
         };
         let key = token_key(&token);
-        let stored_ok = self.parts.vault.with_unlocked(&epoch, || Ok(self.grants.add(key, stored, now))).map_err(|_| locked())?;
-        if !stored_ok {
-            return Err(Error::new(Code::FailedPrecondition, "too many export grants are waiting"));
+        let added = self.parts.vault.with_unlocked(&epoch, || Ok(self.grants.add(key, stored, now))).map_err(|_| locked())?;
+        match added {
+            AddGrant::Added => Ok(ExportGrant { token, expires_at, exists }),
+            AddGrant::OwnerClosed => Err(Error::new(Code::Unavailable, "the connection is closed")),
+            AddGrant::Full => Err(Error::new(Code::FailedPrecondition, "too many export grants are waiting")),
         }
-        Ok(ExportGrant { token, expires_at, exists })
     }
 }

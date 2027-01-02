@@ -76,6 +76,7 @@ mod session_export_stop;
 mod session_fixes;
 mod session_idle_close;
 mod session_owner;
+mod session_owner_cancel;
 mod session_paging;
 mod session_paging_review;
 mod session_paging_tx;

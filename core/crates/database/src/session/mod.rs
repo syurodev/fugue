@@ -13,6 +13,7 @@ mod cursor;
 mod cursor_batch;
 mod export;
 mod export_ro;
+pub(crate) mod owner;
 mod registry;
 mod run;
 mod run_stmt;

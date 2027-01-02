@@ -119,11 +119,10 @@ impl Database {
         if owner.is_empty() || self.require_unlocked().is_err() {
             return;
         }
-        let Some(handle) = self.sessions.get_live(session_id, self.parts.clock.now()) else { return };
-        if handle.workspace_id != workspace_id {
+        let Some(conn_id) = self.sessions.orphaned_conn_id(session_id, workspace_id, owner, self.parts.clock.now()) else {
             return;
-        }
-        if self.check_session_conn_visible(&handle.conn_id, workspace_id).await.is_err() {
+        };
+        if self.check_session_conn_visible(&conn_id, workspace_id).await.is_err() {
             return;
         }
         let _ = self.sessions.reclaim(session_id, workspace_id, owner, self.parts.clock.now());

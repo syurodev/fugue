@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
-use super::{started, Client, Host, DEADLINE};
+use super::{started, Client, DEADLINE};
 
 const CANCEL_CODE: u32 = 80877102;
 const WAIT: Duration = Duration::from_secs(5);
@@ -156,6 +156,19 @@ async fn handle_conn(mut s: tokio::net::TcpStream, sig: Arc<Signals>) {
                 write_frame(&mut s, b'D', &row).await;
                 write_frame(&mut s, b'C', b"SELECT 1\0").await;
             }
+            b'Q' => {
+                let mut desc = vec![0, 1];
+                desc.extend_from_slice(b"datname\0");
+                desc.extend_from_slice(&[0; 6]);
+                desc.extend_from_slice(&25u32.to_be_bytes());
+                desc.extend_from_slice(&[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0]);
+                write_frame(&mut s, b'T', &desc).await;
+                let mut row = vec![0, 1, 0, 0, 0, 3];
+                row.extend_from_slice(b"app");
+                write_frame(&mut s, b'D', &row).await;
+                write_frame(&mut s, b'C', b"SELECT 1\0").await;
+                write_frame(&mut s, b'Z', &[tx_status]).await;
+            }
             b'S' => write_frame(&mut s, b'Z', &[tx_status]).await,
             _ => {}
         }
@@ -222,16 +235,6 @@ async fn tx_state(client: &Client, sid: &str) -> Result<pb::TransactionStateResp
     db_call!(client, "TransactionState", pb::TransactionStateRequest { session_id: sid.to_owned(), ..Default::default() }).await
 }
 
-async fn wait_for_clients(host: &Host, want: u32) {
-    tokio::time::timeout(WAIT, async {
-        while host.core.state.client_counts().total > want {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn drop_socket_then_grace_ends_terminates_session_and_drops_grants() {
     let (host, owner) = started().await;
@@ -252,7 +255,7 @@ async fn drop_socket_then_grace_ends_terminates_session_and_drops_grants() {
     tokio::pin!(term);
     term.as_mut().enable();
     drop(owner);
-    wait_for_clients(&host, 0).await;
+    host.wait_closed_hooks(1, WAIT).await;
 
     host.clock.advance(SESSION_ORPHAN_GRACE + Duration::from_secs(1));
     tokio::time::timeout(WAIT, term).await.unwrap();
@@ -271,7 +274,7 @@ async fn reconnect_inside_grace_keeps_transaction_and_survives_grace() {
     run_sql(&owner, &sid, "BEGIN").await.unwrap();
 
     drop(owner);
-    wait_for_clients(&host, 0).await;
+    host.wait_closed_hooks(1, WAIT).await;
     host.clock.advance(HALF_GRACE);
 
     let reclaimed = host.app().await;
@@ -305,14 +308,25 @@ async fn running_statement_at_socket_drop_is_canceled_and_reclaimable() {
     tokio::time::timeout(WAIT, qs).await.unwrap();
     task.abort();
     let _ = task.await;
-    wait_for_clients(&host, 0).await;
+    host.wait_closed_hooks(1, WAIT).await;
 
     tokio::time::timeout(WAIT, cs).await.unwrap();
     assert!(pg.sig.saw_cancel.load(Ordering::Acquire));
 
     let next = host.app().await;
     assert!(tx_state(&next, &sid).await.unwrap().state.into_option().unwrap().open);
-    assert!(run_sql(&next, &sid, "SELECT 1").await.unwrap().results[0].error.as_option().is_none());
+    let ran = tokio::time::timeout(WAIT, async {
+        loop {
+            match run_sql(&next, &sid, "SELECT 1").await {
+                Ok(res) => return res,
+                Err(err) if err.code == "failed_precondition" => tokio::time::sleep(Duration::from_millis(10)).await,
+                Err(err) => panic!("unexpected error after cancel: {err:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert!(ran.results[0].error.as_option().is_none());
     host.stop().await;
 }
 
@@ -325,7 +339,7 @@ async fn second_connection_cannot_steal_from_live_owner() {
     let other = host.app().await;
     assert!(!tx_state(&other, &sid).await.unwrap().state.into_option().unwrap().open);
     drop(other);
-    wait_for_clients(&host, 1).await;
+    host.wait_closed_hooks(1, WAIT).await;
 
     host.clock.advance(SESSION_ORPHAN_GRACE * 2);
     assert!(run_sql(&owner, &sid, "SELECT 1").await.unwrap().results[0].error.as_option().is_none());
@@ -340,7 +354,8 @@ async fn drop_socket_during_open_session_leaves_no_session() {
     let conn_id = save_conn(&owner, "drop-open", pg.addr.port()).await;
     // Warm the pool first so we only pause and measure the session's dedicated connection.
     let list_req = pb::ListDatabasesRequest { id: conn_id.clone(), ..Default::default() };
-    let _: Result<pb::ListDatabasesResponse, _> = db_call!(&owner, "ListDatabases", list_req).await;
+    let listed: pb::ListDatabasesResponse = db_call!(&owner, "ListDatabases", list_req).await.unwrap();
+    assert!(!listed.databases.is_empty(), "pool warm-up must succeed");
     let baseline = pg.sig.live_conns.load(Ordering::Acquire);
     pg.sig.pause_startup.store(true, Ordering::Release);
 
@@ -354,7 +369,7 @@ async fn drop_socket_during_open_session_leaves_no_session() {
     tokio::time::timeout(WAIT, seen).await.unwrap();
     opening.abort();
     let _ = opening.await;
-    wait_for_clients(&host, 0).await;
+    host.wait_closed_hooks(1, WAIT).await;
 
     pg.sig.release_startup.notify_waiters();
     host.clock.advance(SESSION_ORPHAN_GRACE + Duration::from_secs(1));

@@ -93,6 +93,8 @@ pub(super) struct Host {
     dir: PathBuf,
     pub(super) core: Arc<Core>,
     pub(super) clock: Arc<FakeClock>,
+    closed_hooks: Arc<AtomicU64>,
+    closed_notify: Arc<tokio::sync::Notify>,
     socket: PathBuf,
     /// Every method the host under test routes.
     procedures: Vec<String>,
@@ -279,9 +281,33 @@ impl Host {
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();
-        let hooks = HostHooks::for_core(&core);
+        let closed_hooks = Arc::new(AtomicU64::new(0));
+        let closed_notify = Arc::new(tokio::sync::Notify::new());
+        let (counted, woken) = (Arc::clone(&closed_hooks), Arc::clone(&closed_notify));
+        let hooks = Arc::new(HostHooks::for_core(&core).on_closed(move |_| {
+            counted.fetch_add(1, Ordering::Release);
+            woken.notify_waiters();
+        }));
         let server = tokio::spawn(async move { bound.serve(router, shutdown_seen, hooks).await.unwrap() });
-        Self { dir, core, clock: fake_clock, socket, procedures, shutdown, server: Some(server), work_items }
+        Self { dir, core, clock: fake_clock, closed_hooks, closed_notify, socket, procedures, shutdown, server: Some(server), work_items }
+    }
+
+    /// Waits until at least `want` connections have finished all `HostHooks::on_closed` listeners,
+    /// including `database.connection_closed`.
+    pub(super) async fn wait_closed_hooks(&self, want: u64, timeout: Duration) {
+        tokio::time::timeout(timeout, async {
+            loop {
+                let notified = self.closed_notify.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if self.closed_hooks.load(Ordering::Acquire) >= want {
+                    return;
+                }
+                notified.await;
+            }
+        })
+        .await
+        .unwrap();
     }
 
     pub(super) fn path(&self, relative: &str) -> PathBuf {

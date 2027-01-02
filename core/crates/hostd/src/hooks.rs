@@ -24,14 +24,12 @@ impl HostHooks {
     }
 
     /// Hooks wired for a serving host: releases workspace state and orphans database sessions.
-    pub(crate) fn for_core(core: &Arc<crate::services::Core>) -> Arc<Self> {
+    pub(crate) fn for_core(core: &Arc<crate::services::Core>) -> Self {
         let workspaces = Arc::clone(&core.workspaces);
         let database = Arc::clone(&core.database);
-        Arc::new(
-            Self::new(Arc::clone(&core.state), Arc::clone(&core.logger))
-                .on_closed(move |id| workspaces.connection_closed(id))
-                .on_closed(move |id| database.connection_closed(&id.0.to_string())),
-        )
+        Self::new(Arc::clone(&core.state), Arc::clone(&core.logger))
+            .on_closed(move |id| workspaces.connection_closed(id))
+            .on_closed(move |id| database.connection_closed(&id.0.to_string()))
     }
 
     /// Also tells `closed` of each connection that closes.

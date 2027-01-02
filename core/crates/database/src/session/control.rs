@@ -110,7 +110,9 @@ impl<'a> RunControl<'a> {
                     let _ = reply.send(Ok(true));
                 }
                 SessionCmd::Orphan => {
-                    self.canceled = true;
+                    if policy == CancelPolicy::WireCancel {
+                        self.canceled = true;
+                    }
                 }
                 SessionCmd::Close { ack } => {
                     if let Some(ack) = ack {
@@ -142,6 +144,7 @@ fn handle_running_cmd(
     cmd_closed: &mut bool,
     close_acks: &mut Vec<oneshot::Sender<()>>,
     closing: &mut bool,
+    policy: CancelPolicy,
 ) -> bool {
     match cmd {
         Some(SessionCmd::RunQuery { reply, .. }) => {
@@ -164,7 +167,7 @@ fn handle_running_cmd(
             let _ = reply.send(Ok(true));
             true
         }
-        Some(SessionCmd::Orphan) => true,
+        Some(SessionCmd::Orphan) => policy == CancelPolicy::WireCancel,
         Some(SessionCmd::Close { ack }) => {
             if let Some(ack) = ack {
                 close_acks.push(ack);
@@ -201,7 +204,7 @@ where
         tokio::select! {
             out = &mut pinned => return Some(out),
             cmd = cmd_rx.recv(), if !cmd_closed => {
-                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing) {
+                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing, CancelPolicy::WireCancel) {
                     ctrl.trigger_wire_cancel(target);
                     return None;
                 }
@@ -258,7 +261,7 @@ where
                 return DriveOutcome::Done(out);
             }
             cmd = cmd_rx.recv(), if !cmd_closed => {
-                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing) && cancel_or_abort(ctrl) {
+                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing, policy) && cancel_or_abort(ctrl) {
                     return DriveOutcome::CanceledBeforeStart;
                 }
             }
