@@ -4,8 +4,8 @@
 //! The frame says what to watch (`watch`), looks for a slot for each new request (`unplaced`) and hands a request to
 //! its screen (`take`). The request then stays known (`shown`) while the screen's page holds it. One the user is to be
 //! asked about first (`ask`) stays here for the view that asks (`asking`): that view answers with `accept` or
-//! `decline`, until the request runs out. Whether a question on screen stops the expiry is FUG-515's to decide.
-//! Nothing of a request is logged.
+//! `decline`. While its question is on screen (`on_screen`) it does not run out; it goes on a lock, a move to another
+//! workspace, the end of its session or a newer request for its screen and target. Nothing of a request is logged.
 //!
 //! With two windows on one workspace the host sends a request to the one whose watch is newest, which need not be the
 //! one the user is in.
@@ -223,13 +223,25 @@ impl AgentStore {
 
     /// The requests that wait for a yes or a no of the user, and why: the view that asks answers each with `accept`
     /// or `decline`.
-    pub fn asking(&self) -> impl Iterator<Item = (&AgentRequest, AskReason)> {
+    pub fn asking(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, AskReason)> {
         self.requests.asking()
     }
 
     pub fn ask(&mut self, request_id: &str, reason: AskReason, cx: &mut Context<Self>) {
         if self.requests.ask(request_id, reason) {
             cx.notify();
+        }
+    }
+
+    /// The questions of `request_ids` are drawn now, and no others: those wait for the user. One that left the screen
+    /// after its time ran out is dropped.
+    pub fn on_screen(&mut self, request_ids: &[String], cx: &mut Context<Self>) {
+        if self.requests.set_on_screen(request_ids) {
+            let now = self.now_ms(cx);
+            if self.requests.expire(now) {
+                cx.notify();
+            }
+            self.arm(cx);
         }
     }
 
@@ -305,6 +317,13 @@ impl AgentStore {
         self.vault.read(cx).state().epoch()
     }
 
+    /// A made-up request as the link hands one out, for the demo: a store with a host takes none.
+    pub fn demo_request(&mut self, request: AgentRequest, cx: &mut Context<Self>) {
+        if self.host.is_none() {
+            self.apply(AgentUpdate::Request { owner: self.key.raw(), request: Box::new(request) }, cx);
+        }
+    }
+
     /// A request as the link hands it out, for the tests of the app.
     #[cfg(any(test, feature = "test-support"))]
     pub fn report(&mut self, request: AgentRequest, cx: &mut Context<Self>) {
@@ -324,6 +343,22 @@ impl AgentStore {
         let result = Err(fugue_hostlink::RpcFailure { code: "not_found".to_owned() });
         let (request_id, asked_in) = (request_id.to_owned(), self.epoch(cx));
         self.apply(AgentUpdate::Got { owner: self.key.raw(), request_id, asked_in, result }, cx);
+    }
+
+    /// Keeps the mutes this store sends from now on, for a window on a demo store: it has no link to send them to.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn keep_mutes(&mut self) -> impl FnMut() -> Vec<String> {
+        let (handle, mut sent) = Handle::watched();
+        self.host = Some(handle);
+        move || {
+            let mut mutes = Vec::new();
+            while let Ok(command) = sent.try_recv() {
+                if let Command::Agent(AgentCommand::Mute { session_id, screen, .. }) = command {
+                    mutes.push(format!("{session_id} {screen}"));
+                }
+            }
+            mutes
+        }
     }
 
     /// Reads time from the test's own clock, so an expiry is reached by advancing it.

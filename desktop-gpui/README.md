@@ -2316,15 +2316,19 @@ a temporary demo window that is not committed (no screen uses the field yet):
 An agent's session can ask the app to open a screen, fill a form or offer an action. The app saves, deletes and runs
 nothing by itself. This part serves every module.
 
-**To let an agent open a module's screens**:
+**To let an agent open a module's screens** (`fugue-app/src/agent_demo.rs` is a made-up module that does all of it):
 
 1. Implement `fugue_store::AgentScreen` for the view of the module's slot: `IDS` (the screens' ids in the host's
-   registry), `SLOT`, `show` (`request.screen` says which), `holds_unsaved`, `lock`, `showing` (the id of the request
-   whose page the view still holds, which a banner names), and `saved` where the module can say the old value of a
-   field. A draft an agent filled that the user has not saved counts as unsaved. `holds_unsaved` is asked before the
-   slot goes to the request's workspace.
-2. Add one line to `table` in `fugue-app/src/agent_screens.rs`. A test fails when an id is registered twice.
-3. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
+   registry), `SLOT`, `show`, `holds_unsaved`, `lock`, `showing`, and `saved` where the module can say the saved value
+   of a field. `show` is handed an `AgentFill`: fill the form from `request().draft`, keep the fill and give it back from
+   `showing` while the view holds that page (`request().screen` says which screen). A draft an agent filled that the user
+   has not saved counts as unsaved. `holds_unsaved` is asked before the slot goes to the request's workspace.
+2. In the form: mark every field the agent filled (`ui_kit::FormField::filled_by_agent` or `ui_kit::agent_marker`, while
+   `AgentFill::is_agents`), call `AgentFill::edited` on each change of a value, and draw `ui_kit::secret_note` under a
+   secret field with the place by the form's values now. Nothing makes the compiler ask for the mark: a review does.
+3. On Save, clear the stored secret when `AgentFill::drops_secret` says so.
+4. Add one line to `table` in `fugue-app/src/agent_screens.rs`. A test fails when an id is registered twice.
+5. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 
 With `load` on click, before the click nothing is read that reaches another machine and the item is not opened. A module
 may read its own list from the Fugue host, and restore from it what the user already had open (a tab, for one).
@@ -2341,8 +2345,9 @@ No module has a screen yet, so the table is empty.
   wins, one that ran out is dropped, a move to another workspace (also one made with no connection) drops what was for
   the one left, and a vault lock drops everything, an answer still on its way to a card's read included. The request a
   screen was given stays known, whole (`shown`), while the module's view reports it (`showing`), with its slot open or
-  closed. It also goes when the screen gets another, the vault changes or a session that was in a slot is gone. A banner reads `AppFrame::agent_shown` when it draws and stores nothing; dismissing it
-  only marks the request (`dismissed`), since the page may still hold the form.
+  closed. It also goes when the screen gets another, the vault changes or a session that was in a slot is gone. A banner
+  reads `AppFrame::agent_shown` when it draws and stores nothing; dismissing it only marks the request (`dismissed`),
+  since the page may still hold the form.
 - **Frame**: the window watches the workspace of the active slot's draft, else of the session the person is on or left
   last, else the one in view. The watch is open also with no screen, so that an agent is told "not supported" and not
   "no window". Behind the vault gate, and until the saved layout has been read or the read has failed, nothing is
@@ -2360,8 +2365,39 @@ No module has a screen yet, so the table is empty.
 - **Two windows on one workspace**: the host sends a request to the window whose watch is newest, which need not be the
   one the user is in.
 - **A yes first**: unsaved work, or a draft for a saved item the session did not open itself, is never written over. The
-  request then stays in `AgentStore::asking`, with its reasons (both when both hold), for the view that asks
-  (FUG-515), which answers with `accept` or `decline`. Whether a question on screen stops the expiry is for FUG-515 to decide.
+  request then stays in `AgentStore::asking`, with its reasons (both when both hold), until the question the frame
+  draws is answered (`accept` or `decline`, below).
 - **Action cards**: this client draws an action entry read only, so `AgentStore::open_request` (by `GetRequest`) is not
   wired to a card yet. What it reads opens as a press does: it takes the keyboard, and the active slot when the grid is
   full. A request that no longer waits is said as gone.
+
+## What the user sees when an agent opens or fills a screen (FUG-515)
+
+The frame draws it above the body of the slot (`fugue-app/src/agent_notices.rs`), so a module writes nothing for it and
+the form is never covered. The drawing parts are in `ui-kit` and know nothing of agents (`Banner`, `change_table`,
+`agent_marker`, `secret_note`, `warning_line`); the rules are pure and in `fugue-store` (`agent_fill.rs`,
+`agent_words.rs`).
+
+- **Banner**: "<session> opened this." or "<session> filled this form. Check it before you save." The session label,
+  which the host makes, is the only thing in a frame that did not come from the app: the request's title, labels and
+  values are in no sentence. Dismiss hides it and keeps the record. A draft for a saved item has "Show changes".
+- **Question**: asked when the store says a yes is needed. It takes no focus and is not modal. "Replace" or "Open" gives
+  the request to its screen; "Keep mine" drops it and mutes that screen and target for the session. Nothing is filled
+  before the yes. The oldest question of a slot is asked first.
+- **Presses**: each question's buttons are its own request's, so a press that began on the question before answers
+  nothing, and one within `MOVE_GUARD` of a question appearing is ignored.
+- **Expiry**: the host's 30 s is for delivery. A question that is on screen waits for its answer; once answered the
+  request has 30 s to reach its screen. One whose slot is not drawn (maximized away, closed, behind the gate) runs out as
+  any request does, so a question hidden after its time is gone at once.
+- **Changes**: the fields whose value is still the agent's and differs from the saved one, with "not known" where the
+  module gives no saved value. A field that says where the secret is sent, or whom the app trusts, comes first and says
+  so in words. A list field is one field, one line per attribute.
+- **The secret**: it is dropped on Save when an endpoint or trust anchor field still has the agent's value, that value
+  differs from the saved one (or the saved one is not known) and no new secret was typed. The frames say so.
+- **Values** are untrusted: one line each, control, bidi and invisible characters written as codes, cut with the cut
+  shown (`ui_kit::one_line`, the rule of the data grid's cells). A module's own inputs show what they hold.
+- **Motion**: both unfold and fold with the kit (`fold`), are final at once with reduced motion or a window behind, and
+  what is leaving takes no press and no key.
+
+**Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
+`saved`, `both`, `changes`, `long`, `hostile` or `narrow`; `FUGUE_DEMO_SCALE=1.5` for large text.

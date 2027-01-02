@@ -95,7 +95,65 @@ fn one_that_asks_keeps_its_reason_until_it_is_answered() {
     let agreed: Vec<AskReason> = held.waiting().map(|(_, agreed, _)| agreed).collect();
     assert_eq!(agreed, [AskReason { unsaved: true, saved_item: true }]);
     assert!(held.ask("a", unsaved));
-    assert!(!held.accept("a", 100), "a yes that comes too late shows nothing");
+    // The first yes gave it the time to reach its screen.
+    assert!(!held.accept("a", ANSWERED_MS), "a yes that comes too late shows nothing");
+}
+
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+
+#[test]
+fn a_question_on_screen_waits_for_its_answer_and_one_off_screen_runs_out() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("seen", "one", "1", 100), false, 0));
+    assert!(held.add(request("unseen", "two", "1", 100), false, 0));
+    assert!(held.ask("seen", UNSAVED) && held.ask("unseen", UNSAVED));
+    assert!(held.set_on_screen(&["seen".to_owned()]));
+    assert!(!held.set_on_screen(&["seen".to_owned()]), "nothing changed");
+    assert_eq!(held.next_expiry(), Some(100), "that of the one not seen");
+    assert!(held.expire(1_000_000));
+    assert_eq!((ids(&held), held.next_expiry()), (vec!["seen"], None));
+    // The yes works however late, and the request then has its time to reach the screen.
+    assert!(held.accept("seen", 1_000_000));
+    assert_eq!(held.next_expiry(), Some(1_000_000 + ANSWERED_MS));
+    assert_eq!(held.take("seen", 1_000_000 + ANSWERED_MS - 1).map(|request| request.request_id.clone()), Some("seen".to_owned()));
+}
+
+#[test]
+fn a_question_that_leaves_the_screen_after_its_time_is_gone() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("a", "one", "1", 100), false, 0));
+    assert!(held.ask("a", UNSAVED));
+    assert!(held.set_on_screen(&["a".to_owned()]));
+    assert!(held.take("a", 500).is_some(), "a no works too");
+    assert!(held.add(request("b", "one", "1", 100), false, 0));
+    assert!(held.ask("b", UNSAVED));
+    assert!(held.set_on_screen(&["b".to_owned()]));
+    assert!(held.set_on_screen(&[]));
+    assert!(held.expire(100));
+    assert!(ids(&held).is_empty());
+}
+
+#[test]
+fn only_a_request_that_asks_can_be_on_screen() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("a", "one", "1", 100), false, 0));
+    assert!(!held.set_on_screen(&["a".to_owned()]));
+    assert!(held.expire(100), "one that only waits for its slot runs out");
+}
+
+#[test]
+fn a_newer_one_replaces_a_question_and_the_bound_spares_the_one_on_screen() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("a", "one", "1", 100), false, 0));
+    assert!(held.ask("a", UNSAVED));
+    assert!(held.set_on_screen(&["a".to_owned()]));
+    for n in 0..MAX_HELD {
+        assert!(held.add(request(&n.to_string(), "two", &n.to_string(), 100), false, 0));
+    }
+    assert!(ids(&held).contains(&"a") && !ids(&held).contains(&"0"), "{:?}", ids(&held));
+    assert!(held.add(request("newer", "one", "1", 100), false, 0));
+    assert!(!ids(&held).contains(&"a"));
+    assert_eq!(held.asking().count(), 0);
 }
 
 #[test]
