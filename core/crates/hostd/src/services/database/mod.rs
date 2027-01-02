@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use fugue_database::{Answer, Database, Host, Parts, HISTORY_PRUNE_EVERY};
-use fugue_platform::clock::{Clock, SystemClock};
+use fugue_platform::clock::Clock;
 use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_platform::redact::Secret;
@@ -85,8 +85,8 @@ pub(crate) fn open(
     mask: Arc<dyn Masker>,
     ssh: Arc<crate::services::ssh::SshConfigs>,
     home: PathBuf,
+    clock: Arc<dyn Clock>,
 ) -> Arc<Database> {
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let random: Arc<dyn fugue_platform::ids::Random> = Arc::new(OsRandom);
     let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::clone(&random)));
     let secrets = SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids.clone());
@@ -229,17 +229,17 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("CompletionSnapshot", std::convert::identity::<pb::CompletionSnapshotRequest>, cat::completion_snapshot)?
         .add("ListHistory", std::convert::identity::<pb::ListHistoryRequest>, c::list_history)?
         .add("ClearHistory", std::convert::identity::<pb::ClearHistoryRequest>, c::clear_history)?
-        .add("OpenSession", std::convert::identity::<pb::OpenSessionRequest>, q::open_session)?
+        .add_with_conn("OpenSession", q::open_session)?
         .add("CloseSession", std::convert::identity::<pb::CloseSessionRequest>, q::close_session)?
-        .add("RunQuery", std::convert::identity::<pb::RunQueryRequest>, q::run_query)?
-        .add("FetchPage", std::convert::identity::<pb::FetchPageRequest>, q::fetch_page)?
-        .add("FetchCell", std::convert::identity::<pb::FetchCellRequest>, q::fetch_cell)?
-        .add("CancelQuery", std::convert::identity::<pb::CancelQueryRequest>, q::cancel_query)?
-        .add("TransactionState", std::convert::identity::<pb::TransactionStateRequest>, q::transaction_state)?
-        .add("Commit", std::convert::identity::<pb::CommitRequest>, q::commit)?
-        .add("Rollback", std::convert::identity::<pb::RollbackRequest>, q::rollback)?
-        .add("BrowseTable", std::convert::identity::<pb::BrowseTableRequest>, q::browse_table)?
-        .add("CountRows", std::convert::identity::<pb::CountRowsRequest>, q::count_rows)?
+        .add_with_conn("RunQuery", q::run_query)?
+        .add_with_conn("FetchPage", q::fetch_page)?
+        .add_with_conn("FetchCell", q::fetch_cell)?
+        .add_with_conn("CancelQuery", q::cancel_query)?
+        .add_with_conn("TransactionState", q::transaction_state)?
+        .add_with_conn("Commit", q::commit)?
+        .add_with_conn("Rollback", q::rollback)?
+        .add_with_conn("BrowseTable", q::browse_table)?
+        .add_with_conn("CountRows", q::count_rows)?
         .add_with_conn("RegisterExportGrant", q::register_export_grant)?
         .add_with_conn("ExportResult", q::export_result)?;
     let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));
@@ -260,6 +260,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Weak;
 
+    use fugue_platform::clock::SystemClock;
     use fugue_platform::ids::Sequence;
     use fugue_vault::KeyringStore;
 
@@ -352,7 +353,7 @@ mod tests {
         let hub = crate::events::EventHub::new("test-incarnation".to_owned());
         let ssh =
             crate::services::ssh::open(crate::services::ssh::Ports::host(&store, &vault, &hub, &logger, Arc::clone(&mask), &[])).unwrap();
-        let database = open(&store, &vault, &logger, Arc::clone(&mask), ssh, dir.clone());
+        let database = open(&store, &vault, &logger, Arc::clone(&mask), ssh, dir.clone(), Arc::new(SystemClock));
         database.parse_url("postgres://app:zq7-held-value-4471@db.example/shop").await.unwrap();
         // As many other values as there are places.
         for i in 0..256 {

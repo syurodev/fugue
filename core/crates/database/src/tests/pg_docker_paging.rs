@@ -166,7 +166,7 @@ pub(super) async fn run_paging_suite(f: &Fixture, s1: &str, s2: &str) {
         caller_cancel.cancel();
         let (reply, done) = oneshot::channel();
         let cmd = SessionCmd::FetchPage { query_id: kept.query_id.clone(), page_rows: departed_rows, caller_cancel, reply };
-        assert!(f.db.sessions.get(s1).unwrap().tx.send(cmd).is_ok());
+        assert!(f.db.sessions.get_live(s1, f.clock_now()).unwrap().tx.send(cmd).is_ok());
         let _ = done.await.unwrap();
     }
     let next = f.db.fetch_page(s1, "", &kept.query_id, 2).await.unwrap();

@@ -132,6 +132,7 @@ where
                 Some(SessionCmd::CancelQuery { reply }) => {
                     let _ = reply.send(Ok(false));
                 }
+                Some(SessionCmd::Orphan) => {}
                 Some(SessionCmd::RunQuery { reply, .. }) => {
                     let _ = reply.send(Err(busy_err()));
                 }

@@ -16,7 +16,9 @@ use crate::session::cells::CellStore;
 use crate::session::cursor::OpenCursor;
 use crate::session::run::{run_statements, ActiveRun};
 use crate::session::tx::{close_cursor, fetch_page_from_cursor, run_tx_verb, CloseFor};
-use crate::session::{session_not_found, SessionCmd, Sessions, TxAtomic, CURSOR_IDLE_TIMEOUT, SESSION_IDLE_POLL, SESSION_IDLE_TIMEOUT};
+use crate::session::{
+    session_not_found, SessionCmd, Sessions, TxAtomic, CURSOR_IDLE_TIMEOUT, SESSION_IDLE_POLL, SESSION_IDLE_TIMEOUT, SESSION_ORPHAN_POLL,
+};
 use crate::transport::DbStream;
 
 pub(super) struct SessionActor {
@@ -143,7 +145,9 @@ impl SessionActor {
             }
             SessionCmd::Commit { reply } => {
                 self.tx_state.set_running(true);
+                let _commit = crate::session::owner::CommitGuard::enter(&self.sessions, &self.session_id);
                 let out = run_tx_verb(self, "COMMIT").await;
+                drop(_commit);
                 self.finish_ddl_tx();
                 self.tx_state.update_status(self.state.tx_status);
                 self.tx_state.set_running(false);
@@ -162,6 +166,7 @@ impl SessionActor {
             SessionCmd::CancelQuery { reply } => {
                 let _ = reply.send(Ok(false));
             }
+            SessionCmd::Orphan => {}
             SessionCmd::Close { ack } => {
                 if let Some(ack) = ack {
                     self.close_acks.push(ack);
@@ -188,6 +193,12 @@ impl SessionActor {
                 break;
             }
             let mut wait = sess_deadline.duration_since(now).unwrap_or_default().min(SESSION_IDLE_POLL);
+            if let Some(orphan_deadline) = self.sessions.orphan_deadline(&self.session_id) {
+                if now >= orphan_deadline {
+                    break;
+                }
+                wait = wait.min(orphan_deadline.duration_since(now).unwrap_or_default()).min(SESSION_ORPHAN_POLL);
+            }
             if let Some(cur) = &self.cursor {
                 let cur_deadline = cur.last_used + CURSOR_IDLE_TIMEOUT;
                 if now >= cur_deadline {
@@ -248,6 +259,7 @@ impl SessionActor {
                 SessionCmd::CancelQuery { reply } => {
                     let _ = reply.send(Err(session_not_found()));
                 }
+                SessionCmd::Orphan => {}
                 SessionCmd::Close { ack } => {
                     if let Some(ack) = ack {
                         self.close_acks.push(ack);

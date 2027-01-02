@@ -205,7 +205,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "cannot determine the home directory; set HOME".to_string())?;
     let ssh = ssh::open(ssh::Ports::host(&store, &vault, &hub, &logger, transcripts.mask(), &env)).map_err(|e| format!("open ssh: {e}"))?;
-    let database = database::open(&store, &vault, &logger, transcripts.mask(), Arc::clone(&ssh), user_home.clone());
+    let database = database::open(&store, &vault, &logger, transcripts.mask(), Arc::clone(&ssh), user_home.clone(), Arc::new(SystemClock));
     let ports = accounts::Ports {
         state: Arc::clone(&state),
         hub: Arc::clone(&hub),
@@ -290,8 +290,7 @@ async fn run_daemon(cfg: Config, app_idle_grace: bool) -> Result<u8, String> {
     });
     let (router, work_items) = services::router(&core, &app_state, &env)?;
     database::keep_retention(&core.database, &core.vault, &logger, state.stream_end_rx());
-    let closed = Arc::clone(&core.workspaces);
-    let hooks = Arc::new(HostHooks::new(Arc::clone(&state), Arc::clone(&logger)).on_closed(move |id| closed.connection_closed(id)));
+    let hooks = Arc::new(HostHooks::for_core(&core));
     // The vendors stop as the drain starts: a request that waits for one ends with it.
     let (vendors, mut draining) = (Arc::clone(&core.vendors), state.stream_end_rx());
     tokio::spawn(async move {

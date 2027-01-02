@@ -292,10 +292,10 @@ impl Database {
         let lease = self.acquire(&handle.conn_id, &input.workspace_id).await?;
         let caller_cancel = CancellationToken::new();
         let _drop_guard = caller_cancel.clone().drop_guard();
-        let session_cancel = handle.session_cancel.clone();
+        let owner_cancel = handle.owner_cancel.clone();
         let (reply_tx, reply_rx) = oneshot::channel();
         self.sessions.tasks.spawn(async move {
-            let res = execute_count(lease, caller_cancel, session_cancel, sql, reservation).await;
+            let res = execute_count(lease, caller_cancel, owner_cancel, sql, reservation).await;
             let _ = reply_tx.send(res);
         });
         reply_rx.await.map_err(|_| Error::new(Code::Unavailable, "the count was closed"))?

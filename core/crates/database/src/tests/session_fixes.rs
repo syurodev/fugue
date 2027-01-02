@@ -91,16 +91,16 @@ async fn first_row_over_page_budget_is_kept_and_over_response_budget_is_cut() {
 #[tokio::test]
 async fn reservation_drop_after_vault_lock_does_not_decrement_new_epoch() {
     let f = Fixture::new().await;
-    let res_a = f.db.sessions.reserve("conn-1").unwrap();
+    let res_a = f.db.sessions.reserve("conn-1", "").unwrap();
     f.db.sessions.on_vault_lock();
-    let res_b = f.db.sessions.reserve("conn-1").unwrap();
+    let res_b = f.db.sessions.reserve("conn-1", "").unwrap();
     drop(res_a);
 
     let mut held = vec![res_b];
     for _ in 1..MAX_SESSIONS_PER_CONNECTION {
-        held.push(f.db.sessions.reserve("conn-1").unwrap());
+        held.push(f.db.sessions.reserve("conn-1", "").unwrap());
     }
-    assert_eq!(code(f.db.sessions.reserve("conn-1")), Code::DatabaseSessionLimit);
+    assert_eq!(code(f.db.sessions.reserve("conn-1", "")), Code::DatabaseSessionLimit);
     drop(held);
     f.db.close().await;
 }

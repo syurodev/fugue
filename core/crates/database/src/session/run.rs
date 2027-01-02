@@ -20,6 +20,7 @@ use crate::session::actor::SessionActor;
 use crate::session::control::{CancelPolicy, RunControl};
 use crate::session::cursor::RESPONSE_FIXED_RESERVE;
 use crate::session::cursor_batch::clamp_page_rows;
+use crate::session::owner::CommitGuard;
 use crate::session::run_stmt::{exec_portal, start_and_read};
 use crate::session::{warning_required, QueryResult, RunExtra, RunOutput, MAX_RUN_RESPONSE_BYTES};
 
@@ -235,6 +236,9 @@ async fn exec_one(
         return (res, stop);
     }
 
+    let is_commit = is_commit_stmt(st, actor.state.is_trusted());
+    let _commit = is_commit.then(|| CommitGuard::enter(&actor.sessions, &actor.session_id));
+    let policy = if is_commit { CancelPolicy::IgnoreCallerCancel } else { CancelPolicy::WireCancel };
     let mut reader = match start_and_read(
         actor,
         ctrl,
@@ -248,6 +252,7 @@ async fn exec_one(
         run_bytes,
         max_run_bytes,
         over_budget,
+        policy,
     )
     .await
     {
@@ -280,6 +285,10 @@ async fn exec_one(
     let failed = res.error.is_some();
     finish_record(actor, db, conn, st, history_sql, &mut res, started_at).await;
     (res, failed || ctrl.canceled || actor.closing)
+}
+
+fn is_commit_stmt(st: &Statement<'_>, trusted: bool) -> bool {
+    trusted && matches!(st.verb.as_str(), "COMMIT" | "END")
 }
 
 fn ends_chained_tx(st: &Statement<'_>) -> bool {
