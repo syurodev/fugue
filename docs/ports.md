@@ -2025,8 +2025,13 @@ Part 2a (`TestConnection` for PostgreSQL, direct and SSH-tunnelled):
     refused under `verify-full` and accepted under `verify-ca`; an IP host with a DNS-only SAN (no IP SAN)
     is refused under `verify-full`; a self-signed leaf with matching IP SAN loaded as the CA file
     (`openssl req -x509` style) is accepted under `verify-full`.
-  - Encrypted client private keys are refused with `database.file_invalid` (`TODO(FUG-672): decrypt
-    password-protected client private keys.`).
+  - Password-protected client private keys (`core/crates/database/src/tls/key.rs`, FUG-731) accept
+    encrypted PKCS#8 (`ENCRYPTED PRIVATE KEY`), legacy `Proc-Type: 4,ENCRYPTED` PEM (AES-128/192/256-CBC
+    for RSA and EC keys; other ciphers such as DES/3DES are refused with `database.file_invalid`), and
+    OpenSSH private keys. Decryption runs on a blocking thread via `russh` (PKCS#8 and OpenSSH) and
+    `aws-lc-rs` with `EVP_BytesToKey` MD5 (legacy PEM), decrypted key DER stays in `Zeroizing` storage
+    until dropped, certificate/key matching is verified via `CertifiedKey::keys_match`, and errors use
+    fixed messages with `database.file_invalid` (never key or password bytes).
 - A vault lock cancels running tests immediately, releases any open tunnel forward, and answers
   `failed_precondition` (`"vault is locked"`).
 - Stored secrets for `TestConnection` follow Go's `testSecrets` precedence: request secret, then matching
@@ -2071,9 +2076,10 @@ Part 2b (`TestConnection` for MySQL/MariaDB, direct and SSH-tunnelled):
   - An authentication timeout reports `Auth`, where Go reports `TCP`.
   - A failure reading the server greeting belongs to `Ssl` (when SSL is enabled) or `Auth` (when SSL is
     disabled), never to a step that already answered OK.
-  - A key password supplied with an unencrypted client key is ignored (Go fails); only a key that is
-    actually encrypted is refused with `database.file_invalid`. Stored key passwords are not read during
-    `TestConnection` until encrypted client key decryption is implemented.
+  - A key password supplied with an unencrypted client key is ignored (Go fails). Stored key passwords
+    follow the same precedence and `same_endpoint` guard as database passwords in `TestConnection`,
+    pools, sessions and agent tools; `agent_test` peeks `Slot::KeyPassword` without consuming a
+    one-time `SaveMode::Never` secret.
   - `TestConnection` reads a `ProvidePassword` secret without consuming it or extending its expiry, so a
     connect after a test still finds it (Go consumes it).
 

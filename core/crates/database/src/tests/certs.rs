@@ -260,7 +260,7 @@ fn confined_files_reject_missing_oversized_and_encrypted_keys() {
     c.ssl_mode = SslMode::Require;
     c.settings.ssl_cert_path = cert_p;
     c.settings.ssl_key_path = enc_key;
-    let err_enc = crate::tls::build_config_blocking(&c, Path::new("")).err().unwrap();
+    let err_enc = crate::tls::build_config_blocking(&c, Path::new(""), b"").err().unwrap();
     assert_eq!(err_enc.code(), Code::DatabaseFileInvalid);
 
     // Non-regular file (directory) refused.
@@ -275,7 +275,7 @@ fn confined_files_reject_missing_oversized_and_encrypted_keys() {
     c.settings.ssl_ca_path = ca_path;
     c.settings.ssl_cert_path = write_pem(&dir, "valid_cli.crt", &cli_pem);
     c.settings.ssl_key_path = write_pem(&dir, "valid_cli.key", &cli_key);
-    assert!(crate::tls::build_config_blocking(&c, Path::new("")).is_ok());
+    assert!(crate::tls::build_config_blocking(&c, Path::new(""), b"").is_ok());
 
     let _ = fs::remove_dir_all(&dir);
 }

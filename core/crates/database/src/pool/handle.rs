@@ -11,7 +11,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use crate::connect::{connect_message, connect_once, connect_once_with_tls, DbConn, FORWARD_ATTEMPTS};
+use crate::connect::{connect_message, connect_once, connect_once_with_tls, DbConn, OwnedSecrets, FORWARD_ATTEMPTS};
 use crate::memory::Slot;
 use crate::model::{Auth, Connection};
 use crate::pool::Pools;
@@ -44,7 +44,7 @@ struct PoolSpec {
 pub(crate) struct PoolHandle {
     spec: PoolSpec,
     /// Cleared and zeroized immediately by [`PoolHandle::close`], without waiting for leases.
-    password: Mutex<Option<Zeroizing<Vec<u8>>>>,
+    secrets: Mutex<Option<OwnedSecrets>>,
     current_database: Mutex<Option<String>>,
     vault: Vault,
     epoch: Snapshot,
@@ -78,17 +78,21 @@ impl PoolHandle {
         DedicatedSpec { conn: self.spec.conn.clone(), ssh: self.spec.ssh.clone(), tls_cfg: self.spec.tls_cfg.clone() }
     }
 
-    /// Returns a copy of the pool password, or the close/lock error if the pool has been closed.
-    pub(crate) fn password(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+    /// Returns a copy of the pool secrets, or the close/lock error if the pool has been closed.
+    pub(crate) fn secrets(&self) -> Result<OwnedSecrets, Error> {
         if self.cancel.is_cancelled() {
             return Err(self.closed_err());
         }
-        self.password.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| self.closed_err())
+        self.secrets.lock().unwrap_or_else(PoisonError::into_inner).clone().ok_or_else(|| self.closed_err())
+    }
+
+    pub(crate) fn password(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        self.secrets().map(|s| s.password)
     }
 
     #[cfg(test)]
     pub(crate) fn has_password(&self) -> bool {
-        self.password.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+        self.secrets.lock().unwrap_or_else(PoisonError::into_inner).is_some()
     }
 
     pub(crate) fn is_cancelled(&self) -> bool {
@@ -107,11 +111,11 @@ impl PoolHandle {
     /// connection (releasing their tunnels).
     pub(crate) fn close(&self) {
         self.cancel.cancel();
-        let _ = self.password.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let _ = self.secrets.lock().unwrap_or_else(PoisonError::into_inner).take();
         let drained: Vec<(DbConn, bool)> = self.idle.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect();
         drop(drained);
         self.pools.unregister_live_handle(&self.conn_id, self.gen);
-        self.pools.unregister_password(&self.conn_id, self.gen);
+        self.pools.unregister_secrets(&self.conn_id, self.gen);
     }
 
     /// Checks out a connection, waiting at most `CONNECT_TIMEOUT` for one of the 4 slots.
@@ -122,7 +126,7 @@ impl PoolHandle {
             return Err(self.closed_err());
         }
         self.vault.with_unlocked(&self.epoch, || Ok(())).map_err(|_| locked())?;
-        let password = self.password()?;
+        let secrets = self.secrets()?;
 
         let permit = tokio::select! {
             res = tokio::time::timeout(CONNECT_TIMEOUT, Arc::clone(&self.sem).acquire_owned()) => {
@@ -152,7 +156,7 @@ impl PoolHandle {
             &self.spec.conn,
             // Rule 5: always forward in the connection's own scope, never the caller's.
             &self.spec.conn.scope.workspace_id,
-            &password,
+            secrets.as_conn(),
             &self.spec.home,
             FORWARD_ATTEMPTS,
             &mut sink,
@@ -176,14 +180,14 @@ impl PoolHandle {
             return Err(self.closed_err());
         }
         self.vault.with_unlocked(&self.epoch, || Ok(())).map_err(|_| locked())?;
-        let password = self.password()?;
+        let secrets = self.secrets()?;
 
         let mut sink = |_| {};
         let dial = connect_once_with_tls(
             self.spec.ssh.as_deref(),
             &self.spec.conn,
             &self.spec.conn.scope.workspace_id,
-            &password,
+            secrets.as_conn(),
             &self.spec.home,
             FORWARD_ATTEMPTS,
             &mut sink,
@@ -205,7 +209,7 @@ impl PoolHandle {
 
 impl Drop for PoolHandle {
     fn drop(&mut self) {
-        self.pools.unregister_password(&self.conn_id, self.gen);
+        self.pools.unregister_secrets(&self.conn_id, self.gen);
     }
 }
 
@@ -269,8 +273,7 @@ pub(crate) async fn open_pool(
     }
 
     let (c, body) = db.load(&conn_id, &workspace_id).await?;
-    let initial_updated_at = c.updated_at;
-    let initial_pw_ref = body.password_ref;
+    let initial = OpenRecord { updated_at: c.updated_at, pw_ref: body.password_ref, key_pw_ref: body.key_password_ref };
 
     let password = match db.secret(&c, Slot::Password).await? {
         Some(pw) if !pw.is_empty() => pw,
@@ -279,30 +282,40 @@ pub(crate) async fn open_pool(
         }
         _ => Zeroizing::new(Vec::new()),
     };
+    let key_password = if c.settings.ssl_key_path.is_empty() {
+        Zeroizing::new(Vec::new())
+    } else {
+        db.secret(&c, Slot::KeyPassword).await?.unwrap_or_else(|| Zeroizing::new(Vec::new()))
+    };
+    let secrets = OwnedSecrets { password, key_password };
 
-    // Rule 6: keep the password visible to `held_secrets` immediately after `take_provided`
-    // removes it from `memory`, until the pool closes or the vault locks.
-    if !password.is_empty() {
-        db.pools.register_password(&conn_id, gen, &password);
-    }
+    // Rule 6: keep secrets visible to `held_secrets` immediately after `take_provided`
+    // removes them from `memory`, until the pool closes or the vault locks.
+    db.pools.register_secret(&conn_id, gen, Slot::Password, &secrets.password);
+    db.pools.register_secret(&conn_id, gen, Slot::KeyPassword, &secrets.key_password);
 
     #[cfg(test)]
     db.run_pool_open_hook().await;
 
-    let res = open_and_verify(&db, c, password, initial_updated_at, &initial_pw_ref, gen, &epoch, lock_gen, &cancel_open).await;
+    let res = open_and_verify(&db, c, secrets, &initial, gen, &epoch, lock_gen, &cancel_open).await;
     if res.is_err() {
-        db.pools.unregister_password(&conn_id, gen);
+        db.pools.unregister_secrets(&conn_id, gen);
     }
     res
+}
+
+struct OpenRecord {
+    updated_at: std::time::SystemTime,
+    pw_ref: String,
+    key_pw_ref: String,
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn open_and_verify(
     db: &Arc<Database>,
     c: Connection,
-    password: Zeroizing<Vec<u8>>,
-    initial_updated_at: std::time::SystemTime,
-    initial_pw_ref: &str,
+    secrets: OwnedSecrets,
+    initial: &OpenRecord,
     gen: u64,
     epoch: &Snapshot,
     lock_gen: u64,
@@ -318,7 +331,7 @@ async fn open_and_verify(
         &c,
         // Rule 5: forward in the connection's own scope, never the caller's.
         &c.scope.workspace_id,
-        &password,
+        secrets.as_conn(),
         &db.parts.home,
         FORWARD_ATTEMPTS,
         &mut sink,
@@ -333,12 +346,13 @@ async fn open_and_verify(
     let unchanged = {
         let _one = db.writes.lock().await;
         let (stored, stored_body) = db.load(&c.id, &c.scope.workspace_id).await.map_err(|_| changed_err())?;
-        stored.updated_at == initial_updated_at
+        stored.updated_at == initial.updated_at
             && same_endpoint(&stored, &c)
             && same_endpoint(&c, &stored)
             && stored.save_mode == c.save_mode
             && stored.settings.database == c.settings.database
-            && stored_body.password_ref == initial_pw_ref
+            && stored_body.password_ref == initial.pw_ref
+            && stored_body.key_password_ref == initial.key_pw_ref
     };
     if !unchanged {
         drop(conn);
@@ -354,7 +368,7 @@ async fn open_and_verify(
     let conn_id = c.id.clone();
     Ok(Arc::new(PoolHandle {
         spec: PoolSpec { conn: c, ssh: db.parts.ssh.clone(), home: db.parts.home.clone(), tls_cfg },
-        password: Mutex::new(Some(password)),
+        secrets: Mutex::new(Some(secrets)),
         current_database: Mutex::new(None),
         vault: db.parts.vault.clone(),
         epoch: epoch.clone(),

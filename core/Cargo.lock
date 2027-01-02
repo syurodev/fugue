@@ -1133,6 +1133,7 @@ dependencies = [
  "mysql_common",
  "postgres-protocol",
  "rcgen",
+ "russh",
  "rustix",
  "rustls",
  "rustls-native-certs",

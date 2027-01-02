@@ -314,7 +314,7 @@ async fn leftover_unencrypted_key_ignores_key_password_and_test_keeps_provided_p
     let mut c = crate::validate::normalize(&my_draft(3306, SslMode::Require, Auth::UserPassword)).unwrap();
     c.settings.ssl_cert_path = cert_path.to_str().unwrap().to_owned();
     c.settings.ssl_key_path = key_path.to_str().unwrap().to_owned();
-    let built = crate::tls::build_config_blocking(&c, &dir);
+    let built = crate::tls::build_config_blocking(&c, &dir, b"ignored-key-password");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(built.is_ok(), "unencrypted key should ignore key_password: {built:?}");
 }
