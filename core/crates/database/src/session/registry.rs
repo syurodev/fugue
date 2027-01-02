@@ -12,17 +12,17 @@ use tokio_util::task::TaskTracker;
 
 use crate::session::cells::CellBudget;
 use crate::session::owner::{ClosedOwners, OpeningSlot, SessionEntry, SessionOwner};
-use crate::session::{SessionCmd, SessionHandle, MAX_SERVICE_CELL_BYTES, MAX_SESSIONS_PER_CONNECTION, SESSION_ORPHAN_GRACE};
+use crate::session::{SessionCmd, SessionHandle, MAX_SERVICE_CELL_BYTES, MAX_SESSIONS_PER_CONNECTION};
 
-struct SessionsSync {
+pub(super) struct SessionsSync {
     closed: bool,
     epoch: u64,
     next_open_id: u64,
     epoch_cancel: CancellationToken,
-    by_id: HashMap<String, SessionEntry>,
+    pub(super) by_id: HashMap<String, SessionEntry>,
     per_conn: HashMap<String, usize>,
-    opening: HashMap<String, Vec<OpeningSlot>>,
-    closed_owners: ClosedOwners,
+    pub(super) opening: HashMap<String, Vec<OpeningSlot>>,
+    pub(super) closed_owners: ClosedOwners,
 }
 
 /// Tracks every open and opening session for a [`crate::Database`].
@@ -30,7 +30,7 @@ pub(crate) struct Sessions {
     root_cancel: CancellationToken,
     pub(crate) tasks: TaskTracker,
     pub(crate) cell_budget: Arc<CellBudget>,
-    sync: Mutex<SessionsSync>,
+    pub(super) sync: Mutex<SessionsSync>,
     #[cfg(test)]
     between_stmt_hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     #[cfg(test)]
@@ -174,108 +174,6 @@ impl Sessions {
         None
     }
 
-    /// Returns the session's `conn_id` only if `session_id` is currently orphaned inside its grace
-    /// period for `workspace_id` and `caller` is not closed (expiring it if past deadline).
-    pub(crate) fn orphaned_conn_id(&self, session_id: &str, workspace_id: &str, caller: &str, now: SystemTime) -> Option<String> {
-        if caller.is_empty() {
-            return None;
-        }
-        let expired = {
-            let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-            if sync.closed_owners.contains(caller) {
-                return None;
-            }
-            let entry = sync.by_id.get(session_id)?;
-            if entry.handle.workspace_id != workspace_id {
-                return None;
-            }
-            match entry.owner {
-                SessionOwner::Orphaned { deadline } if now < deadline => return Some(entry.handle.conn_id.clone()),
-                SessionOwner::Orphaned { .. } => remove_entry(&mut sync, session_id),
-                SessionOwner::Connected(_) | SessionOwner::Unowned => return None,
-            }
-        };
-        if let Some(handle) = expired {
-            cancel_and_close(handle);
-        }
-        None
-    }
-
-    /// Reclaims an orphaned session inside its grace period. Does not move ownership from a live
-    /// owner or an unowned session, and refuses closed callers.
-    pub(crate) fn reclaim(&self, session_id: &str, workspace_id: &str, caller: &str, now: SystemTime) -> bool {
-        if caller.is_empty() {
-            return false;
-        }
-        let (reclaimed, expired) = {
-            let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-            if sync.closed_owners.contains(caller) {
-                return false;
-            }
-            let Some(entry) = sync.by_id.get_mut(session_id) else {
-                return false;
-            };
-            if entry.handle.workspace_id != workspace_id {
-                return false;
-            }
-            match entry.owner {
-                SessionOwner::Orphaned { deadline } if now >= deadline => (false, remove_entry(&mut sync, session_id)),
-                SessionOwner::Orphaned { .. } => {
-                    entry.owner = SessionOwner::Connected(caller.to_owned());
-                    (true, None)
-                }
-                SessionOwner::Connected(_) | SessionOwner::Unowned => (false, None),
-            }
-        };
-        if let Some(handle) = expired {
-            cancel_and_close(handle);
-        }
-        reclaimed
-    }
-
-    /// Returns the orphan grace deadline for `session_id` while it is disconnected.
-    pub(crate) fn orphan_deadline(&self, session_id: &str) -> Option<SystemTime> {
-        let sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-        match sync.by_id.get(session_id)?.owner {
-            SessionOwner::Orphaned { deadline } => Some(deadline),
-            SessionOwner::Connected(_) | SessionOwner::Unowned => None,
-        }
-    }
-
-    /// Marks sessions owned by `owner` as orphaned for [`SESSION_ORPHAN_GRACE`], cancels opening
-    /// sessions for `owner`, records `owner` closed, and enqueues `Orphan` under the lock so it
-    /// cannot race past a later reclaim.
-    pub(crate) fn on_owner_closed(&self, owner: &str, now: SystemTime) {
-        if owner.is_empty() {
-            return;
-        }
-        let cancels: Vec<CancellationToken> = {
-            let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-            sync.closed_owners.insert(owner);
-            for slots in sync.opening.values() {
-                for slot in slots {
-                    if slot.owner == owner {
-                        slot.cancel.cancel();
-                    }
-                }
-            }
-            let deadline = now + SESSION_ORPHAN_GRACE;
-            let mut out = Vec::new();
-            for entry in sync.by_id.values_mut() {
-                if matches!(&entry.owner, SessionOwner::Connected(o) if o == owner) {
-                    entry.owner = SessionOwner::Orphaned { deadline };
-                    let next_cancel = entry.handle.session_cancel.child_token();
-                    out.push(std::mem::replace(&mut entry.handle.owner_cancel, next_cancel));
-                    let _ = entry.handle.tx.send(SessionCmd::Orphan);
-                }
-            }
-            out
-        };
-        for old_cancel in cancels {
-            old_cancel.cancel();
-        }
-    }
-
     /// Cancels all opening and live sessions for `conn_id` without blocking (safe under `writes`).
     pub(crate) fn close_conn(&self, conn_id: &str) {
         let handles: Vec<SessionHandle> = {
@@ -364,13 +262,13 @@ impl Sessions {
     }
 }
 
-fn cancel_and_close(handle: SessionHandle) {
+pub(super) fn cancel_and_close(handle: SessionHandle) {
     handle.session_cancel.cancel();
     handle.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
     let _ = handle.tx.send(SessionCmd::Close { ack: None });
 }
 
-fn remove_entry(sync: &mut SessionsSync, session_id: &str) -> Option<SessionHandle> {
+pub(super) fn remove_entry(sync: &mut SessionsSync, session_id: &str) -> Option<SessionHandle> {
     let entry = sync.by_id.remove(session_id)?;
     dec_per_conn(sync, &entry.handle.conn_id);
     Some(entry.handle)
