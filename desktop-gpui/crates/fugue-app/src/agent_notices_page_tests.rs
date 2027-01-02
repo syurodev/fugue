@@ -1,7 +1,8 @@
 //! What the two frames say of a page as its form is now, that a question asked twice is answered twice, and what a
 //! leaving or a replaced one takes.
 
-use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentRequest, AgentValue, AskReason, SlotKind, MOVE_GUARD, SECRET_DROPPED};
+use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentRequest, AgentValue, AskReason, SlotKind, MOVE_GUARD};
+use fugue_store::{AgentScreen, SECRETS_DROPPED, SECRET_DROPPED};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, TestAppContext};
 
 use super::tests::*;
@@ -147,6 +148,8 @@ fn the_line_about_the_secret_follows_what_the_form_holds_and_what_is_stored(cx: 
     assert!(!line(&mut rig), "the host is the saved one again");
     on_page(&mut rig, |editor| drop(editor.form.insert("host".into(), "evil.test".into())));
     assert!(line(&mut rig));
+    on_page(&mut rig, |editor| drop(editor.form.insert("host".into(), "mine.test".into())));
+    assert!(line(&mut rig), "the user's own host moves the secret as well");
     on_page(&mut rig, |editor| editor.typed = true);
     assert!(!line(&mut rig), "a new one is typed");
     on_page(&mut rig, |editor| (editor.typed, editor.stored) = (false, false));
@@ -208,7 +211,9 @@ fn a_draft_for_a_place_asks_only_for_unsaved_work_and_is_checked_before_it_is_ru
     settle(&mut rig);
     assert_eq!((rig.asking(), rig.shown()), (Vec::new(), vec!["a".to_owned()]));
     assert_eq!(words(&mut rig), ["claude filled this in. Check it before you run it."]);
-    assert!(bounds(&mut rig, "agent-changes").is_none() && bounds(&mut rig, "warning-line").is_none());
+    assert!(bounds(&mut rig, "agent-changes").is_none());
+    assert!(bounds(&mut rig, "warning-line").is_some(), "a deciding field at a place drops the secret too");
+    assert!(rig.editor.read_with(rig.cx, |editor, cx| editor.drops_secret(false, cx)));
     // Its page is not saved, so the next one asks for that alone.
     rig.arrive(moved("b", false));
     settle(&mut rig);
@@ -269,4 +274,36 @@ fn the_table_says_whether_it_is_open_is_a_list_and_scrolls_by_key(cx: &mut TestA
     rig.cx.run_until_parked();
     let last = bounds(&mut rig, "change-13").unwrap();
     assert!(last.bottom() <= area.bottom() && last.top() >= area.top(), "End left the last row out: {last:?} {area:?}");
+}
+
+#[gpui::test]
+fn a_screen_that_refuses_after_taking_the_request_is_said_once_and_keeps_no_banner(cx: &mut TestAppContext) {
+    let mut rig = window(cx);
+    rig.arrive(moved("a", true));
+    settle(&mut rig);
+    assert!(bounds(&mut rig, "agent-banner").is_some());
+    // The read it waited for came back with no such item.
+    on_page(&mut rig, |editor| editor.page.as_mut().unwrap().refuse());
+    assert_eq!(rig.said(), ["claude's draft could not be filled in."]);
+    assert_eq!((rig.banner_id(Accounts), rig.kept("a")), (None, false));
+    on_page(&mut rig, |_| {});
+    assert_eq!(rig.said().len(), 1, "said again at the next notify");
+}
+
+#[gpui::test]
+fn the_saved_side_of_the_table_is_read_anew_and_several_secrets_are_said_as_several(cx: &mut TestAppContext) {
+    let mut rig = window(cx);
+    rig.editor.update(rig.cx, |editor, _| editor.stored = true);
+    rig.arrive(moved("a", true));
+    settle(&mut rig);
+    assert!(said_by_reader(&mut rig).contains(SECRET_DROPPED));
+    click(&mut rig, "agent-changes");
+    settle(&mut rig);
+    assert!(said_by_reader(&mut rig).contains("HOST: old db.test, new evil.test"));
+    on_page(&mut rig, |editor| (editor.saved_host, editor.secrets) = (Some("other.test".into()), 2));
+    assert!(said_by_reader(&mut rig).contains("HOST: old other.test, new evil.test"));
+    assert!(said_by_reader(&mut rig).contains(SECRETS_DROPPED));
+    // Saved as the agent had it: nothing is left to drop.
+    on_page(&mut rig, |editor| editor.saved_host = Some("evil.test".into()));
+    assert!(bounds(&mut rig, "warning-line").is_none());
 }

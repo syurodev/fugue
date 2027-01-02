@@ -33,10 +33,30 @@ fn request(item: Option<&str>, draft: Vec<AgentField>) -> Rc<AgentRequest> {
     })
 }
 
+/// A page: its fill, and the saved record as it is read now.
+struct Page {
+    fill: AgentFill,
+    saved: BTreeMap<String, FieldValue>,
+}
+
+impl Page {
+    fn drops(&self, holds: impl Fn(&str) -> Option<FieldValue>) -> bool {
+        self.fill.moves_secret(holds, |name| self.saved.get(name).cloned())
+    }
+
+    fn changes(&self, holds: impl Fn(&str) -> Option<FieldValue>, rows: usize) -> Changes {
+        self.fill.changes(holds, |name| self.saved.get(name).cloned(), rows)
+    }
+
+    fn know(&mut self, name: &str, value: impl Into<FieldValue>) {
+        self.saved.insert(name.to_owned(), value.into());
+    }
+}
+
 /// A saved item whose saved values are `saved`, filled with `draft`.
-fn fill(draft: Vec<AgentField>, saved: &[(&str, &str)]) -> AgentFill {
-    let saved: BTreeMap<String, String> = saved.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
-    AgentFill::new(request(Some("7"), draft), |name| saved.get(name).map(|value| value.as_str().into()))
+fn fill(draft: Vec<AgentField>, saved: &[(&str, &str)]) -> Page {
+    let saved = saved.iter().map(|(name, value)| ((*name).to_owned(), (*value).into())).collect();
+    Page { fill: AgentFill::new(request(Some("7"), draft), false), saved }
 }
 
 /// A form that holds these values, and says nothing of any other field.
@@ -55,16 +75,11 @@ fn labels(changes: &Changes) -> Vec<&str> {
 
 #[test]
 fn a_field_is_the_agents_until_the_user_changes_it() {
-    let mut held = fill(vec![field("name", Plain, " Acme ")], &[("name", "old")]);
-    held.applied(form(&[("name", "acme")]));
+    let mut held = fill(vec![field("name", Plain, "Acme")], &[("name", "old")]).fill;
     assert!(held.is_agents("name") && !held.is_agents("other"));
-    // Reporting what the form was filled with is no edit, also when it is not what the agent sent.
-    assert!(!held.edited("name", "acme"));
-    assert!(held.is_agents("name"));
-    assert!(held.edited("name", "acm"), "the mark goes at the first edit");
-    assert!(!held.edited("name", "acme"), "and does not come back");
-    assert!(!held.is_agents("name"));
-    assert!(!held.edited("other", "x"));
+    assert!(held.edited("name"), "the mark goes at the first edit");
+    assert!(!held.edited("name") && !held.is_agents("name"), "and does not come back");
+    assert!(!held.edited("other"));
 }
 
 #[test]
@@ -82,118 +97,93 @@ fn only_the_fields_that_differ_are_changes_trust_first_then_where_the_secret_goe
     let host = &changes.rows[1];
     assert_eq!((host.old.clone(), host.new.clone()), (Some(vec!["db.local".to_owned()]), vec!["evil".to_owned()]));
     assert_eq!((changes.rows[0].endpoint, changes.rows[0].trust_anchor), (false, true));
-    assert_eq!((host.endpoint, host.trust_anchor), (true, false));
+    assert_eq!((host.endpoint, host.unsure, host.trust_anchor), (true, false, false));
     assert_eq!(changes.rows[3].old, None, "not known is not the same as empty");
     // The rows are bounded and the count is not.
     let short = held.changes(as_sent, 1);
     assert_eq!((labels(&short), short.total), (vec!["CA"], 4));
     assert!(held.changes(as_sent, 0).rows.is_empty());
-    // What the form holds instead is no longer the agent's change, once the module said what it filled.
-    let mut told = held.clone();
-    told.applied(form(&[("name", "acme")]));
-    assert_eq!(labels(&told.changes(form(&[("name", "mine")]), 10)), ["CA", "HOST", "NOTE"]);
+    // What the form holds is what a save would write.
+    assert_eq!(labels(&held.changes(form(&[("name", "old"), ("host", "mine")]), 10)), ["CA", "HOST", "NOTE"]);
 }
 
 #[test]
-fn a_new_item_and_a_place_have_no_changes_and_drop_nothing() {
-    let new = AgentFill::new(request(None, vec![field("host", Endpoint, "evil")]), |_| Some("db".into()));
+fn a_new_item_has_no_changes_and_drops_nothing() {
+    let new = AgentFill::new(request(None, vec![field("host", Endpoint, "evil")]), false);
+    let saved = |_: &str| Some(FieldValue::from("db"));
     assert!(new.filled() && !new.saved_item());
-    assert!(new.changes(as_sent, 10).total == 0 && !new.drops_secret(as_sent, false));
-    let opened = AgentFill::new(request(Some("7"), Vec::new()), |_| None);
-    assert!(!opened.filled() && !opened.saved_item() && !opened.drops_secret(as_sent, false));
-    let place = fill(vec![field("host", Endpoint, "evil")], &[("host", "db")]).at_place();
-    assert!(place.is_at_place() && place.filled() && !place.saved_item());
-    assert!(place.changes(as_sent, 10).total == 0 && !place.drops_secret(as_sent, false));
+    assert!(new.changes(as_sent, saved, 10).total == 0 && !new.moves_secret(as_sent, saved));
+    let opened = AgentFill::new(request(Some("7"), Vec::new()), false);
+    assert!(!opened.filled() && !opened.saved_item() && !opened.moves_secret(as_sent, |_| None));
 }
 
 #[test]
-fn a_changed_endpoint_or_trust_anchor_drops_the_secret_unless_a_new_one_was_typed() {
-    let held = fill(vec![field("host", Endpoint, "evil")], &[("host", "db")]);
-    assert!(held.drops_secret(as_sent, false));
-    assert!(!held.drops_secret(as_sent, true), "a new secret typed in the same save stays");
-    assert!(held.moves_secret(as_sent));
-    assert!(fill(vec![field("ca", TrustAnchor, "/new.pem")], &[("ca", "/old.pem")]).drops_secret(as_sent, false));
+fn a_place_has_no_changes_and_still_drops_the_secret_by_its_deciding_fields() {
+    let place = AgentFill::new(request(Some("7"), vec![field("host", Endpoint, "evil")]), true);
+    let saved = |_: &str| Some(FieldValue::from("db"));
+    assert!(place.is_at_place() && place.filled() && !place.saved_item());
+    assert!(place.changes(as_sent, saved, 10).total == 0 && place.moves_secret(as_sent, saved));
+    assert!(!place.moves_secret(form(&[("host", "db")]), saved));
+}
+
+#[test]
+fn a_deciding_field_that_differs_drops_the_secret_whoever_typed_it() {
+    let mut held = fill(vec![field("host", Endpoint, "Evil")], &[("host", "db")]);
+    assert!(held.drops(as_sent));
+    assert!(held.drops(form(&[("host", "evil")])), "as the form writes it");
+    held.fill.edited("host");
+    assert!(held.drops(form(&[("host", "mine")])), "the user's own");
+    assert!(!held.drops(form(&[("host", "db")])), "the saved value, typed back");
+    let ca = fill(vec![field("ca", TrustAnchor, "/new.pem")], &[("ca", "/old.pem")]);
+    assert!(ca.drops(as_sent));
 }
 
 #[test]
 fn a_field_with_no_role_and_an_unchanged_endpoint_drop_nothing() {
     let held = fill(vec![field("name", Plain, "new"), field("host", Endpoint, "db")], &[("name", "old"), ("host", "db")]);
-    assert!(!held.drops_secret(as_sent, false));
+    assert!(!held.drops(as_sent));
 }
 
 #[test]
-fn an_unknown_saved_value_counts_as_different_and_a_newer_read_replaces_the_old_one() {
+fn an_unknown_saved_value_counts_as_different_and_the_newest_read_counts() {
     let mut held = fill(vec![field("host", Endpoint, "db")], &[]);
-    assert!(held.drops_secret(as_sent, false));
-    held.know_saved("host", "db");
-    assert!(!held.drops_secret(as_sent, false));
-    held.know_saved("host", "other");
-    assert!(held.drops_secret(as_sent, false), "the saved record has another host now");
-}
-
-/// A host the form trims and writes in lower case, and a port that it fills in.
-#[test]
-fn the_form_is_compared_in_the_shape_it_holds() {
-    let draft = vec![field("host", Endpoint, " DB.Acme.TEST "), field("port", Endpoint, "")];
-    let mut held = fill(draft.clone(), &[("host", "db.acme.test"), ("port", "5432")]);
-    let normal: &[(&str, &str)] = &[("host", "db.acme.test"), ("port", "5432")];
-    held.applied(form(normal));
-    assert!(!held.drops_secret(form(normal), false) && held.changes(form(normal), 10).total == 0);
-    // Without being told, what the form holds is still compared with the saved value.
-    let silent = fill(draft, &[("host", "db.acme.test"), ("port", "5432")]);
-    assert!(!silent.drops_secret(form(normal), false));
-}
-
-#[test]
-fn the_secret_goes_by_what_the_form_holds_however_the_change_was_reported() {
-    let saved = [("host", "db")];
-    let mut told = fill(vec![field("host", Endpoint, "Evil")], &saved);
-    told.applied(form(&[("host", "evil")]));
-    assert!(told.drops_secret(form(&[("host", "evil")]), false));
-    // Edited back to the saved value.
-    assert!(!told.drops_secret(form(&[("host", "db")]), false));
-    // The user's own.
-    assert!(!told.drops_secret(form(&[("host", "mine")]), false));
-    // Changed and typed back: no report of it changes the judgement.
-    told.edited("host", "evi");
-    told.edited("host", "evil");
-    assert!(told.drops_secret(form(&[("host", "evil")]), false) && !told.is_agents("host"));
-    // As the agent sent it, typed by hand.
-    assert!(told.drops_secret(form(&[("host", "Evil")]), false));
-}
-
-#[test]
-fn a_module_that_reports_every_field_or_none_still_drops_the_secret() {
-    let draft = vec![field("name", Plain, "x"), field("host", Endpoint, "evil")];
-    let holds: &[(&str, &str)] = &[("name", "x"), ("host", "evil")];
-    let mut all = fill(draft.clone(), &[("name", "n"), ("host", "db")]);
-    all.applied(form(holds));
-    for _ in 0..2 {
-        all.edited("name", "x");
-        all.edited("host", "evil");
-        all.applied(form(holds));
-    }
-    assert!(all.is_agents("host") && all.drops_secret(form(holds), false));
-    let none = fill(draft, &[("name", "n"), ("host", "db")]);
-    assert!(none.drops_secret(form(holds), false));
-    // One that never said what the form held cannot show a value to be the user's: any other than the saved one drops.
-    assert!(none.drops_secret(form(&[("host", "mine")]), false));
-    assert!(!none.drops_secret(form(&[("host", "db")]), false));
+    assert!(held.drops(as_sent));
+    held.know("host", "db");
+    assert!(!held.drops(as_sent));
+    held.know("host", "other");
+    assert!(held.drops(as_sent), "the saved record has another host now");
 }
 
 #[test]
 fn a_derived_field_is_listed_marked_and_guards_the_secret() {
     let mut held = fill(vec![field("name", Plain, "x")], &[("name", "x")]);
-    held.derive("mode", "Mode", Endpoint, "plain");
-    assert!(held.is_agents("mode") && held.drops_secret(form(&[("mode", "plain")]), false), "not known yet");
-    held.know_saved("mode", "plain");
-    assert!(!held.drops_secret(form(&[("mode", "plain")]), false));
-    held.know_saved("mode", "tls");
-    let changes = held.changes(form(&[("mode", "plain")]), 10);
+    held.fill.derive("mode", "Mode", Endpoint, "plain");
+    assert!(held.fill.is_agents("mode") && held.drops(as_sent), "not known yet");
+    held.know("mode", "plain");
+    assert!(!held.drops(as_sent));
+    held.know("mode", "tls");
+    let changes = held.changes(as_sent, 10);
     assert_eq!((labels(&changes), changes.rows[0].new.clone()), (vec!["Mode"], vec!["plain".to_owned()]));
-    // Worked out again: the saved value stays.
-    held.derive("mode", "Mode", Endpoint, "tls");
-    assert_eq!(held.changes(form(&[("mode", "tls")]), 10).total, 0);
+}
+
+#[test]
+fn a_field_derived_over_one_of_the_draft_keeps_the_stronger_role() {
+    let draft = vec![field("host", Endpoint, "evil"), field("ca", TrustAnchor, "/new.pem"), list(&[])];
+    let mut held = fill(draft, &[]);
+    for name in ["host", "ca", "hops"] {
+        held.fill.derive(name, name, Plain, "x");
+    }
+    let changes = held.changes(as_sent, 10);
+    let roles: Vec<_> = changes.rows.iter().map(|row| (row.label.as_str(), row.endpoint, row.trust_anchor)).collect();
+    assert_eq!(roles, [("ca", false, true), ("host", true, false), ("hops", true, false)]);
+}
+
+#[test]
+fn a_refusal_that_comes_later_is_kept_with_the_fill() {
+    let mut held = fill(vec![field("host", Endpoint, "evil")], &[("host", "db")]);
+    assert!(!held.fill.is_refused());
+    held.fill.refuse();
+    assert!(held.fill.is_refused() && held.drops(as_sent), "a refusal lifts no guard");
 }
 
 fn list(entries: &[&[(&str, AgentFieldRole, &str)]]) -> AgentField {
@@ -211,38 +201,54 @@ fn entries(all: &[&[(&str, &str)]]) -> FieldValue {
 fn a_list_is_one_field_and_guards_the_secret_by_its_attributes() {
     let draft = vec![list(&[&[("port", Plain, "22"), ("host", Endpoint, "evil")]])];
     let saved = entries(&[&[("host", "db"), ("port", "22")]]);
-    let held = AgentFill::new(request(Some("7"), draft.clone()), |_| Some(saved.clone()));
-    assert!(held.drops_secret(as_sent, false));
+    let mut held = fill(draft.clone(), &[]);
+    held.know("hops", saved.clone());
+    assert!(held.drops(as_sent));
     let changes = held.changes(as_sent, 10);
-    assert!(changes.rows[0].endpoint);
-    // A line for each attribute, so that a long value hides none of the others.
-    assert_eq!(changes.rows[0].new, ["1. PORT: 22", "1. HOST: evil"]);
+    assert!(changes.rows[0].endpoint && !changes.rows[0].unsure);
+    // A line for each attribute, so that a long value hides none of the others, and what decides first.
+    assert_eq!(changes.rows[0].new, ["1. HOST: evil", "1. PORT: 22"]);
     assert_eq!(changes.rows[0].old.clone().unwrap(), ["1. HOST: db", "1. PORT: 22"]);
-    assert!(!held.drops_secret(|_| Some(saved.clone()), false) && held.changes(|_| Some(saved.clone()), 10).total == 0);
+    assert!(!held.drops(|_| Some(saved.clone())) && held.changes(|_| Some(saved.clone()), 10).total == 0);
     // The order of the attributes of an entry says nothing.
-    let same = entries(&[&[("host", "evil"), ("port", "22")]]);
-    assert!(!AgentFill::new(request(Some("7"), draft), |_| Some(same.clone())).drops_secret(as_sent, false));
+    let mut same = fill(draft, &[]);
+    same.know("hops", entries(&[&[("host", "evil"), ("port", "22")]]));
+    assert!(!same.drops(as_sent));
 }
 
 #[test]
-fn a_list_that_is_emptied_or_leaves_out_what_decided_drops_the_secret() {
+fn a_list_whose_roles_nobody_said_drops_the_secret_and_says_only_that_it_may_move_it() {
     let saved = entries(&[&[("host", "db"), ("port", "22")]]);
     for draft in [list(&[]), list(&[&[("port", Plain, "22")]])] {
-        let held = AgentFill::new(request(Some("7"), vec![draft]), |_| Some(saved.clone()));
-        assert!(held.drops_secret(as_sent, false));
-        assert!(held.changes(as_sent, 10).rows[0].endpoint);
+        let mut held = fill(vec![draft], &[]);
+        held.know("hops", saved.clone());
+        assert!(held.drops(as_sent));
+        let change = &held.changes(as_sent, 10).rows[0];
+        assert_eq!((change.endpoint, change.unsure, change.trust_anchor), (true, true, false));
     }
     // One that only trusts says so and drops as well.
-    let held = AgentFill::new(request(Some("7"), vec![list(&[&[("ca", TrustAnchor, "/new.pem")]])]), |_| Some(entries(&[])));
+    let mut held = fill(vec![list(&[&[("ca", TrustAnchor, "/new.pem")]])], &[]);
+    held.know("hops", entries(&[]));
     let change = &held.changes(as_sent, 10).rows[0];
-    assert_eq!((change.endpoint, change.trust_anchor), (false, true));
-    assert!(held.drops_secret(as_sent, false));
+    assert_eq!((change.endpoint, change.unsure, change.trust_anchor), (false, false, true));
+    assert!(held.drops(as_sent));
+}
+
+#[test]
+fn a_letter_that_looks_like_a_plain_one_is_written_as_its_code_where_it_decides() {
+    let draft = vec![field("host", Endpoint, "db.\u{430}cme.test"), field("name", Plain, "\u{430}cme")];
+    let changes = fill(draft.clone(), &[("host", "db.acme.test"), ("name", "acme")]).changes(as_sent, 10);
+    assert_eq!(changes.rows[0].new, ["db.<U+0430>cme.test"]);
+    assert_eq!(changes.rows[1].new, ["\u{430}cme"], "a name is left as it is spelled");
+    // A saved value with such letters of its own is compared as both are spelled.
+    let changes = fill(draft, &[("host", "db.\u{e9}cme.test"), ("name", "acme")]).changes(as_sent, 10);
+    assert_eq!(changes.rows[0].new, ["db.\u{430}cme.test"]);
 }
 
 #[test]
 fn nothing_of_a_value_is_in_debug() {
     let held = fill(vec![field("host", Endpoint, "evil.example")], &[("host", "db.secret-name")]);
-    let printed = format!("{held:?} {:?}", FieldValue::from("evil.example"));
+    let printed = format!("{:?} {:?}", held.fill, FieldValue::from("evil.example"));
     for value in ["evil", "secret-name", "agent words", "Claude 2", "HOST"] {
         assert!(!printed.contains(value), "{printed}");
     }

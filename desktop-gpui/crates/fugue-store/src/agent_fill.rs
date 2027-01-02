@@ -1,31 +1,24 @@
-//! What an agent put into one page (FUG-515), as a module holds it: which values are still the agent's, which of them
-//! differ from the saved ones, and whether saving now has to drop a stored secret. Plain data: it draws nothing, reads
-//! nothing and logs nothing, and its `Debug` prints counts only.
+//! What an agent put into one page (FUG-515): the mark beside each field it filled, what saving would change, and
+//! when a stored secret must go. Plain data: it draws nothing, reads nothing and logs nothing.
 //!
-//! The secret is judged from what the form holds at the moment of asking, not from a history of edits. What a module
-//! forgets to say is taken to be the agent's, or not saved: it then asks the user for a secret once too often, and
-//! never sends one where the agent chose.
+//! The secret rule: a stored secret is dropped when a field of the fill that decides where it is sent, or what is
+//! trusted there, differs from the saved value now, whoever typed it last. A saved value that is not known differs.
 //!
 //! ```text
-//! fn show(&mut self, mut fill: AgentFill, window, cx) {
-//!     // The saved item as read now, or an empty form; then the draft. Never over an earlier draft or the user's edits.
-//!     self.reset_to_saved(&fill.request().target, window, cx);
-//!     for field in &fill.request().draft { self.set(&field.name, &field.value, window, cx); }
-//!     // What the form really holds now, after its own trimming, lower case and default port.
-//!     fill.applied(|name| self.holds(name, cx));
-//!     self.fill = Some(fill);
+//! fn show(&mut self, fill: AgentFill, window, cx) {
+//!     if !self.can_take(fill.request()) { return; }          // check everything before setting anything
+//!     self.reset_to_saved(&fill.request().target, window, cx); // or empty it: never over an earlier draft
+//!     self.put(&fill.request().draft, window, cx);
+//!     self.fill = Some(fill);                                  // until a save has succeeded
 //!     cx.notify();
 //! }
-//! // on a change of the host field:
-//! if let Some(fill) = &mut self.fill { fill.edited("host", self.host(cx)); }
+//! // when the user changes the host, not when `show` sets it:
+//! if let Some(fill) = &mut self.fill { fill.edited("host"); }
 //! // drawing it:
 //! FormField::new("Host", input).filled_by_agent(self.fill.as_ref().is_some_and(|f| f.is_agents("host")))
-//! // on Save, for each secret field:
-//! let clear = self.fill.as_ref().is_some_and(|f| f.drops_secret(|name| self.holds(name, cx), typed));
+//! // on Save, Test, Connect (all that send a stored secret with the form's values), for each secret:
+//! let drop = self.drops_secret(typed_a_new_one, cx);           // `AgentScreen`'s
 //! ```
-//!
-//! A list field is one field. It always decides where the secret goes: an emptied list and an entry that leaves an
-//! attribute out carry no role that would say so.
 //!
 //! Owner: the store crate. Callers: `fugue-app` and the modules' screens.
 
@@ -33,7 +26,7 @@ use std::rc::Rc;
 
 use fugue_hostlink::{AgentField, AgentFieldRole, AgentRequest, AgentValue};
 
-use crate::agent_value::FieldValue;
+use crate::agent_value::{FieldValue, Lines};
 
 /// One field that would change a saved item.
 #[derive(Clone, PartialEq, Eq)]
@@ -44,6 +37,8 @@ pub struct FieldChange {
     pub new: Vec<String>,
     /// It decides where the stored secret is sent, or as whom.
     pub endpoint: bool,
+    /// `endpoint` for a list nobody gave that role: it may move the secret.
+    pub unsure: bool,
     /// It decides what is trusted there.
     pub trust_anchor: bool,
 }
@@ -63,56 +58,59 @@ struct Filled {
     label: String,
     /// The names and labels of the attributes of a list.
     attributes: Vec<(String, String)>,
+    /// The attributes of a list that decide where the secret goes or what is trusted.
+    deciding: Vec<String>,
+    /// The field or an attribute of it has the role of an endpoint.
     endpoint: bool,
     trust_anchor: bool,
+    list: bool,
     /// The value as the agent sent it.
     theirs: FieldValue,
-    /// What the form held once the draft was in it, where the module said.
-    put: Option<FieldValue>,
-    saved: Option<FieldValue>,
     edited: bool,
 }
 
 impl Filled {
     fn new(name: String, label: String, role: AgentFieldRole, value: &AgentValue) -> Self {
-        let list: &[Vec<AgentField>] = match value {
+        let entries: &[Vec<AgentField>] = match value {
             AgentValue::Text(_) => &[],
             AgentValue::List(entries) => entries,
         };
-        let mut attributes: Vec<(String, String)> = Vec::new();
-        for attribute in list.iter().flatten().filter(|attribute| !attribute.label.is_empty()) {
-            if !attributes.iter().any(|(name, _)| *name == attribute.name) {
+        let (mut attributes, mut deciding) = (Vec::<(String, String)>::new(), Vec::<String>::new());
+        for attribute in entries.iter().flatten() {
+            if !attribute.label.is_empty() && !attributes.iter().any(|(name, _)| *name == attribute.name) {
                 attributes.push((attribute.name.clone(), attribute.label.clone()));
             }
+            if attribute.role != AgentFieldRole::None && !deciding.contains(&attribute.name) {
+                deciding.push(attribute.name.clone());
+            }
         }
-        let has = |wanted| role == wanted || list.iter().flatten().any(|attribute| attribute.role == wanted);
-        let trust_anchor = has(AgentFieldRole::TrustAnchor);
-        let endpoint = has(AgentFieldRole::Endpoint) || (matches!(value, AgentValue::List(_)) && !trust_anchor);
-        let theirs = FieldValue::from(value);
-        Self { name, label, attributes, endpoint, trust_anchor, theirs, put: None, saved: None, edited: false }
+        let has = |wanted| role == wanted || entries.iter().flatten().any(|attribute| attribute.role == wanted);
+        let (endpoint, trust_anchor) = (has(AgentFieldRole::Endpoint), has(AgentFieldRole::TrustAnchor));
+        let (list, theirs) = (matches!(value, AgentValue::List(_)), FieldValue::from(value));
+        Self { name, label, attributes, deciding, endpoint, trust_anchor, list, theirs, edited: false }
+    }
+
+    /// A list nobody gave a role may still say where the secret goes: an emptied one carries no role at all.
+    fn unsure(&self) -> bool {
+        self.list && !self.endpoint && !self.trust_anchor
     }
 
     fn decides(&self) -> bool {
-        self.endpoint || self.trust_anchor
+        self.endpoint || self.trust_anchor || self.unsure()
     }
 
-    /// The value a save would write, while it is still the agent's and not the saved one. `now` is what the form holds.
-    fn standing(&self, now: Option<FieldValue>) -> Option<FieldValue> {
-        let now = match now {
-            Some(now) if self.put.as_ref().is_some_and(|put| now != *put && now != self.theirs) => return None,
-            Some(now) => now,
-            None => self.put.clone().unwrap_or_else(|| self.theirs.clone()),
-        };
-        (self.saved.as_ref() != Some(&now)).then_some(now)
-    }
-
-    fn change(&self, now: &FieldValue) -> FieldChange {
+    /// The row of this field, where `now` is not the saved value.
+    fn change(&self, now: &FieldValue, saved: Option<&FieldValue>) -> FieldChange {
         let label = |name: &str| self.attributes.iter().find(|(attribute, _)| attribute == name).map(|(_, label)| label.as_str());
+        let deciding = |name: &str| self.deciding.iter().any(|attribute| attribute == name);
+        // Letters that look like plain ones are written as their codes where the saved value has only plain ones.
+        let spell = self.decides() && saved.is_some_and(FieldValue::is_ascii) && !now.is_ascii();
         FieldChange {
             label: if self.label.is_empty() { self.name.clone() } else { self.label.clone() },
-            old: self.saved.as_ref().map(|saved| saved.lines(Some(now), label)),
-            new: now.lines(self.saved.as_ref(), label),
-            endpoint: self.endpoint,
+            old: saved.map(|saved| saved.lines(&Lines { other: Some(now), label: &label, deciding: &deciding, spell: false })),
+            new: now.lines(&Lines { other: saved, label: &label, deciding: &deciding, spell }),
+            endpoint: self.endpoint || self.unsure(),
+            unsure: self.unsure(),
             trust_anchor: self.trust_anchor,
         }
     }
@@ -124,6 +122,7 @@ pub struct AgentFill {
     request: Rc<AgentRequest>,
     /// The target is a place the page works at, not an item that saving the page writes over.
     place: bool,
+    refused: bool,
     /// One for each field of the draft, in its order, and then those the form derived.
     fields: Vec<Filled>,
 }
@@ -136,21 +135,10 @@ impl std::fmt::Debug for AgentFill {
 }
 
 impl AgentFill {
-    /// The fill of `request`, where `saved` says the saved value of a field of the item it names, if it is known.
-    pub fn new(request: Rc<AgentRequest>, mut saved: impl FnMut(&str) -> Option<FieldValue>) -> Self {
-        let saved_item = !request.target.is_empty();
-        let fields = request.draft.iter().map(|field| {
-            let mut held = Filled::new(field.name.clone(), field.label.clone(), field.role, &field.value);
-            held.saved = if saved_item { saved(&field.name) } else { None };
-            held
-        });
-        Self { fields: fields.collect(), place: false, request }
-    }
-
-    /// For a screen whose target is a place (`AgentScreen::target_is_place`): there is no saved item to compare with.
-    pub fn at_place(mut self) -> Self {
-        self.place = true;
-        self
+    /// The fill of `request`; `place` is what `AgentScreen::target_is_place` says of it.
+    pub fn new(request: Rc<AgentRequest>, place: bool) -> Self {
+        let field = |field: &AgentField| Filled::new(field.name.clone(), field.label.clone(), field.role, &field.value);
+        Self { fields: request.draft.iter().map(field).collect(), place, refused: false, request }
     }
 
     /// The request: what to show, and the draft to put into the form.
@@ -163,7 +151,7 @@ impl AgentFill {
         !self.request.draft.is_empty()
     }
 
-    /// True when those values are for an item that is saved already.
+    /// True when those values are for an item that saving the page writes over.
     pub fn saved_item(&self) -> bool {
         self.filled() && !self.place && !self.request.target.is_empty()
     }
@@ -173,50 +161,40 @@ impl AgentFill {
         self.place
     }
 
+    /// The request turned out, after `show`, to be one the screen cannot take (the item is gone when it was read).
+    /// Leave nothing of it in the form, notify, and keep giving the fill from `showing`: the frame then tells the user.
+    pub fn refuse(&mut self) {
+        self.refused = true;
+    }
+
+    pub fn is_refused(&self) -> bool {
+        self.refused
+    }
+
     fn at(&self, name: &str) -> Option<usize> {
         self.fields.iter().position(|field| field.name == name)
     }
 
-    /// The draft is in the form: `holds` says what each field holds now, as it would be saved. Call it once, right
-    /// after filling; a later call changes nothing of what is known already.
-    pub fn applied(&mut self, holds: impl Fn(&str) -> Option<FieldValue>) {
-        for field in &mut self.fields {
-            if field.put.is_none() {
-                field.put = holds(&field.name);
-            }
-        }
-    }
-
-    /// The saved value of `field`, from the newest read of the saved record.
-    pub fn know_saved(&mut self, field: &str, value: impl Into<FieldValue>) {
-        if let Some(at) = self.at(field) {
-            self.fields[at].saved = Some(value.into());
-        }
-    }
-
-    /// A field the form worked out from what was filled (a mode from a new host): it is marked and listed as the
-    /// draft's are. `value` is what the form holds. Say its saved value with `know_saved`.
+    /// A field the form changed because of what was filled (a mode from a new host): it is marked, listed and judged
+    /// as the draft's are. `value` is what the form holds. A field of the draft keeps the stronger role of the two.
     pub fn derive(&mut self, name: &str, label: &str, role: AgentFieldRole, value: impl Into<String>) {
         let mut field = Filled::new(name.to_owned(), label.to_owned(), role, &AgentValue::Text(value.into()));
-        field.put = Some(field.theirs.clone());
         match self.at(name) {
             Some(at) => {
-                field.saved = self.fields[at].saved.take();
+                let before = &self.fields[at];
+                // A list that was only perhaps deciding stays so.
+                field.endpoint |= before.endpoint || before.unsure();
+                field.trust_anchor |= before.trust_anchor;
                 self.fields[at] = field;
             }
             None => self.fields.push(field),
         }
     }
 
-    /// The form holds `now` in `field`. True when that takes the agent's mark away.
-    pub fn edited(&mut self, field: &str, now: impl Into<FieldValue>) -> bool {
+    /// The user changed `field`. True when that takes the agent's mark away.
+    pub fn edited(&mut self, field: &str) -> bool {
         let Some(at) = self.at(field) else { return false };
-        let held = &mut self.fields[at];
-        if held.edited || now.into() == *held.put.as_ref().unwrap_or(&held.theirs) {
-            return false;
-        }
-        held.edited = true;
-        true
+        !std::mem::replace(&mut self.fields[at].edited, true)
     }
 
     /// True while the value of `field` is still the agent's: the form draws the mark. Gone at the first edit, also when
@@ -225,30 +203,35 @@ impl AgentFill {
         self.at(field).is_some_and(|at| !self.fields[at].edited)
     }
 
-    /// What saving would change of the saved item by the agent's values, with at most `rows` rows written. `holds` is
-    /// what the form holds now; `None` from it means as the agent sent it. Nothing for a new item or a place.
-    pub fn changes(&self, holds: impl Fn(&str) -> Option<FieldValue>, rows: usize) -> Changes {
+    /// What saving would change of the saved item in the fields of this fill, with at most `rows` rows written. `holds`
+    /// is what the form holds now, where it holds nothing yet the value the agent sent counts; `saved` is the saved
+    /// record now. Nothing for a new item or a place.
+    pub fn changes(&self, holds: impl Fn(&str) -> Option<FieldValue>, saved: impl Fn(&str) -> Option<FieldValue>, rows: usize) -> Changes {
         if !self.saved_item() {
             return Changes::default();
         }
-        let mut standing: Vec<(&Filled, FieldValue)> =
-            self.fields.iter().filter_map(|field| Some((field, field.standing(holds(&field.name))?))).collect();
-        standing.sort_by_key(|(field, _)| (!field.trust_anchor, !field.endpoint));
-        let total = standing.len();
-        Changes { total, rows: standing.into_iter().take(rows).map(|(field, now)| field.change(&now)).collect() }
+        let mut differing: Vec<(&Filled, FieldValue, Option<FieldValue>)> = self
+            .fields
+            .iter()
+            .filter_map(|field| {
+                let (now, before) = (holds(&field.name).unwrap_or_else(|| field.theirs.clone()), saved(&field.name));
+                (before.as_ref() != Some(&now)).then_some((field, now, before))
+            })
+            .collect();
+        differing.sort_by_key(|(field, ..)| (!field.trust_anchor, !field.decides()));
+        let total = differing.len();
+        let rows = differing.into_iter().take(rows).map(|(field, now, before)| field.change(&now, before.as_ref()));
+        Changes { total, rows: rows.collect() }
     }
 
-    /// True when a field that decides where a stored secret is sent, or what is trusted there, holds the agent's value
-    /// and that is not the saved one. A value is judged as the form holds it now, so one the user typed to be the
-    /// agent's again counts.
-    pub fn moves_secret(&self, holds: impl Fn(&str) -> Option<FieldValue>) -> bool {
-        self.saved_item() && self.fields.iter().any(|field| field.decides() && field.standing(holds(&field.name)).is_some())
-    }
-
-    /// True when saving now must drop this stored secret: the agent moved where it is sent, and the user typed no new
-    /// one. Ask once for each secret of the form.
-    pub fn drops_secret(&self, holds: impl Fn(&str) -> Option<FieldValue>, new_secret_typed: bool) -> bool {
-        !new_secret_typed && self.moves_secret(holds)
+    /// The secret rule: a field that decides differs from the saved value. It holds for a place too. A module asks
+    /// `AgentScreen::drops_secret`; the frame asks this before a draft is in any form.
+    pub fn moves_secret(&self, holds: impl Fn(&str) -> Option<FieldValue>, saved: impl Fn(&str) -> Option<FieldValue>) -> bool {
+        !self.request.target.is_empty()
+            && self.fields.iter().filter(|field| field.decides()).any(|field| {
+                let now = holds(&field.name).unwrap_or_else(|| field.theirs.clone());
+                saved(&field.name) != Some(now)
+            })
     }
 }
 

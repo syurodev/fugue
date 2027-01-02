@@ -7,10 +7,13 @@ use crate::agent_requests::AskReason;
 
 /// What a question's refusal button says.
 pub const KEEP_MINE: &str = "Keep mine";
-/// The line shown when saving would drop the stored secret.
-pub const SECRET_DROPPED: &str = "The saved secret will be removed, because the agent changed where it is sent.";
+/// The line shown when saving would drop a stored secret, and when it would drop several.
+pub const SECRET_DROPPED: &str = "The saved secret will be removed, because where it is sent has changed.";
+pub const SECRETS_DROPPED: &str = "The saved secrets will be removed, because where they are sent has changed.";
 /// The mark of a field that decides where the stored secret is sent, or as whom.
 pub const ENDPOINT_MARK: &str = "Decides where the secret is sent";
+/// The mark of a list that nobody gave that role, and that may decide it.
+pub const MAY_MOVE_MARK: &str = "May change where the secret is sent";
 /// The mark of a field that decides what is trusted.
 pub const TRUST_ANCHOR_MARK: &str = "Trust anchor changed";
 

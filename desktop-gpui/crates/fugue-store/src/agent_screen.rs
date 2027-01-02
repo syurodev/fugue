@@ -3,11 +3,20 @@
 //! request, the banner and the question before a draft, needs nothing from the module beyond this (FUG-515); the mark
 //! beside a filled field and the note of where a secret goes are the module's to draw (`agent_fill.rs`).
 //!
-//! What the compiler cannot check, and `agent_screen_contract` in a module's test does:
-//! - `show` puts the draft over the saved item as read now, or over an empty form, then calls `AgentFill::applied`;
-//! - `holds` and `secrets` answer for what is in the form now, and the view notifies when either answer changes;
-//! - Save drops each secret that `AgentFill::drops_secret` says;
-//! - `lock` empties the inputs too.
+//! What the compiler cannot check. `agent_screen_contract`, run in a module's test, does check these:
+//! - `show` refuses before it sets anything, puts the draft over the saved item or an empty form and never over an
+//!   earlier draft, and keeps the fill until a save has succeeded;
+//! - `holds` and `saved` answer in one shape, `secrets` lists every secret, and Save drops what `drops_secret` says;
+//! - `AgentFill::edited` is called for the user's changes only, and the view notifies after one;
+//! - `lock` empties the inputs and typed secrets.
+//!
+//! It cannot check these:
+//! - the mark beside a filled field and `ui_kit::secret_note` under a secret are drawn;
+//! - the view notifies when a child entity or a read changes what `holds`, `secrets`, `saved` or `showing` answer;
+//! - Test, Connect and all else that sends a stored secret with the form's values ask `drops_secret` too;
+//! - a deciding field that the form itself changes after a fill is told to `AgentFill::derive`;
+//! - a screen or a deciding field the module's test leaves out of its `ScreenCase`, and a list as a deciding field;
+//! - with load on click nothing is read before the click, and a late refusal leaves nothing in the form.
 
 use fugue_hostlink::AgentRequest;
 use gpui::{App, Context, Window};
@@ -35,10 +44,11 @@ pub trait AgentScreen: 'static + Sized {
     /// Opens `fill.request().screen` with the request's target, view, load, draft or result id, in the workspace it
     /// names, and keeps `fill` for `showing`. The slot is on screen already and shows that workspace. A draft goes
     /// into the form only after the form is set to the saved item as read now, or emptied for a new one: never over an
-    /// earlier draft or the user's edits. Then `fill.applied` is told what the form holds.
+    /// earlier draft or the user's edits.
     ///
-    /// To refuse a request (an item that is not there, a draft the form cannot take), keep nothing of it: leave the
-    /// page and what `showing` gives as they were. The user is then told that it could not be shown.
+    /// Check everything before setting anything. To refuse a request (an item that is not there, a value the form
+    /// cannot take), keep nothing of it: leave the page and what `showing` gives as they were. The user is then told
+    /// that it could not be shown. A refusal that comes later goes through `AgentFill::refuse`.
     ///
     /// Take no keyboard focus, and save and run nothing. With `AgentLoad::OnClick`, before the user clicks, read
     /// nothing that reaches another machine and do not open the item. The module's own list may be read from the Fugue
@@ -62,23 +72,39 @@ pub trait AgentScreen: 'static + Sized {
 
     /// The fill of the page the view still holds. The banner that says who asked is for its request, and what no view
     /// says here is forgotten, so give it from `show` on, also while the slot is closed if the view keeps the page for
-    /// when it opens again. A filled form: until it is saved, discarded or replaced. A screen that only shows things:
-    /// while it stays on what was asked for, and `None` once the user goes to something else. Notify when the answer
-    /// changes.
+    /// when it opens again. A filled form: until a save has succeeded, or it is discarded or replaced; a save that
+    /// failed keeps it. A screen that only shows things: while it stays on what was asked for, and `None` once the user
+    /// goes to something else.
+    ///
+    /// Notify when this, `holds`, `secrets` or `saved` would answer otherwise, also when the change is in a child
+    /// entity (an input) or a read that came back.
     fn showing<'a>(&'a self, cx: &'a App) -> Option<&'a AgentFill>;
 
-    /// The saved value of `field` of the item `request` names, in the shape `holds` gives: the old side of a table of
-    /// old and new values, and what an endpoint is compared with. It is asked before a question too, so judge by the
-    /// request, not by what is in view. `None` where there is none, or the module does not know it now: a field that
-    /// decides where a secret goes then counts as changed. Never a secret value.
+    /// The saved value of `field` of the item `request` names, in the shape `holds` gives, from the newest read of the
+    /// record: the old side of a table of old and new values, and what a deciding field is compared with. It is asked
+    /// before a question too, so judge by the request, not by what is in view. `None` where there is none, or the
+    /// module does not know it now: a field that decides where a secret goes then counts as changed. Never a secret
+    /// value.
     fn saved(&self, _request: &AgentRequest, _field: &str, _cx: &App) -> Option<FieldValue> {
         None
     }
 
     /// True where the target of `request` is a place the screen works at (the connection of a console), not an item
-    /// that saving the page writes over: a draft then asks only for unsaved work, and is checked before it is run.
+    /// that saving the page writes over: a draft then asks only for unsaved work, has no table of changes, and is
+    /// checked before it is run. A deciding field in it still drops the secret.
     fn target_is_place(&self, _request: &AgentRequest, _cx: &App) -> bool {
         false
+    }
+
+    /// True when a stored secret must be dropped by what is about to use the form (Save, Test, Connect): the fill on
+    /// the page changes where it is sent, and `typed`, a new one for it in the form, is false. Ask once for each
+    /// secret, and do not write this anew.
+    fn drops_secret(&self, typed: bool, cx: &App) -> bool {
+        !typed
+            && self.showing(cx).is_some_and(|fill| {
+                let request = fill.request();
+                fill.moves_secret(|field| self.holds(field, cx), |field| self.saved(request, field, cx))
+            })
     }
 
     /// The vault locked, or changed in a way that may have been a lock: drop every value that came from a request,

@@ -33,13 +33,16 @@ pub(crate) struct Editor {
     pub(crate) refuses: bool,
     /// Its targets are places.
     pub(crate) place: bool,
+    /// The saved host, where it is not the usual one, and how many secrets there are, where not one.
+    pub(crate) saved_host: Option<String>,
+    pub(crate) secrets: usize,
 }
 
 impl AgentScreen for Editor {
     const IDS: &'static [&'static str] = &["example.editor", "example.list"];
     const SLOT: SlotKind = SlotKind::Accounts;
 
-    fn show(&mut self, mut fill: AgentFill, _: &mut Window, cx: &mut Context<Self>) {
+    fn show(&mut self, fill: AgentFill, _: &mut Window, cx: &mut Context<Self>) {
         if self.refuses {
             return;
         }
@@ -54,7 +57,6 @@ impl AgentScreen for Editor {
                 AgentValue::List(_) => None,
             })
             .collect();
-        fill.applied(|field| self.holds(field, cx));
         self.shown.push(fill.request().clone());
         self.page = Some(fill);
         cx.notify();
@@ -65,7 +67,7 @@ impl AgentScreen for Editor {
     }
 
     fn secrets(&self, _: &AgentRequest, _: &App) -> Vec<SecretState> {
-        vec![SecretState { stored: self.stored, typed: self.typed }]
+        vec![SecretState { stored: self.stored, typed: self.typed }; self.secrets.max(1)]
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
@@ -80,7 +82,7 @@ impl AgentScreen for Editor {
         let item = request.target.get("id")?;
         match field {
             "name" => Some(format!("the saved name of {item}").into()),
-            "host" => Some("db.test".into()),
+            "host" => Some(self.saved_host.as_deref().unwrap_or("db.test").into()),
             _ => None,
         }
     }

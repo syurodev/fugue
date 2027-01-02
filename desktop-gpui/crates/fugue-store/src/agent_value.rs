@@ -2,6 +2,7 @@
 //! Pure; its `Debug` prints no value.
 
 use fugue_hostlink::{AgentField, AgentValue};
+use similar::{capture_diff_slices, Algorithm, DiffOp};
 
 /// The most lines one side of a difference is written as.
 const LINES_MAX: usize = 40;
@@ -78,58 +79,139 @@ impl From<&AgentValue> for FieldValue {
     }
 }
 
-/// A value as a line keeps it: bounded, and with a space at either end made visible.
-fn written(value: &str) -> String {
-    if let Some((end, _)) = value.char_indices().nth(CHARS_MAX) {
-        // Its end is not drawn, so nothing is said of it.
-        return value[..end].to_owned();
+/// The runs of spaces that are counted rather than drawn: a long one would push what follows out of sight.
+const SPACES_COUNTED: usize = 3;
+
+/// A value as a line keeps it: bounded, a space at either end or beside another one made visible, a long run of them
+/// counted, and with `spell` every letter outside plain ASCII written as its code.
+fn written(value: &str, spell: bool) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars().peekable();
+    let (mut first, mut room) = (true, CHARS_MAX + 1);
+    while let Some(c) = chars.next() {
+        if room == 0 {
+            break;
+        }
+        room -= 1;
+        if c == ' ' {
+            let mut run = 1;
+            while chars.next_if_eq(&' ').is_some() {
+                run += 1;
+            }
+            match run {
+                1 if !first && chars.peek().is_some() => out.push(' '),
+                _ if run < SPACES_COUNTED => out.push_str(&SPACE_MARK.repeat(run)),
+                _ => out.push_str(&format!("<{run} spaces>")),
+            }
+        } else if spell && !c.is_ascii() {
+            out.push_str(&format!("<U+{:04X}>", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+        first = false;
     }
-    let inner = value.trim_start_matches(' ');
-    let before = value.len() - inner.len();
-    let kept = inner.trim_end_matches(' ');
-    format!("{}{kept}{}", SPACE_MARK.repeat(before), SPACE_MARK.repeat(inner.len() - kept.len()))
+    out
+}
+
+/// How one side of a difference is written.
+pub(crate) struct Lines<'a, 'l> {
+    /// The other side.
+    pub(crate) other: Option<&'a FieldValue>,
+    /// The label of an attribute, where it has one.
+    pub(crate) label: &'a dyn Fn(&str) -> Option<&'l str>,
+    /// True for an attribute that decides where the secret goes or what is trusted.
+    pub(crate) deciding: &'a dyn Fn(&str) -> bool,
+    /// Write letters outside plain ASCII as their codes.
+    pub(crate) spell: bool,
+}
+
+type Entry = Vec<(String, String)>;
+/// An entry with its attributes in order.
+type Keyed<'a> = Vec<&'a (String, String)>;
+
+fn sorted(entry: &Entry) -> Keyed<'_> {
+    let mut all: Vec<_> = entry.iter().collect();
+    all.sort();
+    all
+}
+
+/// The entries with their attributes in order, themselves in order, and where each stood.
+fn ordered(entries: &[Entry]) -> (Vec<Keyed<'_>>, Vec<usize>) {
+    let mut all: Vec<_> = entries.iter().map(sorted).zip(0..).collect();
+    all.sort();
+    all.into_iter().unzip()
+}
+
+/// Which of `entries` have an equal one among `others`, wherever it stands, each matched once: what two ordered lists
+/// have in common is what the two lists have in common.
+fn matched(entries: &[Entry], others: &[Entry]) -> Vec<bool> {
+    let ((mine, stood), (theirs, _)) = (ordered(entries), ordered(others));
+    let mut found = vec![false; entries.len()];
+    for op in capture_diff_slices(Algorithm::Myers, &theirs, &mine) {
+        if let DiffOp::Equal { new_index, len, .. } = op {
+            stood[new_index..new_index + len].iter().for_each(|&at| found[at] = true);
+        }
+    }
+    found
 }
 
 impl FieldValue {
-    /// The value as lines to show beside `other`: a text is one; a list is one for each attribute of each entry that
-    /// `other` does not have in that place, numbered by its entry, and the entries that are the same are only counted.
-    /// `label` gives the label of an attribute, where it has one. The work is bounded beyond comparing the entries.
-    pub(crate) fn lines<'a>(&self, other: Option<&Self>, label: impl Fn(&str) -> Option<&'a str>) -> Vec<String> {
+    /// True when every value is plain ASCII.
+    pub(crate) fn is_ascii(&self) -> bool {
+        match self {
+            Self::Text(text) => text.is_ascii(),
+            Self::List(entries) => entries.iter().flatten().all(|(_, value)| value.is_ascii()),
+        }
+    }
+
+    /// The value as lines to show beside the other one: a text is one; a list is one for each attribute of each entry
+    /// that the other does not have anywhere, numbered by its entry, and the entries that are the same are only
+    /// counted. Entries and attributes that decide come first.
+    pub(crate) fn lines(&self, how: &Lines<'_, '_>) -> Vec<String> {
         let entries = match self {
-            Self::Text(text) => return vec![written(text)],
+            Self::Text(text) => return vec![written(text, how.spell)],
             Self::List(entries) => entries,
         };
-        let others: &[Vec<(String, String)>] = match other {
+        let others: &[Entry] = match how.other {
             Some(Self::List(others)) => others,
             _ => &[],
         };
-        let (mut lines, mut same, mut more) = (Vec::new(), 0usize, 0usize);
-        for (at, entry) in entries.iter().enumerate() {
-            if others.get(at).is_some_and(|other| same_entry(entry, other)) {
-                same += 1;
-                continue;
-            }
-            let number = at + 1;
+        let mut differing: Vec<(usize, &Entry)> = entries
+            .iter()
+            .zip(matched(entries, others))
+            .enumerate()
+            .filter_map(|(at, (entry, found))| (!found).then_some((at + 1, entry)))
+            .collect();
+        let same = entries.len() - differing.len();
+        differing.sort_by_key(|(_, entry)| !entry.iter().any(|(name, _)| (how.deciding)(name)));
+        let (mut lines, mut more, mut unseen) = (Vec::new(), 0usize, 0usize);
+        for (number, entry) in differing {
             if entry.is_empty() {
                 match lines.len() < LINES_MAX {
                     true => lines.push(format!("{number}. (no values)")),
                     false => more += 1,
                 }
             }
-            for (name, value) in entry {
+            let mut values: Vec<_> = entry.iter().collect();
+            values.sort_by_key(|(name, _)| !(how.deciding)(name));
+            for (name, value) in values {
                 if lines.len() < LINES_MAX {
-                    let name: String = label(name).unwrap_or(name).chars().take(NAME_MAX).collect();
-                    lines.push(format!("{number}. {name}: {}", written(value)));
+                    let label: String = (how.label)(name).unwrap_or(name).chars().take(NAME_MAX).collect();
+                    lines.push(format!("{number}. {label}: {}", written(value, how.spell)));
                 } else {
                     more += 1;
+                    unseen += usize::from((how.deciding)(name));
                 }
             }
         }
         if same > 0 {
-            lines.insert(0, format!("{same} {} unchanged", if same == 1 { "entry" } else { "entries" }));
+            let moved = same == entries.len() && same == others.len() && how.other != Some(self);
+            let order = if moved { ", in another order" } else { "" };
+            lines.insert(0, format!("{same} {} unchanged{order}", if same == 1 { "entry" } else { "entries" }));
         }
         if more > 0 {
-            lines.push(format!("{more} more {} not shown", if more == 1 { "line" } else { "lines" }));
+            let decide = if unseen > 0 { format!(", {unseen} of them deciding where the secret goes") } else { String::new() };
+            lines.push(format!("{more} more {} not shown{decide}", if more == 1 { "line" } else { "lines" }));
         }
         lines
     }

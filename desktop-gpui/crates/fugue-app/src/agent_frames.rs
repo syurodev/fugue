@@ -4,7 +4,7 @@
 //!
 //! Purpose: draw. Owner: the app crate (FUG-515). Callers: `agent_notices.rs`.
 
-use fugue_store::{SlotKind, KEEP_MINE, SECRET_DROPPED};
+use fugue_store::{SlotKind, KEEP_MINE, SECRETS_DROPPED, SECRET_DROPPED};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{div, App, Context, ElementId, Pixels, SharedString, Stateful};
@@ -22,6 +22,16 @@ use crate::frame::AppFrame;
 fn own(name: &str, shown: &Shown) -> ElementId {
     let (unsaved, saved_item) = (u8::from(shown.reason.unsaved), u8::from(shown.reason.saved_item));
     ElementId::from(SharedString::from(format!("{name}:{}:{unsaved}{saved_item}", shown.request_id)))
+}
+
+/// That saving drops a stored secret, or several.
+fn secret_line(shown: &Shown, cx: &App) -> Option<impl IntoElement> {
+    let words = match shown.secrets {
+        0 => return None,
+        1 => SECRET_DROPPED,
+        _ => SECRETS_DROPPED,
+    };
+    Some(warning_line(own("agent-secret", shown), words, cx))
 }
 
 /// The line that says a newer draft took the place of another.
@@ -53,7 +63,7 @@ pub(crate) fn question_frame(
             .child(button)
     };
     let buttons = h_flex().flex_wrap().gap_2().child(answer("agent-yes", yes, true, cx)).child(answer("agent-keep", KEEP_MINE, false, cx));
-    let secret = shown.secret.then(|| warning_line(own("agent-secret", shown), SECRET_DROPPED, cx));
+    let secret = secret_line(shown, cx);
     let table = (!shown.rows.is_empty()).then(|| {
         let table = ChangeTable::new(own("agent-asked", shown), shown.rows.clone(), table_h);
         table.total(shown.total).stacked(stacked).live(live)
@@ -87,7 +97,7 @@ pub(crate) fn banner_frame(
             })
             .ok();
     });
-    if !shown.secret && shown.total == 0 && shown.newer.is_none() {
+    if shown.secrets == 0 && shown.total == 0 && shown.newer.is_none() {
         return banner;
     }
     let control = (shown.total > 0).then(|| {
@@ -102,7 +112,7 @@ pub(crate) fn banner_frame(
         let table = ChangeTable::new(own("agent-filled", shown), shown.rows.clone(), table_h);
         unfold(own("agent-table", shown), open, table.total(shown.total).stacked(stacked).live(live && open), press)
     });
-    let secret = shown.secret.then(|| warning_line(own("agent-secret", shown), SECRET_DROPPED, cx));
+    let secret = secret_line(shown, cx);
     let body = v_flex().w_full().min_w_0().gap_2().children(newer_line(shown, cx)).children(secret).children(control).children(table);
     banner.body(body)
 }

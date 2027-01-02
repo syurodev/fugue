@@ -1,16 +1,17 @@
-//! A made-up module that an agent can open (FUG-515): a connection form with a password, in the Database slot. It is
+//! A made-up module that an agent can open (FUG-515): a connection form with two secrets, in the Database slot. It is
 //! also the example for the author of a module's screen: what `DemoForm` does with its `AgentFill` is what a module has
 //! to do. `agent_demo_scenes.rs` plays requests to it under `FUGUE_DEMO`.
 //!
 //! Purpose: the place the frames are seen. Owner: the app crate (FUG-515). Callers: the frame, in the demo.
 
-use fugue_store::{AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentRequest, AgentScreen, AgentValue, FieldValue};
+use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentRequest, AgentScreen, AgentValue, FieldValue};
 use fugue_store::{SecretState, SlotKind};
 use gpui::prelude::*;
 use gpui::{div, App, Context, Entity, SharedString, Window};
 use gpui_component::input::{InputEvent, InputState};
+use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{h_flex, v_flex};
-use ui_kit::{button, px, screen_px, scroll_y, secret_note, text_input, ButtonKind, ControlSize, FormField, Tokens, TEXT_SM};
+use ui_kit::{button, px, secret_note, text_input, ButtonKind, ControlSize, FormField, Tokens, TEXT_SM};
 
 #[path = "agent_demo_scenes.rs"]
 mod scenes;
@@ -27,7 +28,10 @@ const FIELDS: [(&str, &str, AgentFieldKind, AgentFieldRole, &str); 5] = [
     ("ca", "CA certificate", AgentFieldKind::Path, AgentFieldRole::TrustAnchor, "/etc/acme/ca.pem"),
 ];
 const SAVED: &str = "Saved.";
-const SAVED_WITHOUT: &str = "Saved. The stored password was removed.";
+const SAVED_WITHOUT: &str = "Saved. Stored secrets were removed.";
+/// The secret fields: label, what the note calls it, and the ids of the two.
+const SECRETS: [(&str, &str, &str); 2] =
+    [("Password", "password", "demo-secret-note"), ("Access token", "access token", "demo-token-note")];
 
 /// A value in the shape it is saved in: trimmed, a host in lower case, and the default port where none is given.
 fn normal(name: &str, value: &str) -> String {
@@ -49,16 +53,16 @@ struct Input {
 
 pub(crate) struct DemoForm {
     inputs: Vec<Input>,
-    password: Entity<InputState>,
+    secrets: [Entity<InputState>; 2],
     fill: Option<AgentFill>,
     /// The saved item is in the form.
     open: bool,
     /// An agent's request with load on click waits for the click.
     waiting: bool,
     dirty: bool,
-    /// The made-up saved item: its values, and whether a password is stored.
+    /// The made-up saved item: its values, and which of its secrets are stored.
     saved: Vec<String>,
-    stored: bool,
+    stored: [bool; 2],
     /// What the last Save did.
     said: Option<&'static str>,
 }
@@ -76,36 +80,42 @@ impl DemoForm {
             .detach();
             Input { name, label, state, put: String::new() }
         });
-        let password = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Type the password"));
-        // What is said about the stored password depends on whether a new one is typed.
-        cx.subscribe(&password, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        })
-        .detach();
+        let secrets = SECRETS.map(|(_, name, _)| {
+            let state = cx.new(|cx| InputState::new(window, cx).masked(true).placeholder(format!("Type the {name}")));
+            // What is said about a stored secret depends on whether a new one is typed.
+            cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+            state
+        });
         let saved = FIELDS.map(|field| field.4.to_owned()).into();
-        Self { inputs: inputs.into(), password, fill: None, open: false, waiting: false, dirty: false, saved, stored: true, said: None }
+        let (inputs, stored) = (inputs.into(), [true; 2]);
+        Self { inputs, secrets, fill: None, open: false, waiting: false, dirty: false, saved, stored, said: None }
     }
 
     /// The user changed a field.
     fn changed(&mut self, name: &str, now: &str, cx: &mut Context<Self>) {
         self.dirty |= self.inputs.iter().any(|input| input.name == name && input.put != now);
         if let Some(fill) = &mut self.fill {
-            fill.edited(name, normal(name, now));
+            fill.edited(name);
         }
         self.said = None;
         cx.notify();
     }
 
-    /// Puts into every field what `value` says of it, and empties the password.
+    /// Puts into every field what `value` says of it, and empties the secrets.
     fn load(&mut self, value: impl Fn(usize, &str) -> Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         for (at, input) in self.inputs.iter_mut().enumerate() {
             input.put = value(at, input.name).unwrap_or_default();
             let put = input.put.clone();
             input.state.update(cx, |state, cx| state.set_value(put, window, cx));
         }
-        self.password.update(cx, |state, cx| state.set_value("", window, cx));
+        for secret in &self.secrets {
+            secret.update(cx, |state, cx| state.set_value("", window, cx));
+        }
         cx.notify();
     }
 
@@ -117,7 +127,7 @@ impl DemoForm {
     }
 
     /// The saved item as it is now, or an empty form; then the draft of `fill`.
-    fn put_in(&mut self, mut fill: AgentFill, window: &mut Window, cx: &mut Context<Self>) {
+    fn put_in(&mut self, fill: AgentFill, window: &mut Window, cx: &mut Context<Self>) {
         let request = fill.request().clone();
         let item = request.target.contains_key("id");
         let saved = self.saved.clone();
@@ -130,38 +140,44 @@ impl DemoForm {
         };
         self.load(|at, name| drafted(name).or_else(|| saved.get(at).filter(|_| item).cloned()), window, cx);
         (self.open, self.waiting) = (item, false);
-        fill.applied(|name| self.holds(name, cx));
-        if item {
-            for (field, value) in FIELDS.iter().zip(saved) {
-                fill.know_saved(field.0, value);
-            }
-        }
         self.dirty = fill.filled();
         self.fill = Some(fill);
     }
 
-    /// Save, as far as a made-up form can: says whether the stored password was dropped.
-    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Save, as far as a made-up form can. With `fails` nothing is written and the fill stays. Says of each secret
+    /// whether the stored one was dropped.
+    fn save(&mut self, fails: bool, window: &mut Window, cx: &mut Context<Self>) -> Vec<bool> {
         if self.waiting {
-            return false;
+            return vec![false; SECRETS.len()];
         }
-        let typed = !self.password.read(cx).value().is_empty();
-        let clear = self.fill.as_ref().is_some_and(|fill| fill.drops_secret(|name| self.holds(name, cx), typed));
+        let typed = self.secrets.each_ref().map(|secret| !secret.read(cx).value().is_empty());
+        let dropped = typed.map(|typed| self.drops_secret(typed, cx));
+        if fails {
+            return dropped.into();
+        }
         if self.open {
             self.saved = FIELDS.iter().map(|field| self.holds(field.0, cx).map_or_else(String::new, |value| text(&value))).collect();
-            self.stored = typed || (self.stored && !clear);
+            self.stored = std::array::from_fn(|at| typed[at] || (self.stored[at] && !dropped[at]));
             self.open_item(window, cx);
         }
         (self.fill, self.dirty) = (None, false);
-        self.said = Some(if clear { SAVED_WITHOUT } else { SAVED });
+        self.said = Some(if dropped.contains(&true) { SAVED_WITHOUT } else { SAVED });
         cx.notify();
-        clear
+        dropped.into()
     }
 
     fn value(&self, name: &str, cx: &App) -> Option<String> {
         let input = self.inputs.iter().find(|input| input.name == name)?;
         Some(input.state.read(cx).value().to_string())
     }
+}
+
+/// True where the form can hold what `draft` says of its fields: a text each, and a number for the port.
+fn takable(draft: &[AgentField]) -> bool {
+    draft.iter().filter(|field| FIELDS.iter().any(|own| own.0 == field.name)).all(|field| match &field.value {
+        AgentValue::Text(text) => field.name != "port" || text.trim().is_empty() || text.trim().parse::<u16>().is_ok(),
+        AgentValue::List(_) => false,
+    })
 }
 
 /// The text of a value of this form, which has no list.
@@ -178,8 +194,9 @@ impl AgentScreen for DemoForm {
 
     fn show(&mut self, fill: AgentFill, window: &mut Window, cx: &mut Context<Self>) {
         let request = fill.request().clone();
-        // There is no such item: refused, and the page stays as it is.
-        if request.target.get("id").is_some_and(|id| id != ITEM) {
+        // Everything is checked before anything is set. No such item, or a value the form cannot take: refused, and
+        // the page stays as it is.
+        if request.target.get("id").is_some_and(|id| id != ITEM) || !takable(&request.draft) {
             return;
         }
         self.said = None;
@@ -195,15 +212,20 @@ impl AgentScreen for DemoForm {
     }
 
     fn holds(&self, field: &str, cx: &App) -> Option<FieldValue> {
-        if self.waiting {
+        // Nothing is in the form before an item is opened or a draft is put into it.
+        if self.waiting || (!self.open && self.fill.is_none()) {
             return None;
         }
         Some(normal(field, &self.value(field, cx)?).into())
     }
 
     fn secrets(&self, request: &AgentRequest, cx: &App) -> Vec<SecretState> {
-        let stored = self.stored && request.target.get("id").is_some_and(|id| id == ITEM);
-        vec![SecretState { stored, typed: !self.password.read(cx).value().is_empty() }]
+        let item = request.target.get("id").is_some_and(|id| id == ITEM);
+        let state = |(stored, secret): (bool, &Entity<InputState>)| SecretState {
+            stored: stored && item,
+            typed: !secret.read(cx).value().is_empty(),
+        };
+        self.stored.into_iter().zip(&self.secrets).map(state).collect()
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
@@ -230,7 +252,7 @@ impl AgentScreen for DemoForm {
 }
 
 impl Render for DemoForm {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let filled = |name: &str| self.fill.as_ref().is_some_and(|fill| fill.is_agents(name));
         let fields: Vec<FormField> = self
             .inputs
@@ -240,11 +262,14 @@ impl Render for DemoForm {
         let held = |name: &str| self.holds(name, cx).map(|value| text(&value)).unwrap_or_default();
         let (host, port) = (held("host"), held("port"));
         let place = if host.is_empty() { String::new() } else { format!("{host}:{port}") };
-        let password = v_flex()
-            .w_full()
-            .gap_1()
-            .child(FormField::new("Password", text_input(&self.password, ControlSize::Default)))
-            .children(secret_note("demo-secret-note", "password", &place, cx));
+        let secrets: Vec<_> = SECRETS
+            .iter()
+            .zip(&self.secrets)
+            .map(|(&(label, name, id), state)| {
+                let field = FormField::new(label, text_input(state, ControlSize::Default));
+                v_flex().w_full().gap_1().child(field).children(secret_note(id, name, &place, cx))
+            })
+            .collect();
         let muted = Tokens::of(cx).fg_muted;
         let open = self.waiting.then(|| {
             let open = button("demo-open", "Open connection", ButtonKind::Bordered, ControlSize::Default);
@@ -256,13 +281,13 @@ impl Render for DemoForm {
         });
         let save = button("demo-save", "Save", ButtonKind::Primary, ControlSize::Default);
         let save = save.on_click(cx.listener(|this, _, window, cx| {
-            this.save(window, cx);
+            this.save(false, window, cx);
         }));
         let said = self.said.map(|said| div().text_size(px(TEXT_SM)).text_color(muted).child(SharedString::from(said)));
         let actions = h_flex().w_full().flex_wrap().items_center().gap_2().children(open).child(save).children(said);
-        let form = v_flex().w_full().max_w(px(440.0)).gap_3().p_3().children(fields).child(password).child(actions);
-        let area = f32::from(window.viewport_size().height);
-        div().size_full().child(scroll_y("demo-form", screen_px(area)).child(v_flex().w_full().items_center().child(form)))
+        let form = v_flex().w_full().max_w(px(440.0)).gap_3().p_3().children(fields).children(secrets).child(actions);
+        // The whole of the slot's body, so that the form scrolls in what the frames above it leave.
+        div().id("demo-form").size_full().overflow_y_scrollbar().child(v_flex().w_full().items_center().child(form))
     }
 }
 

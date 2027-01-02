@@ -18,7 +18,7 @@ use std::time::Instant;
 
 use fugue_store::{
     banner_words, newer_words, question_words, yes_label, AgentFill, AgentRequest, AskReason, FieldChange, FieldValue, Slot, SlotKind,
-    ENDPOINT_MARK, MOVE_GUARD, TRUST_ANCHOR_MARK,
+    ENDPOINT_MARK, MAY_MOVE_MARK, MOVE_GUARD, TRUST_ANCHOR_MARK,
 };
 use gpui::accesskit::Role;
 use gpui::prelude::*;
@@ -66,8 +66,8 @@ pub(crate) struct Shown {
     /// How many fields would change; the rows of a banner whose table is closed are not made.
     pub(crate) total: usize,
     pub(crate) rows: Rc<[ChangeRow]>,
-    /// Saving would drop a stored secret.
-    pub(crate) secret: bool,
+    /// How many stored secrets saving would drop.
+    pub(crate) secrets: usize,
     /// What the yes button of a question says; `None` for a banner.
     pub(crate) yes: Option<&'static str>,
 }
@@ -116,7 +116,7 @@ fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
             emphasis.push(TRUST_ANCHOR_MARK.into());
         }
         if change.endpoint {
-            emphasis.push(ENDPOINT_MARK.into());
+            emphasis.push(if change.unsure { MAY_MOVE_MARK } else { ENDPOINT_MARK }.into());
         }
         ChangeRow { label: change.label.into(), old: change.old, new: change.new, emphasis }
     });
@@ -126,11 +126,12 @@ fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
 /// The question about `request`: nothing of it is in the form yet, so the values are the agent's as sent, and what the
 /// user has typed does not count for a secret.
 fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newer: bool, cx: &Context<AppFrame>) -> Shown {
-    let fill = AgentFill::new(request.clone(), |field| (screen.saved)(request, field, cx));
-    let fill = if (screen.place)(request, cx) { fill.at_place() } else { fill };
+    let fill = AgentFill::new(request.clone(), (screen.place)(request, cx));
     let sent = |_: &str| None::<FieldValue>;
-    let changes = fill.changes(sent, ROWS_MAX);
-    let secret = fill.moves_secret(sent) && (screen.secrets)(request, cx).iter().any(|secret| secret.stored);
+    let saved = |field: &str| (screen.saved)(request, field, cx);
+    let changes = fill.changes(sent, saved, ROWS_MAX);
+    let stored = (screen.secrets)(request, cx).iter().filter(|secret| secret.stored).count();
+    let secrets = if fill.moves_secret(sent, saved) { stored } else { 0 };
     Shown {
         request_id: request.request_id.clone(),
         reason,
@@ -138,7 +139,7 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
         newer: newer.then(|| newer_words(&who(request)).into()),
         total: changes.total,
         rows: change_rows(changes.rows),
-        secret,
+        secrets,
         yes: Some(yes_label(fill.filled())),
     }
 }
@@ -147,8 +148,9 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
 fn banner(screen: &Screen, fill: &AgentFill, newer: bool, open: bool, cx: &Context<AppFrame>) -> Shown {
     let request = fill.request();
     let holds = |field: &str| (screen.holds)(field, cx);
-    let changes = fill.changes(holds, if open { ROWS_MAX } else { 0 });
-    let secret = fill.moves_secret(holds) && (screen.secrets)(request, cx).iter().any(|secret| secret.stored && !secret.typed);
+    let changes = fill.changes(holds, |field| (screen.saved)(request, field, cx), if open { ROWS_MAX } else { 0 });
+    let untyped = (screen.secrets)(request, cx).iter().filter(|secret| secret.stored && !secret.typed).count();
+    let secrets = if (screen.drops)(false, cx) { untyped } else { 0 };
     Shown {
         request_id: request.request_id.clone(),
         reason: AskReason::default(),
@@ -156,7 +158,7 @@ fn banner(screen: &Screen, fill: &AgentFill, newer: bool, open: bool, cx: &Conte
         newer: newer.then(|| newer_words(&who(request)).into()),
         total: changes.total,
         rows: change_rows(changes.rows),
-        secret,
+        secrets,
         yes: None,
     }
 }

@@ -1,10 +1,10 @@
 //! The demo's scenes play out as their names say, and its form does what a module's form has to: the mark goes with the
-//! user's edit, and the warning about the secret goes only when nothing of where it is sent is the agent's.
+//! user's edit, and the warning about the secret goes only when where it is sent is the saved place again.
 
 use std::time::Duration;
 
-use fugue_store::{agent_screen_contract, AgentField, AgentFieldKind, AgentLoad, AgentValue, ScreenCase, SlotKind, MOVE_GUARD};
-use gpui::{Entity, TestAppContext};
+use fugue_store::{agent_screen_contract, AgentField, AgentFieldKind, AgentLoad, AgentValue, Deciding, ScreenCase, SlotKind, MOVE_GUARD};
+use gpui::{Context, Entity, TestAppContext, Window};
 
 use super::*;
 use crate::agent_screens::rig::*;
@@ -77,32 +77,32 @@ fn the_hostile_label_stays_one_short_line(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_mark_goes_with_the_users_edit_and_the_secret_is_kept_only_once_nothing_of_the_place_is_the_agents(cx: &mut TestAppContext) {
+fn the_mark_goes_with_the_users_edit_and_the_secret_is_kept_only_once_the_place_is_the_saved_one(cx: &mut TestAppContext) {
     let (mut rig, form) = play("saved", cx);
     rig.cx.executor().advance_clock(MOVE_GUARD);
-    rig.frame.update(rig.cx, |frame, cx| {
-        let requests = frame.window_state.read(cx).agent().clone();
-        requests.update(cx, |requests, cx| requests.accept("demo-saved", cx));
-    });
-    settle(&mut rig);
+    yes(&mut rig, "demo-saved");
     let marked = |rig: &mut Rig<'_>, name: &str| form.read_with(rig.cx, |form, _| form.fill.as_ref().unwrap().is_agents(name));
     assert!(marked(&mut rig, "host") && marked(&mut rig, "port") && marked(&mut rig, "ca"));
     assert!(drawn(&mut rig, "agent-marker") && drawn(&mut rig, "secret-note") && drawn(&mut rig, "warning-line"));
-    let edit = |rig: &mut Rig<'_>, name: &'static str| {
-        rig.frame.update_in(rig.cx, |_, window, cx| {
-            let state = form.read(cx).inputs.iter().find(|input| input.name == name).unwrap().state.clone();
-            state.update(cx, |state, cx| state.focus(window, cx));
-        });
-        rig.cx.run_until_parked();
-        rig.cx.simulate_input("x");
+    let edit = |rig: &mut Rig<'_>, name: &str, value: &str| {
+        rig.cx.update(|window, cx| form.update(cx, |form, cx| typed(form, name, value, window, cx)));
         settle(rig);
     };
-    edit(&mut rig, "host");
+    edit(&mut rig, "host", "mine.test");
     assert!(!marked(&mut rig, "host") && marked(&mut rig, "port"));
-    assert!(drawn(&mut rig, "warning-line"), "the port and the trust anchor are still the agent's");
-    edit(&mut rig, "port");
-    edit(&mut rig, "ca");
+    edit(&mut rig, "port", "1");
+    edit(&mut rig, "ca", "/mine.pem");
+    assert!(drawn(&mut rig, "warning-line"), "the user's own place is not the saved one");
+    edit(&mut rig, "host", "db.acme.test");
+    edit(&mut rig, "port", "5432");
+    edit(&mut rig, "ca", "/etc/acme/ca.pem");
     assert!(!drawn(&mut rig, "warning-line"));
+}
+
+/// Puts `value` into a field as typing does: the input says that it changed.
+fn typed(form: &mut DemoForm, name: &str, value: &str, window: &mut Window, cx: &mut Context<DemoForm>) {
+    let state = form.inputs.iter().find(|input| input.name == name).unwrap().state.clone();
+    state.update(cx, |state, cx| state.replace_all(value.to_owned(), window, cx));
 }
 
 /// What a field of the form holds, as a save would write it.
@@ -145,14 +145,35 @@ fn on_item<'a>(cx: &'a mut TestAppContext) -> (Rig<'a>, Entity<DemoForm>) {
 #[gpui::test]
 fn the_form_keeps_the_contract_of_a_screen(cx: &mut TestAppContext) {
     let (rig, form) = play("opened", cx);
+    let deciding = |field, sent| {
+        let (name, _, _, role, _) = *FIELDS.iter().find(|each| each.0 == field).unwrap();
+        Deciding { field: name, role, sent, held: sent }
+    };
     let case = ScreenCase {
         screen: DemoForm::IDS[0],
         item: [("id".to_owned(), ITEM.to_owned())].into(),
-        endpoint: ("host", "db-replica.acme.test"),
+        deciding: vec![
+            deciding("host", "db-replica.acme.test"),
+            deciding("port", "6432"),
+            deciding("user", "admin"),
+            deciding("ca", "/tmp/new-ca.pem"),
+        ],
         plain: ("name", "Acme staging"),
+        untakable: ("port", "no number"),
         refused: [("id".to_owned(), "none".to_owned())].into(),
+        edit: typed,
+        save: DemoForm::save,
+        settle: |cx| cx.run_until_parked(),
     };
-    agent_screen_contract(&form, &case, |form, window, cx| form.save(window, cx), rig.cx);
+    agent_screen_contract(&form, &case, rig.cx);
+}
+
+#[gpui::test]
+fn a_draft_with_one_value_the_form_cannot_take_sets_nothing(cx: &mut TestAppContext) {
+    let (mut rig, form) = on_item(cx);
+    send(&mut rig, "one", &[("host", "evil.test"), ("port", "many")], AgentLoad::Auto);
+    assert_eq!((held(&mut rig, &form, "host"), held(&mut rig, &form, "port")), ("db.acme.test".to_owned(), "5432".to_owned()));
+    assert_eq!(rig.said(), ["claude's draft could not be filled in."]);
 }
 
 #[gpui::test]
@@ -174,16 +195,33 @@ fn a_host_the_form_writes_otherwise_is_compared_as_it_is_saved(cx: &mut TestAppC
     send(&mut rig, "one", &[("host", " DB.Acme.TEST "), ("port", "")], AgentLoad::Auto);
     assert_eq!((held(&mut rig, &form, "host"), held(&mut rig, &form, "port")), ("db.acme.test".to_owned(), "5432".to_owned()));
     assert!(!drawn(&mut rig, "warning-line") && drawn(&mut rig, "agent-marker"));
-    assert!(!rig.cx.update(|window, cx| form.update(cx, |form, cx| form.save(window, cx))));
+    assert_eq!(save(&mut rig, &form), [false, false]);
+}
+
+/// A save that works.
+fn save(rig: &mut Rig<'_>, form: &Entity<DemoForm>) -> Vec<bool> {
+    rig.cx.update(|window, cx| form.update(cx, |form, cx| form.save(false, window, cx)))
+}
+
+#[gpui::test]
+fn a_new_secret_typed_in_the_same_save_is_kept_and_the_other_goes(cx: &mut TestAppContext) {
+    let (mut rig, form) = on_item(cx);
+    send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::Auto);
+    rig.cx.update(|window, cx| {
+        let secret = form.read(cx).secrets[1].clone();
+        secret.update(cx, |state, cx| state.replace_all("new-token", window, cx));
+    });
+    assert_eq!(save(&mut rig, &form), [true, false]);
+    assert_eq!(form.read_with(rig.cx, |form, _| form.stored), [false, true]);
 }
 
 #[gpui::test]
 fn save_says_that_the_stored_password_went_and_it_is_not_stored_after(cx: &mut TestAppContext) {
     let (mut rig, form) = on_item(cx);
     send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::Auto);
-    assert!(rig.cx.update(|window, cx| form.update(cx, |form, cx| form.save(window, cx))));
+    assert_eq!(save(&mut rig, &form), [true, true]);
     settle(&mut rig);
-    form.read_with(rig.cx, |form, _| assert_eq!((form.said, form.stored, form.dirty), (Some(SAVED_WITHOUT), false, false)));
+    form.read_with(rig.cx, |form, _| assert_eq!((form.said, form.stored, form.dirty), (Some(SAVED_WITHOUT), [false; 2], false)));
     assert!(!drawn(&mut rig, "agent-banner"), "a saved page is no longer the agent's");
 }
 
@@ -234,13 +272,14 @@ fn the_note_of_where_the_password_goes_is_read_out(cx: &mut TestAppContext) {
 fn a_lock_empties_the_made_up_form(cx: &mut TestAppContext) {
     let (rig, form) = play("filled", cx);
     rig.cx.update(|window, cx| {
-        let password = form.read(cx).password.clone();
-        password.update(cx, |state, cx| state.set_value("typed-secret", window, cx));
+        for secret in form.read(cx).secrets.clone() {
+            secret.update(cx, |state, cx| state.set_value("typed-secret", window, cx));
+        }
     });
     rig.cx.update(|window, cx| form.update(cx, |form, cx| form.lock(window, cx)));
     rig.cx.run_until_parked();
     form.read_with(rig.cx, |form, cx| {
-        assert!(form.fill.is_none() && !form.dirty && form.password.read(cx).value().is_empty());
+        assert!(form.fill.is_none() && !form.dirty && form.secrets.iter().all(|secret| secret.read(cx).value().is_empty()));
         for input in &form.inputs {
             assert_eq!((input.state.read(cx).value().as_ref(), input.put.as_str()), ("", ""), "{}", input.name);
         }

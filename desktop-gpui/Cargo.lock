@@ -1972,6 +1972,7 @@ dependencies = [
  "image",
  "rustix",
  "serde_json",
+ "similar",
  "tokio",
  "url",
  "uuid",

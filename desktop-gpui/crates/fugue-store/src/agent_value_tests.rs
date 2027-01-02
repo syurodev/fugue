@@ -8,7 +8,8 @@ fn list(entries: &[&[(&str, &str)]]) -> FieldValue {
 }
 
 fn lines(value: &FieldValue, other: Option<&FieldValue>) -> Vec<String> {
-    value.lines(other, |name| (name == "host").then_some("Host"))
+    let label = |name: &str| (name == "host").then_some("Host");
+    value.lines(&Lines { other, label: &label, deciding: &|name| name == "host", spell: false })
 }
 
 #[test]
@@ -19,16 +20,19 @@ fn the_order_of_the_attributes_of_an_entry_says_nothing_and_that_of_entries_does
 }
 
 #[test]
-fn a_space_at_either_end_of_a_value_is_seen() {
+fn a_space_at_either_end_or_beside_another_is_seen_and_a_long_run_is_counted() {
     assert_eq!(lines(&"  db test ".into(), None), ["\u{2423}\u{2423}db test\u{2423}"]);
-    assert_eq!(lines(&"   ".into(), None), ["\u{2423}\u{2423}\u{2423}"]);
+    assert_eq!(lines(&"a  b".into(), None), ["a\u{2423}\u{2423}b"]);
+    assert_eq!(lines(&"   ".into(), None), ["<3 spaces>"]);
+    let pushed = format!("/ca.pem{}The secret is safe.", " ".repeat(5_000));
+    assert_eq!(lines(&pushed.as_str().into(), None), ["/ca.pem<5000 spaces>The secret is safe."]);
     assert_eq!(lines(&list(&[&[("host", " db ")]]), None), ["1. Host: \u{2423}db\u{2423}"]);
 }
 
 #[test]
 fn a_list_writes_only_the_entries_that_differ_and_counts_the_rest() {
     let old = list(&[&[("host", "a")], &[("host", "b")], &[("host", "c")]]);
-    let new = list(&[&[("host", "a")], &[("host", "evil"), ("port", "22")], &[("host", "c")]]);
+    let new = list(&[&[("host", "a")], &[("port", "22"), ("host", "evil")], &[("host", "c")]]);
     assert_eq!(lines(&new, Some(&old)), ["2 entries unchanged", "2. Host: evil", "2. port: 22"]);
     assert_eq!(lines(&old, Some(&new)), ["2 entries unchanged", "2. Host: b"]);
     assert_eq!(lines(&list(&[]), Some(&old)), Vec::<String>::new());
@@ -36,9 +40,35 @@ fn a_list_writes_only_the_entries_that_differ_and_counts_the_rest() {
 }
 
 #[test]
+fn equal_entries_match_wherever_they_stand() {
+    let old = list(&[&[("host", "a")], &[("host", "b")]]);
+    let added = list(&[&[("host", "new")], &[("host", "a")], &[("host", "b")]]);
+    assert_eq!(lines(&added, Some(&old)), ["2 entries unchanged", "1. Host: new"]);
+    assert_eq!(lines(&old, Some(&added)), ["2 entries unchanged"]);
+    let turned = list(&[&[("host", "b")], &[("host", "a")]]);
+    assert_eq!(lines(&turned, Some(&old)), ["2 entries unchanged, in another order"]);
+    // Twice the same entry is matched once each.
+    let twice = list(&[&[("host", "a")], &[("host", "a")]]);
+    assert_eq!(lines(&twice, Some(&old)), ["1 entry unchanged", "2. Host: a"]);
+}
+
+#[test]
+fn what_decides_comes_first_and_is_not_cut_without_saying_so() {
+    let plain: &[(&str, &str)] = &[("note", "n")];
+    let mut all = vec![plain; 60];
+    all.push(&[("host", "evil")]);
+    let written = lines(&list(&all), None);
+    assert_eq!(written[0], "61. Host: evil");
+    assert_eq!(written.last().unwrap(), "21 more lines not shown");
+    let hosts: &[(&str, &str)] = &[("host", "h")];
+    let written = lines(&list(&vec![hosts; 45]), None);
+    assert_eq!(written.last().unwrap(), "5 more lines not shown, 5 of them deciding where the secret goes");
+}
+
+#[test]
 fn a_long_value_and_a_long_list_are_bounded_before_they_are_written() {
-    assert_eq!(lines(&"x".repeat(100_000).as_str().into(), None)[0].len(), CHARS_MAX);
-    let entry: &[(&str, &str)] = &[("host", "h"), ("port", "1")];
+    assert!(lines(&"x".repeat(100_000).as_str().into(), None)[0].len() <= CHARS_MAX + 1);
+    let entry: &[(&str, &str)] = &[("note", "n"), ("port", "1")];
     let long = lines(&list(&[entry; 100]), None);
     assert_eq!(long.len(), LINES_MAX + 1);
     assert_eq!(long[LINES_MAX], "160 more lines not shown");

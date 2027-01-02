@@ -2320,16 +2320,17 @@ nothing by itself. This part serves every module.
 
 1. Implement `fugue_store::AgentScreen` for the view of the module's slot: `IDS` (the screens' ids in the host's
    registry), `SLOT`, `show`, `holds`, `secrets`, `holds_unsaved`, `showing`, `lock`, and where they apply `saved` and
-   `target_is_place`. The trait says what each owes. `show` is handed an `AgentFill`: set the form to the saved item or
-   empty it, then fill it from `request().draft`, call `AgentFill::applied`, keep the fill and give it back from
-   `showing` while the view holds that page (`request().screen` says which screen).
+   `target_is_place`. The trait says what each owes. `show` is handed an `AgentFill`: check the request, set the form to
+   the saved item or empty it, fill it from `request().draft`, keep the fill until a save has succeeded and give it back
+   from `showing` while the view holds that page (`request().screen` says which screen).
 2. In the form: mark every field the agent filled (`ui_kit::FormField::filled_by_agent` or `ui_kit::agent_marker`, while
-   `AgentFill::is_agents`), call `AgentFill::edited` on each change of a value, and draw `ui_kit::secret_note` under a
-   secret field with the place by the form's values now. Nothing makes the compiler ask for the mark: a review does.
-3. On Save, clear each stored secret that `AgentFill::drops_secret` says.
+   `AgentFill::is_agents`), call `AgentFill::edited` when the user changes a value, and draw `ui_kit::secret_note` under
+   a secret field with the place by the form's values now. Nothing makes the compiler ask for the mark: a review does.
+3. On Save, Test and Connect, drop each stored secret that `AgentScreen::drops_secret` says.
 4. Add one line to `table` in `fugue-app/src/agent_screens.rs`. A test fails when an id is registered twice.
 5. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 6. Call `fugue_store::agent_screen_contract` (feature `test-support`) on the view in a test of the module.
+   `fugue-store/src/agent_screen.rs` lists what it cannot check.
 
 With `load` on click, before the click nothing is read that reaches another machine and the item is not opened. A module
 may read its own list from the Fugue host, and restore from it what the user already had open (a tab, for one).
@@ -2389,20 +2390,26 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
 - **Presses**: a question's buttons are those of its request and its reason. A press that began on another answers
   nothing, and one within `MOVE_GUARD` of a question appearing or changing is ignored.
 - **A newer draft** that takes the place of one on screen says "<session> sent a newer draft." **A refusal** by the
-  screen says "<session>'s draft could not be filled in.", and the page it had keeps its banner.
+  screen says "<session>'s draft could not be filled in.", and the page it had keeps its banner. One that comes after
+  the screen took the request (`AgentFill::refuse`) says the same sentence and leaves no banner.
 - **Expiry**: the host's 30 s is for delivery. A question that is on screen waits for its answer; once answered the
   request has 30 s to reach its screen. One whose slot is not drawn (maximized away, closed, behind the gate) runs out as
   any request does, so a question hidden after its time is gone at once.
-- **Changes**: how many fields would change, then the fields that still hold the agent's value where it differs from the
-  saved one: trust anchors first, then where the secret goes, then the rest, with "not known" where the module gives no
-  saved value. A list is one field: only the entries that differ are written, one line per attribute. At most 64 rows and
-  40 lines a side, and no rows while the table is closed. The rows scroll, also by keyboard.
-- **The secret**: it is dropped on Save when a field that decides where it goes (every list is one) still holds the
-  agent's value, as the form holds it at that moment, that value differs from the newest saved one or the saved one is
-  not known, and no new secret was typed. The frames say so only where a secret is stored.
+- **Changes**: how many fields would change, then the fields of the fill that differ from the saved record as it reads
+  now: trust anchors first, then where the secret goes, then the rest, with "not known" where the module gives no saved
+  value. A list is one field: an entry the other side has too, wherever it stands, is only counted (`similar`), the
+  others are written one line per attribute, those that decide first. At most 64 rows and 40 lines a side (the last line
+  says how many are not shown, and how many of them decide), and no rows while the table is closed. The rows scroll,
+  also by keyboard.
+- **The secret**: it is dropped by whatever sends it with the form's values (Save, Test, Connect) when a field of the
+  fill that decides where it goes or what is trusted there differs from the saved value at that moment, whoever typed it
+  last, and no new secret was typed (`AgentScreen::drops_secret`). A saved value that is not known differs. Every list
+  decides; its row says "May change where the secret is sent" where nobody gave it that role. The frames say so only
+  where a secret is stored, also for a place.
 - **Values** are untrusted: one line each, control, bidi and invisible characters written as codes, spaces at the ends
-  made visible, cut with the cut shown (`ui_kit::one_line`, the rule of the data grid's cells). A module's own inputs
-  show what they hold.
+  or beside each other made visible and a long run of them counted, cut with the cut shown (`ui_kit::one_line`, the
+  rule of the data grid's cells). In a deciding field whose saved value is plain ASCII, other letters are written as
+  their codes too, so that a look-alike host reads as one. A module's own inputs show what they hold.
 - **Cost**: what the frames say is worked out when a request, a question or a registered view changes, not on each
   frame, so a streaming transcript costs nothing here. A list of 100 entries of 8 attributes, all changed, took under
   1 ms a time in a debug build.
