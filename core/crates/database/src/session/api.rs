@@ -14,8 +14,8 @@ use crate::service::{locked, Database};
 use crate::session::actor::SessionActor;
 use crate::session::cells::{CellKey, CellStore};
 use crate::session::{
-    cursor_expired, session_not_found, session_unimplemented, CellData, QueryResult, RunInput, RunOutput, SessionCmd, SessionHandle,
-    SessionInfo, TxAtomic, TxState, MAX_SQL_BYTES, MAX_STATEMENTS,
+    cursor_expired, session_not_found, session_unimplemented, CellData, QueryResult, RunExtra, RunInput, RunOutput, SessionCmd,
+    SessionHandle, SessionInfo, TxAtomic, TxState, MAX_SQL_BYTES, MAX_STATEMENTS,
 };
 
 impl Database {
@@ -60,12 +60,15 @@ impl Database {
         let (tx, rx) = mpsc::unbounded_channel();
         let cells = Arc::new(Mutex::new(CellStore::new(Arc::clone(&self.sessions.cell_budget))));
         let tx_state = TxAtomic::new(state.tx_status);
+        let session_cancel = CancellationToken::new();
         let handle = SessionHandle {
             conn_id: conn_id.to_owned(),
             workspace_id: workspace_id.to_owned(),
+            database: database.to_owned(),
             tx,
             cells: Arc::clone(&cells),
             tx_state: Arc::clone(&tx_state),
+            session_cancel: session_cancel.clone(),
         };
         // Hold a tracker token across commit_open and spawn so Database::close cannot return before
         // the actor task exists.
@@ -74,8 +77,20 @@ impl Database {
             return Err(locked_or_closed(&self.parts.vault, &epoch));
         }
 
-        let actor =
-            SessionActor::new(self, session_id.clone(), conn_id.to_owned(), stream, state, forward, lease, spec, rx, cells, tx_state);
+        let actor = SessionActor::new(
+            self,
+            session_id.clone(),
+            conn_id.to_owned(),
+            stream,
+            state,
+            forward,
+            lease,
+            spec,
+            rx,
+            cells,
+            tx_state,
+            session_cancel,
+        );
         self.sessions.tasks.spawn(actor.run());
         drop(spawn_token);
         Ok(SessionInfo { session_id, connection_id: conn_id.to_owned() })
@@ -90,6 +105,7 @@ impl Database {
             return Ok(());
         }
         self.check_session_conn_visible(&handle.conn_id, workspace_id).await?;
+        handle.session_cancel.cancel();
         let (ack_tx, ack_rx) = oneshot::channel();
         if handle.tx.send(SessionCmd::Close { ack: Some(ack_tx) }).is_ok() {
             let _ = ack_rx.await;
@@ -121,6 +137,7 @@ impl Database {
             page_rows: input.page_rows,
             acknowledged_warning: input.acknowledged_warning,
             sql: input.sql,
+            extra: RunExtra::default(),
             caller_cancel,
             reply: reply_tx,
         };
@@ -202,7 +219,7 @@ impl Database {
         reply_rx.await.map_err(|_| session_not_found())?
     }
 
-    async fn resolve_session(&self, session_id: &str, workspace_id: &str) -> Result<(SessionHandle, Connection), Error> {
+    pub(crate) async fn resolve_session(&self, session_id: &str, workspace_id: &str) -> Result<(SessionHandle, Connection), Error> {
         let handle = self.sessions.get(session_id).ok_or_else(session_not_found)?;
         if handle.workspace_id != workspace_id {
             return Err(session_not_found());

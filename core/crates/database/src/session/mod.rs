@@ -5,8 +5,10 @@
 
 mod actor;
 mod api;
+pub(crate) mod browse;
 pub(crate) mod cells;
 mod control;
+pub(crate) mod count;
 mod cursor;
 mod cursor_batch;
 mod run;
@@ -25,8 +27,11 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use tokio_util::task::TaskTracker;
 
 use crate::model::Connection;
+pub use browse::{BrowseInput, BrowseOutput, FkJump, BROWSE_ROW_CAP, MAX_FILTER_BYTES};
 use cells::{CellBudget, CellStore};
 pub use cells::{MAX_FETCH_CELL_BYTES, MAX_SERVICE_CELL_BYTES, MAX_SESSION_CELL_BYTES};
+pub(crate) use count::Counts;
+pub use count::{CountInput, CountOutput, MAX_COUNTS_PER_CONNECTION};
 pub use types::*;
 
 const TX_OPEN: u8 = 1;
@@ -68,12 +73,21 @@ fn tx_bits(tx_status: u8) -> u8 {
     }
 }
 
+/// Optional browse-only execution overrides carried inside [`SessionCmd::RunQuery`].
+#[derive(Default)]
+pub(crate) struct RunExtra {
+    pub(crate) require_trusted: bool,
+    pub(crate) params: Vec<String>,
+    pub(crate) history_sql: Option<String>,
+}
+
 pub(crate) enum SessionCmd {
     RunQuery {
         conn: Box<Connection>,
         page_rows: usize,
         acknowledged_warning: bool,
         sql: String,
+        extra: RunExtra,
         caller_cancel: CancellationToken,
         reply: oneshot::Sender<Result<RunOutput, Error>>,
     },
@@ -101,9 +115,11 @@ pub(crate) enum SessionCmd {
 pub(crate) struct SessionHandle {
     pub(crate) conn_id: String,
     pub(crate) workspace_id: String,
+    pub(crate) database: String,
     pub(crate) tx: mpsc::UnboundedSender<SessionCmd>,
     pub(crate) cells: Arc<Mutex<CellStore>>,
     pub(crate) tx_state: Arc<TxAtomic>,
+    pub(crate) session_cancel: CancellationToken,
 }
 
 struct OpeningSlot {
@@ -239,6 +255,7 @@ impl Sessions {
             r
         };
         if let Some(handle) = removed {
+            handle.session_cancel.cancel();
             handle.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
         }
     }
@@ -267,6 +284,7 @@ impl Sessions {
             out
         };
         for handle in handles {
+            handle.session_cancel.cancel();
             handle.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
             let _ = handle.tx.send(SessionCmd::Close { ack: None });
         }
@@ -290,6 +308,7 @@ impl Sessions {
             out
         };
         for handle in handles {
+            handle.session_cancel.cancel();
             handle.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
             let _ = handle.tx.send(SessionCmd::Close { ack: None });
         }
@@ -317,6 +336,7 @@ impl Sessions {
         let handles = self.drain_closed();
         self.root_cancel.cancel();
         for handle in handles {
+            handle.session_cancel.cancel();
             handle.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
             let _ = handle.tx.send(SessionCmd::Close { ack: None });
         }

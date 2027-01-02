@@ -154,7 +154,7 @@ pub(super) async fn read_portal_result(
     };
 
     stmt_sent.store(true, Ordering::Release);
-    let mut reader = match PgRowReader::start_portal(stream, state, sql, rctx.password).await {
+    let mut reader = match PgRowReader::start_portal(stream, state, sql, &[], rctx.password).await {
         Ok(r) => r,
         Err((saved, _)) => {
             let err = saved.unwrap_or_else(StatementError::unreachable);

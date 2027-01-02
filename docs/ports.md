@@ -2264,6 +2264,32 @@ Part 3b (PostgreSQL result paging, full cells, and transactions: `FetchPage`, `F
   30-minute idle, vault lock, save, or delete drops the connection without `Sync` so the server
   rolls back any open transaction.
 
+Table browse and row count (`BrowseTable`, `CountRows`, FUG-731):
+
+- Served to the app client only for PostgreSQL on the connection's own database; MySQL and other
+  databases answer `unimplemented`.
+- `BrowseTable` resolves the session and describes the table via `describe_table` (applying the
+  schema filter), quotes every identifier from the catalog, refuses an untrusted session
+  (`client_encoding != 'UTF8'` or `standard_conforming_strings != 'on'`) with
+  `database.invalid_filter`, validates that the trimmed filter (at most 64 KiB, else
+  `database.sql_too_large`) and the built SQL (`SELECT * FROM "s"."t" WHERE (<filter>\n) ORDER BY
+  "col" [DESC] LIMIT 50001`) are each a single statement (`Read` for the built SQL), and executes
+  through the session's `RunQuery` path (cursor, `FetchPage`, `FetchCell`, `page_rows`, history,
+  prod warning gate, busy refusal, and `CancelQuery`), returning `no_backslash_escapes = false`.
+- `CountRows` enforces the same session, table, filter, and trust rules (reading trust on the
+  counting connection), opens a dedicated connection outside both the session socket and the pool's
+  4 slots, caps concurrent counts at 4 per connection (`database.session_busy`), writes no history
+  entry, ignores `CancelQuery`, and sends `CancelRequest` on caller drop, session close, vault lock,
+  save, or delete. Server refusals and cancels land in `CountRowsResponse.error`; lookup, lock, and
+  connect failures return RPC errors.
+- Differences from the Go host:
+  - For `fk_jump`, the Rust host binds the foreign-key values as extended-protocol parameters in
+    text format with parameter types left to the server (binary values as `\x` hex, per
+    `database.mdx` DB-15), while `applied_filter` and the history entry hold the condition rendered
+    as quoted literals with `'` doubled. The Go host inlines the values directly into the SQL text.
+  - `CountRows` runs `SELECT COUNT(*)` inside `BEGIN READ ONLY`, so a filter that calls a writing
+    function cannot write. The Go host runs `SELECT COUNT(*)` without `BEGIN READ ONLY`.
+
 Part 4a (PostgreSQL schema introspection: `ListSchemas`, `ListObjects`, `DescribeTable`, `RefreshSchema`):
 
 - Served to the app client only via caller-agnostic methods on `Database` (`list_schemas`,

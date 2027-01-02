@@ -31,13 +31,25 @@ impl PgRowReader {
         stream: &mut DbStream,
         state: &mut PgSessionState,
         sql: &str,
+        params: &[String],
         password: &[u8],
     ) -> Result<Self, (Option<StatementError>, WireErr)> {
         let mut out = BytesMut::new();
         frontend::parse("", sql, std::iter::empty::<u32>(), &mut out)
             .map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
-        frontend::bind("", "", std::iter::empty::<i16>(), std::iter::empty::<&[u8]>(), |_, _| unreachable!(), [0i16], &mut out)
-            .map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
+        frontend::bind(
+            "",
+            "",
+            std::iter::repeat_n(0i16, params.len()),
+            params.iter(),
+            |v, buf| {
+                buf.extend_from_slice(v.as_bytes());
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(postgres_protocol::IsNull::No)
+            },
+            [0i16],
+            &mut out,
+        )
+        .map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
         frontend::describe(b'P', "", &mut out).map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseQueryFailed)))?;
         frontend::flush(&mut out);
         stream.write_all_flush(&out).await.map_err(|_| (None, WireErr::new(TestStep::Query, Code::DatabaseUnreachable)))?;

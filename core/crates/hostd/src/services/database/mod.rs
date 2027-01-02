@@ -215,7 +215,9 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("CancelQuery", std::convert::identity::<pb::CancelQueryRequest>, q::cancel_query)?
         .add("TransactionState", std::convert::identity::<pb::TransactionStateRequest>, q::transaction_state)?
         .add("Commit", std::convert::identity::<pb::CommitRequest>, q::commit)?
-        .add("Rollback", std::convert::identity::<pb::RollbackRequest>, q::rollback)?;
+        .add("Rollback", std::convert::identity::<pb::RollbackRequest>, q::rollback)?
+        .add("BrowseTable", std::convert::identity::<pb::BrowseTableRequest>, q::browse_table)?
+        .add("CountRows", std::convert::identity::<pb::CountRowsRequest>, q::count_rows)?;
     let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));
     let router =
         routes.router.route_server_stream(SERVICE, "TestConnection", REQUEST_MAX_BYTES, move |ctx, req: pb::TestConnectionRequest| {

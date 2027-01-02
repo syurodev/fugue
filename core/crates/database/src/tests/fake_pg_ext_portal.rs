@@ -71,6 +71,7 @@ pub(crate) struct ExtFaults {
     pub(crate) notice_on_first_batch: Option<String>,
     pub(crate) pause_before_execute: Option<(usize, Arc<Notify>, Arc<Notify>)>,
     pub(crate) pause_on_close: Option<(Arc<Notify>, Arc<Notify>)>,
+    pub(crate) allow_catalog_tx: bool,
 }
 
 impl ExtConfig {
@@ -219,7 +220,7 @@ pub(super) async fn handle_tx_command<S: AsyncWrite + Unpin>(
         return Ok(false);
     }
     let upper = sql.trim().to_ascii_uppercase();
-    if upper == "BEGIN" {
+    if upper == "BEGIN" || upper.starts_with("BEGIN ") {
         *tx_status = b'T';
         write_frame(s, b'C', b"BEGIN\0").await?;
         return Ok(true);
@@ -242,31 +243,40 @@ pub(super) async fn handle_tx_command<S: AsyncWrite + Unpin>(
     Ok(false)
 }
 
-pub(super) fn parse_bind_result_formats(mut rest: &[u8]) -> Vec<i16> {
+pub(super) fn parse_bind_message(mut rest: &[u8]) -> (Vec<i16>, Vec<Option<Vec<u8>>>, Vec<i16>) {
     if rest.len() < 2 {
-        return Vec::new();
+        return (Vec::new(), Vec::new(), Vec::new());
     }
     let nf = u16::from_be_bytes([rest[0], rest[1]]) as usize;
-    rest = rest.get(2 + nf * 2..).unwrap_or(&[]);
+    rest = &rest[2..];
+    let pfmt: Vec<i16> = (0..nf).filter_map(|i| rest.get(i * 2..i * 2 + 2).map(|b| i16::from_be_bytes([b[0], b[1]]))).collect();
+    rest = rest.get(nf * 2..).unwrap_or(&[]);
     if rest.len() < 2 {
-        return Vec::new();
+        return (pfmt, Vec::new(), Vec::new());
     }
     let np = u16::from_be_bytes([rest[0], rest[1]]) as usize;
     rest = &rest[2..];
+    let mut params = Vec::with_capacity(np);
     for _ in 0..np {
         if rest.len() < 4 {
-            return Vec::new();
+            return (pfmt, params, Vec::new());
         }
         let plen = i32::from_be_bytes([rest[0], rest[1], rest[2], rest[3]]);
         rest = &rest[4..];
-        if plen > 0 {
-            rest = rest.get(plen as usize..).unwrap_or(&[]);
+        if plen < 0 {
+            params.push(None);
+        } else {
+            let n = plen as usize;
+            let val = rest.get(..n).map(<[u8]>::to_vec);
+            rest = rest.get(n..).unwrap_or(&[]);
+            params.push(val);
         }
     }
     if rest.len() < 2 {
-        return Vec::new();
+        return (pfmt, params, Vec::new());
     }
     let nr = u16::from_be_bytes([rest[0], rest[1]]) as usize;
     rest = &rest[2..];
-    (0..nr).filter_map(|i| rest.get(i * 2..i * 2 + 2).map(|b| i16::from_be_bytes([b[0], b[1]]))).collect()
+    let rfmt = (0..nr).filter_map(|i| rest.get(i * 2..i * 2 + 2).map(|b| i16::from_be_bytes([b[0], b[1]]))).collect();
+    (pfmt, params, rfmt)
 }

@@ -1,9 +1,10 @@
 //! RPC handlers for PostgreSQL query sessions: `OpenSession`, `CloseSession`, `RunQuery`,
-//! `FetchPage`, `FetchCell`, `CancelQuery`, `TransactionState`, `Commit`, and `Rollback`.
+//! `FetchPage`, `FetchCell`, `CancelQuery`, `TransactionState`, `Commit`, `Rollback`,
+//! `BrowseTable`, and `CountRows`.
 
 use std::sync::Arc;
 
-use fugue_database::{is_session_unimplemented, warning_reasons_of, Database, RunInput};
+use fugue_database::{is_catalog_unimplemented, is_session_unimplemented, warning_reasons_of, BrowseInput, CountInput, Database, RunInput};
 use fugue_platform::errcode::Error;
 use fugue_proto::generated::fugue::database::v1 as pb;
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
@@ -82,4 +83,43 @@ pub(super) async fn commit(db: Arc<Database>, req: pb::CommitRequest) -> RpcResu
 pub(super) async fn rollback(db: Arc<Database>, req: pb::RollbackRequest) -> RpcResult<pb::RollbackResponse> {
     let st = db.rollback(&req.session_id, &req.workspace_id).await.map_err(refused("roll back database transaction"))?;
     Ok(pb::RollbackResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
+}
+
+fn browse_or_count_err(action: &'static str) -> impl Fn(Error) -> RpcError {
+    move |err| {
+        if is_session_unimplemented(&err) || is_catalog_unimplemented(&err) {
+            RpcError::new(ErrorCode::Unimplemented, err.message())
+        } else if let Some(reasons) = warning_reasons_of(&err) {
+            let detail = ErrorDetail { warning_reasons: reasons.to_vec(), ..Default::default() };
+            let wrapped = Error::wrap(err.code(), action, err);
+            refusal(&wrapped, detail)
+        } else {
+            refused(action)(err)
+        }
+    }
+}
+
+pub(super) async fn browse_table(db: Arc<Database>, req: pb::BrowseTableRequest) -> RpcResult<pb::BrowseTableResponse> {
+    let fk_jump = req.fk_jump.into_option().map(query_wire::fk_jump_from_pb).transpose().map_err(refused("browse database table"))?;
+    let input = BrowseInput {
+        session_id: req.session_id,
+        workspace_id: req.workspace_id,
+        schema: req.schema,
+        table: req.table,
+        filter: req.filter,
+        sort_column_index: req.sort_column_index,
+        sort_desc: req.sort_desc,
+        page_rows: usize::try_from(req.page_rows).unwrap_or(usize::MAX),
+        acknowledged_warning: req.acknowledged_warning,
+        fk_jump,
+    };
+    let out = db.browse_table(input).await.map_err(browse_or_count_err("browse database table"))?;
+    Ok(query_wire::browse_output(out))
+}
+
+pub(super) async fn count_rows(db: Arc<Database>, req: pb::CountRowsRequest) -> RpcResult<pb::CountRowsResponse> {
+    let input =
+        CountInput { session_id: req.session_id, workspace_id: req.workspace_id, schema: req.schema, table: req.table, filter: req.filter };
+    let out = db.count_rows(input).await.map_err(browse_or_count_err("count table rows"))?;
+    Ok(query_wire::count_output(out))
 }

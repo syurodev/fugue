@@ -21,7 +21,7 @@ use crate::session::control::{CancelPolicy, RunControl};
 use crate::session::cursor::RESPONSE_FIXED_RESERVE;
 use crate::session::cursor_batch::clamp_page_rows;
 use crate::session::run_stmt::{exec_portal, start_and_read};
-use crate::session::{warning_required, QueryResult, RunOutput, MAX_RUN_RESPONSE_BYTES};
+use crate::session::{warning_required, QueryResult, RunExtra, RunOutput, MAX_RUN_RESPONSE_BYTES};
 
 const WARNING_ORDER: [&str; 5] = ["write", "ddl", "unknown", "no_where", "untrusted"];
 
@@ -30,6 +30,7 @@ pub(super) struct ActiveRun {
     pub(super) page_rows: usize,
     pub(super) acknowledged_warning: bool,
     pub(super) sql: String,
+    pub(super) extra: RunExtra,
     /// A `CancelQuery` arrived while the run waited for the old cursor to close.
     pub(super) canceled: bool,
     pub(super) caller_cancel: CancellationToken,
@@ -98,6 +99,10 @@ pub(super) async fn run_statements(actor: &mut SessionActor, db: &Arc<Database>,
             return;
         }
     };
+    if active.extra.require_trusted && !actor.state.is_trusted() {
+        let _ = active.reply.send(Err(crate::session::browse::err_untrusted()));
+        return;
+    }
     if let Err(err) = check_initial_warning(&active.conn, active.acknowledged_warning, &mut stmts, &actor.state) {
         let _ = active.reply.send(Err(err));
         return;
@@ -143,6 +148,7 @@ pub(super) async fn run_statements(actor: &mut SessionActor, db: &Arc<Database>,
             &active.conn,
             &query_id,
             &stmts[idx],
+            &active.extra,
             index,
             is_last,
             &password,
@@ -187,6 +193,7 @@ async fn exec_one(
     conn: &Connection,
     query_id: &str,
     st: &Statement<'_>,
+    extra: &RunExtra,
     index: u32,
     is_last: bool,
     password: &[u8],
@@ -197,9 +204,10 @@ async fn exec_one(
     started_at: SystemTime,
 ) -> (QueryResult, bool) {
     let mut res = new_result(index, st);
+    let history_sql = extra.history_sql.as_deref();
     if st.text.as_bytes().contains(&0) {
         res.error = Some(StatementError::query_failed("statement contains a NUL byte"));
-        finish_record(actor, db, conn, st, &mut res, started_at).await;
+        finish_record(actor, db, conn, st, history_sql, &mut res, started_at).await;
         return (res, true);
     }
 
@@ -213,6 +221,7 @@ async fn exec_one(
             caller_cancel,
             query_id,
             st,
+            &extra.params,
             index,
             password,
             page_rows,
@@ -222,25 +231,37 @@ async fn exec_one(
             over_budget,
         )
         .await;
-        finish_record(actor, db, conn, st, &mut res, started_at).await;
+        finish_record(actor, db, conn, st, history_sql, &mut res, started_at).await;
         return (res, stop);
     }
 
-    let mut reader =
-        match start_and_read(actor, ctrl, query_id, index, st.text, password, page_rows, &mut res, run_bytes, max_run_bytes, over_budget)
-            .await
-        {
-            Ok(r) => r,
-            Err((err, dead)) => {
-                res.error = Some(err);
-                if dead {
-                    actor.closing = true;
-                    actor.socket_dead = true;
-                }
-                finish_record(actor, db, conn, st, &mut res, started_at).await;
-                return (res, true);
+    let mut reader = match start_and_read(
+        actor,
+        ctrl,
+        query_id,
+        index,
+        st.text,
+        &extra.params,
+        password,
+        page_rows,
+        &mut res,
+        run_bytes,
+        max_run_bytes,
+        over_budget,
+    )
+    .await
+    {
+        Ok(r) => r,
+        Err((err, dead)) => {
+            res.error = Some(err);
+            if dead {
+                actor.closing = true;
+                actor.socket_dead = true;
             }
-        };
+            finish_record(actor, db, conn, st, history_sql, &mut res, started_at).await;
+            return (res, true);
+        }
+    };
 
     res.rows_affected = reader.rows_affected;
     res.has_rows_affected = reader.has_rows_affected;
@@ -257,7 +278,7 @@ async fn exec_one(
         res.error = reader.error.take();
     }
     let failed = res.error.is_some();
-    finish_record(actor, db, conn, st, &mut res, started_at).await;
+    finish_record(actor, db, conn, st, history_sql, &mut res, started_at).await;
     (res, failed || ctrl.canceled || actor.closing)
 }
 
@@ -283,6 +304,7 @@ async fn finish_record(
     db: &Arc<Database>,
     conn: &Connection,
     st: &Statement<'_>,
+    history_sql: Option<&str>,
     res: &mut QueryResult,
     started_at: SystemTime,
 ) {
@@ -290,7 +312,7 @@ async fn finish_record(
     res.duration_ms = i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
     let rows = if res.has_rows_affected { res.rows_affected } else { i64::try_from(res.rows.len()).unwrap_or(i64::MAX) };
     let error_code = res.error.as_ref().map(|e| e.error_code.as_str()).unwrap_or("");
-    let entry = Run { sql: st.text, started_at, duration, rows, error_code, by_agent: false, session_id: "" };
+    let entry = Run { sql: history_sql.unwrap_or(st.text), started_at, duration, rows, error_code, by_agent: false, session_id: "" };
     db.record(conn, entry).await;
     if st.kind == Kind::Ddl || (st.kind == Kind::Unknown && st.mutating()) {
         db.invalidate_catalog(&conn.id);
