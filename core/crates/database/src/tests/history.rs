@@ -8,7 +8,15 @@ use super::{draft, Fixture, CANARY};
 use crate::{Connection, Run, HISTORY_MAX_AGE, HISTORY_MAX_ENTRIES, MAX_HISTORY_SQL_BYTES};
 
 pub(super) fn ran<'a>(sql: &'a str, f: &Fixture) -> Run<'a> {
-    Run { sql, started_at: f.clock.now(), duration: Duration::from_micros(12_900), rows: 3, error_code: "", by_agent: false }
+    Run {
+        sql,
+        started_at: f.clock.now(),
+        duration: Duration::from_micros(12_900),
+        rows: 3,
+        error_code: "",
+        by_agent: false,
+        session_id: "",
+    }
 }
 
 async fn connection(f: &Fixture) -> Connection {
@@ -123,7 +131,8 @@ async fn a_search_reads_past_its_first_page_and_past_a_damaged_entry() {
     let at = |n: u64| f.clock_now() - std::time::Duration::from_secs(1000 - n);
     for n in 0..=(2 * crate::history::HISTORY_PAGE as u64) {
         let sql = if n == 0 { "SELECT 'needle'".to_owned() } else { format!("SELECT {n}") };
-        let run = crate::Run { sql: &sql, started_at: at(n), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false };
+        let run =
+            crate::Run { sql: &sql, started_at: at(n), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false, session_id: "" };
         f.db.record(&c, run).await;
     }
     let found = f.db.list_history(&c.id, "", "needle", 0).await.unwrap();
@@ -133,4 +142,208 @@ async fn a_search_reads_past_its_first_page_and_past_a_damaged_entry() {
     let found = f.db.list_history(&c.id, "", "", 3).await.unwrap();
     assert_eq!(found.iter().map(|entry| entry.sql.as_str()).collect::<Vec<_>>(), ["SELECT 399", "SELECT 398", "SELECT 397"]);
     assert_eq!(f.host.warnings.lock().unwrap().as_slice(), [("open database history", fugue_platform::errcode::Code::Internal)]);
+}
+
+#[tokio::test]
+async fn session_id_separates_own_from_legacy_and_pages_past_500_others() {
+    let f = Fixture::new().await;
+    let c = connection(&f).await;
+    // Empty session_id is rejected so legacy/user entries never match own.
+    assert_eq!(f.db.list_history_own(&c.id, "", "", "", 10).await.err().unwrap().code(), fugue_platform::errcode::Code::InvalidArgument);
+
+    // One older entry from "sess-own", followed by a legacy entry (no session_id) and 501 from "sess-other".
+    let at = |n: u64| f.clock_now() - Duration::from_secs(1000 - n);
+    let own_run = crate::Run {
+        sql: "SELECT 'mine'",
+        started_at: at(0),
+        duration: Duration::ZERO,
+        rows: 1,
+        error_code: "",
+        by_agent: true,
+        session_id: "sess-own",
+    };
+    f.db.record(&c, own_run).await;
+
+    let legacy_run = crate::Run {
+        sql: "SELECT 'legacy'",
+        started_at: at(1),
+        duration: Duration::ZERO,
+        rows: 1,
+        error_code: "",
+        by_agent: false,
+        session_id: "",
+    };
+    f.db.record(&c, legacy_run).await;
+
+    // Seal 501 other-session entries directly on SQLite for speed.
+    let other_body = serde_json::json!({
+        "sql": "SELECT 'other'",
+        "duration_ms": 0,
+        "rows": 1,
+        "source": "agent",
+        "session_id": "sess-other",
+    });
+    let plain = serde_json::to_vec(&other_body).unwrap();
+    let rt = format!("database_history:{}:{}", c.id.len(), c.id);
+    let mut rows = Vec::with_capacity(501);
+    for i in 2..=502u64 {
+        let id = format!("h-other-{i:04}");
+        let binding = fugue_vault::RecordBinding { record_type: &rt, record_id: &id, key_id: "v1" };
+        let sealed = f.vault.seal_record(binding, &plain).unwrap();
+        let ms = crate::time::millis(at(i));
+        rows.push((id, ms, sealed));
+    }
+    let cid = c.id.clone();
+    f.db.db(move |sqlite| {
+        let tx = sqlite.transaction().unwrap();
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO database_history (history_id, connection_id, started_at, key_id, sealed_body) VALUES (?1, ?2, ?3, 'v1', ?4)")
+                .unwrap();
+            for (id, ms, sealed) in rows {
+                stmt.execute(fugue_storage::rusqlite::params![id, cid, ms, sealed]).unwrap();
+            }
+        }
+        tx.commit().unwrap();
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    // Filtering while paging finds "sess-own" even behind >500 newer entries from "sess-other".
+    let own = f.db.list_history_own(&c.id, "", "sess-own", "", 10).await.unwrap();
+    assert_eq!(own.iter().map(|e| e.sql.as_str()).collect::<Vec<_>>(), ["SELECT 'mine'"]);
+    assert_eq!(own[0].session_id, "sess-own");
+
+    // Legacy entry loads with empty session_id and appears in all, never in own.
+    let all = f.db.list_history(&c.id, "", "legacy", 10).await.unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].session_id, "");
+    assert!(f.db.list_history_own(&c.id, "", "sess-own", "legacy", 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn agent_history_searches_shown_text_withholds_wrong_engine_and_stops_on_cancel() {
+    let f = Fixture::new().await;
+    let mut d = draft("sens-hist");
+    d.settings.sensitive_columns = vec!["public.users.pin".to_owned()];
+    let c = f.save(d, "").await.unwrap();
+    let at = f.clock_now();
+    // Another session's Postgres entry (literal & double-quoted token in failed statement).
+    let failed = crate::Run {
+        sql: "SELECT \"badcol\" FROM users WHERE email = 'hidden@ex.com' AND pin = 4321",
+        started_at: at,
+        duration: Duration::ZERO,
+        rows: 0,
+        error_code: "database.query_failed",
+        by_agent: true,
+        session_id: "sess-other",
+    };
+    f.db.record(&c, failed).await;
+    // Legacy/mismatched engine entry sealed directly with engine = "mysql".
+    let mysql_body = serde_json::json!({
+        "sql": "SELECT secret_mysql FROM users",
+        "duration_ms": 0,
+        "rows": 1,
+        "source": "user",
+        "engine": "mysql",
+    });
+    let rt = format!("database_history:{}:{}", c.id.len(), c.id);
+    let binding = fugue_vault::RecordBinding { record_type: &rt, record_id: "h-mysql", key_id: "v1" };
+    let sealed = f.vault.seal_record(binding, &serde_json::to_vec(&mysql_body).unwrap()).unwrap();
+    let (cid, ms) = (c.id.clone(), crate::time::millis(at + Duration::from_secs(1)));
+    f.db.db(move |sqlite| {
+        sqlite
+            .execute(
+                "INSERT INTO database_history (history_id, connection_id, started_at, key_id, sealed_body) VALUES ('h-mysql', ?1, ?2, 'v1', ?3)",
+                fugue_storage::rusqlite::params![cid, ms, sealed],
+            )
+            .unwrap();
+        Ok(())
+    })
+    .await
+    .unwrap();
+
+    let req = |search: &'static str, cancel: tokio_util::sync::CancellationToken| crate::AgentHistoryReq {
+        connection_id: &c.id,
+        workspace_id: "",
+        caller_session_id: "sess-me",
+        scope_all: true,
+        has_sensitive_patterns: true,
+        search,
+        limit: 10,
+        mask: None,
+        cancel,
+    };
+    let live = tokio_util::sync::CancellationToken::new;
+    // Searching hidden literal, number, or double-quoted token returns nothing.
+    for hidden in ["hidden@ex.com", "4321", "badcol", "secret_mysql"] {
+        assert!(f.db.list_history_agent(req(hidden, live())).await.err().is_none());
+        let hits = f.db.list_history_agent(req(hidden, live())).await.unwrap();
+        assert!(hits.is_empty(), "search for hidden {hidden} must return 0 entries");
+    }
+    // Searching visible keyword finds the Postgres entry with literals and double-quotes replaced.
+    let found = f.db.list_history_agent(req("users", live())).await.unwrap();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].redacted && !found[0].sql.contains("badcol") && !found[0].sql.contains("hidden@ex.com"));
+    // Mismatched engine entry is withheld whole.
+    let withheld = f.db.list_history_agent(req("engine mismatch", live())).await.unwrap();
+    assert_eq!(withheld.len(), 1);
+    assert!(withheld[0].redacted && withheld[0].sql.contains("withheld"));
+    // Pre-cancelled token stops immediately.
+    let cancelled = live();
+    cancelled.cancel();
+    assert_eq!(
+        f.db.list_history_agent(req("", cancelled)).await.err().unwrap().code(),
+        fugue_platform::errcode::Code::DatabaseAgentRefused
+    );
+}
+
+#[tokio::test]
+async fn agent_history_cancels_between_pages() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("pg-cancel-pages"), "").await.unwrap();
+    let at = f.clock_now();
+    // Write HISTORY_PAGE + 5 entries with a non-matching search so paging must advance to page 2.
+    for i in 0..(crate::history::HISTORY_PAGE + 5) {
+        f.db.record(
+            &c,
+            crate::Run {
+                sql: &format!("SELECT {i}"),
+                started_at: at + Duration::from_millis(u64::try_from(i).unwrap()),
+                duration: Duration::ZERO,
+                rows: 1,
+                error_code: "",
+                by_agent: false,
+                session_id: "sess-a",
+            },
+        )
+        .await;
+    }
+    let tok = tokio_util::sync::CancellationToken::new();
+    let tok_cb = tok.clone();
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls_cb = std::sync::Arc::clone(&calls);
+    let mask: crate::AgentTextMask = std::sync::Arc::new(move |s: &str| {
+        calls_cb.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        tok_cb.cancel();
+        s.to_owned()
+    });
+    let err =
+        f.db.list_history_agent(crate::AgentHistoryReq {
+            connection_id: &c.id,
+            workspace_id: "",
+            caller_session_id: "sess-b",
+            scope_all: true,
+            has_sensitive_patterns: false,
+            search: "never_matches_anything",
+            limit: 10,
+            mask: Some(mask),
+            cancel: tok,
+        })
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(err.code(), fugue_platform::errcode::Code::DatabaseAgentRefused);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), crate::history::HISTORY_PAGE);
 }

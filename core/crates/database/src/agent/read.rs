@@ -139,7 +139,6 @@ pub(super) async fn read_portal_result(
     let malformed = rctx.conn.settings.sensitive_columns.iter().any(|p| !agent_pattern_valid(p));
     let mut res = AgentResult { total_rows: -1, ..AgentResult::default() };
 
-    stmt_sent.store(true, Ordering::Release);
     let plan_verdict = if hide && !rctx.explain && !rctx.is_show {
         match inspect_plan(stream, state, rctx.lease, rctx.conn, sql, rctx.password).await {
             Ok(v) => v,
@@ -154,6 +153,7 @@ pub(super) async fn read_portal_result(
         PlanVerdict::default()
     };
 
+    stmt_sent.store(true, Ordering::Release);
     let mut reader = match PgRowReader::start_portal(stream, state, sql, rctx.password).await {
         Ok(r) => r,
         Err((saved, _)) => {

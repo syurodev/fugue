@@ -55,9 +55,39 @@ pub(crate) trait ToolGroup: Send + Sync {
         arguments: Vec<u8>,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Outcome>;
+    /// Continues a call after [`Later::ready`] completes. Receives the host-generated `arguments`
+    /// from [`Later`], never from the model. Defaults to [`Self::call`].
+    fn resume<'a>(
+        &'a self,
+        caller: &'a SessionBinding,
+        tool: &'static str,
+        arguments: Vec<u8>,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Outcome> {
+        self.call(caller, tool, arguments, cancel)
+    }
     /// Called when `call_group` refuses a call before invoking [`Self::call`].
     fn on_refused<'a>(&'a self, _caller: &'a SessionBinding, _tool: &'static str, _code: Code) -> BoxFuture<'a, ()> {
         Box::pin(async {})
+    }
+    /// Called when a deferred call cannot proceed to [`Self::resume`] after [`Later::ready`] ends
+    /// or if the call is dropped before [`Self::resume`] starts.
+    fn on_later_dropped(&self, _caller: &SessionBinding, _tool: &'static str, _arguments: &[u8]) {}
+}
+
+struct LaterDropGuard<'a> {
+    group: &'a Arc<dyn ToolGroup>,
+    caller: &'a SessionBinding,
+    tool: &'static str,
+    arguments: &'a [u8],
+    active: bool,
+}
+
+impl Drop for LaterDropGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.group.on_later_dropped(self.caller, self.tool, self.arguments);
+        }
     }
 }
 
@@ -129,6 +159,7 @@ impl SessionTools {
         let mut outcome = held(&slot, async move { work.call(&caller, tool, arguments, tok).await }).await?;
         drop(slot);
         if let Some(later) = outcome.later.take() {
+            let mut drop_guard = LaterDropGuard { group: &group, caller: &binding, tool, arguments: &later.arguments, active: true };
             later.ready.await;
             // The session may have ended meanwhile.
             if let Err(err) = self.tool_caller(ctx) {
@@ -137,8 +168,11 @@ impl SessionTools {
             }
             // As after a card: never refused for want of room in the queue.
             let slot = limits.slot_after_card().await?;
+            drop_guard.active = false;
+            drop(drop_guard);
             let tok = cancel.clone();
-            outcome = held(&slot, async move { group.call(&binding, tool, later.arguments, tok).await }).await?;
+            let args = later.arguments;
+            outcome = held(&slot, async move { group.resume(&binding, tool, args, tok).await }).await?;
         }
         if let Some(sent) = outcome.sent {
             sent();

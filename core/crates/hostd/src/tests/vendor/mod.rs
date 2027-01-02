@@ -44,6 +44,7 @@ mod served;
 mod session_checks;
 mod session_close;
 mod session_confirm;
+mod session_db_history;
 mod session_end;
 mod session_fakes;
 mod session_groups;

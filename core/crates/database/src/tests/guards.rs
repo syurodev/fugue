@@ -344,8 +344,15 @@ async fn a_history_failure_is_reported_when_the_caller_is_gone() {
     f.run("CREATE TRIGGER no_history BEFORE INSERT ON database_history BEGIN SELECT RAISE(ABORT, 'no'); END".to_owned()).await;
     let c = f.save(draft("shop"), "").await.unwrap();
     {
-        let run =
-            crate::Run { sql: "SELECT 1", started_at: f.clock_now(), duration: Duration::ZERO, rows: 0, error_code: "", by_agent: false };
+        let run = crate::Run {
+            sql: "SELECT 1",
+            started_at: f.clock_now(),
+            duration: Duration::ZERO,
+            rows: 0,
+            error_code: "",
+            by_agent: false,
+            session_id: "",
+        };
         let record = f.db.record(&c, run);
         tokio::pin!(record);
         // One poll starts the write; then the caller leaves.

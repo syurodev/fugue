@@ -8,8 +8,12 @@ mod plan_io;
 mod policy;
 mod read;
 mod redact;
+mod redact_text;
 mod role;
+mod schema;
+mod schema_mask;
 mod sources;
+mod test_conn;
 
 use std::fmt;
 use std::sync::Arc;
@@ -26,12 +30,28 @@ pub use policy::{
     AGENT_STATEMENT_TIMEOUT,
 };
 pub use redact::AgentTextMask;
+/// Masks text for an agent (host secret mask, `fugue-secrets`, and credential-hash shapes).
+pub fn mask_agent_text(text: &str, host_mask: Option<&AgentTextMask>) -> String {
+    redact::mask_text(text, host_mask)
+}
+/// Replaces string literals, number literals, and comments for another session's history entry.
+pub fn redact_agent_literals(sql: &str, engine: Engine) -> (String, bool) {
+    let dialect = match engine {
+        Engine::Postgres => fugue_sqlclassify::Dialect::Postgres,
+        Engine::MySql => fugue_sqlclassify::Dialect::MySql,
+    };
+    fugue_sqlclassify::redact_literals(sql, dialect)
+}
 #[cfg(test)]
 pub(crate) use redact::{agent_pattern_valid, cut_masked_cell, mask_credential_hashes, sensitive_mask};
 #[cfg(test)]
 pub(crate) use role::PG_AGENT_ROLE_SQL;
+pub use schema::{AgentSchemaData, AgentSchemaReq, AgentSchemaResult};
+#[cfg(test)]
+pub(crate) use schema_mask::{mask_ddl, mask_table_desc};
 #[cfg(test)]
 pub(crate) use sources::AgentColumnSource;
+pub use test_conn::{AgentTestResult, AgentTestStep};
 
 use crate::model::{Connection, Engine, Listed, Listing, ScopeKind};
 use crate::service::Database;
@@ -105,6 +125,7 @@ impl fmt::Debug for AgentResult {
 pub struct AgentCall<'a> {
     pub conn: &'a Connection,
     pub workspace_id: &'a str,
+    pub session_id: &'a str,
     pub sql: &'a str,
     pub limits: AgentLimits,
     pub mask: Option<AgentTextMask>,
@@ -181,6 +202,7 @@ impl Database {
         let req = AgentExecReq {
             conn: call.conn,
             workspace_id: call.workspace_id,
+            session_id: call.session_id,
             sql: &sql,
             explain: false,
             is_show,
@@ -197,6 +219,7 @@ impl Database {
         let req = AgentExecReq {
             conn: call.conn,
             workspace_id: call.workspace_id,
+            session_id: call.session_id,
             sql: &sql,
             explain: true,
             is_show: false,
@@ -214,6 +237,7 @@ impl Database {
         let req = AgentExecReq {
             conn: call.conn,
             workspace_id: call.workspace_id,
+            session_id: call.session_id,
             sql: call.sql,
             explain: false,
             is_show: false,

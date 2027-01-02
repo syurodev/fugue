@@ -15,6 +15,8 @@ use super::{draft, Fixture};
 use crate::agent::{AgentCall, AgentLimits, AgentTextMask, PG_AGENT_PLAN_RELS_SQL, PG_AGENT_ROLE_SQL};
 use crate::{Auth, RunInput, ScopeKind, SslChoice, SslMode};
 
+#[path = "pg_docker_agent_b.rs"]
+mod b_tests;
 #[path = "pg_docker_agent_plan.rs"]
 mod plan_tests;
 
@@ -37,7 +39,7 @@ fn pg_draft(name: &str, port: u16, user: &str, label: &str, sensitive: Vec<&str>
 
 fn call_of<'a>(conn: &'a crate::Connection, sql: &'a str, limits: AgentLimits) -> AgentCall<'a> {
     let mask: AgentTextMask = Arc::new(|s: &str| s.replace("HOST_SECRET_VAL", "[MASKED]"));
-    AgentCall { conn, workspace_id: WS, sql, limits, mask: Some(mask), cancel: CancellationToken::new() }
+    AgentCall { conn, workspace_id: WS, session_id: "sess-pg17", sql, limits, mask: Some(mask), cancel: CancellationToken::new() }
 }
 
 async fn exec_ok(f: &Fixture, sid: &str, sql: &str) {
@@ -282,6 +284,7 @@ async fn pg_docker_agent_suite() {
     test_caps_portal_stop_and_timeout(&f, port, &pw, &s.session_id).await;
     test_unreadable_role_and_failed_lookup(&f, port, &pw, &admin.id, &s.session_id).await;
     plan_tests::run_plan_and_review_tests(&f, port, &pw, &s.session_id).await;
+    Box::pin(b_tests::run_part_b_tests(&f, port, &pw, &s.session_id)).await;
 
     exec_ok(
         &f,

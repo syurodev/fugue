@@ -21,12 +21,14 @@ mod account;
 mod deny;
 mod kind;
 mod lex;
+mod literals;
 mod name;
 mod number;
 mod reading;
 mod redact;
 
 pub use deny::denied;
+pub use literals::{redact_literals, redact_literals_with};
 pub use redact::redact;
 
 #[cfg(test)]

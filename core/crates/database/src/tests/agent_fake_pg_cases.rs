@@ -63,8 +63,23 @@ async fn stalls_cancel_on_lock_lease_save_deadline_and_slot_limit_8() {
     let mut upd = draft_of(&cs);
     upd.settings.comment = "updated".to_owned();
     f.db.save(crate::SaveInput { draft: upd, ..Default::default() }).await.unwrap();
-    assert_eq!(tokio::time::timeout(Duration::from_secs(2), hs).await.unwrap().unwrap().unwrap_err().code(), Code::DatabaseAgentRefused);
+    let err = tokio::time::timeout(Duration::from_secs(2), hs).await.unwrap().unwrap().unwrap_err();
+    assert_eq!(err.code(), Code::DatabaseAgentRefused);
+    assert!(err.message().contains("connection changed"), "expected connection-changed message, got: {}", err.message());
     assert!(srv_s.obs.lock().unwrap().cancels >= 1, "save must trigger CancelRequest on running statement");
+
+    // Part 0.5: query cancelled during plan check records no history entry.
+    let exp_started = Arc::new(Notify::new());
+    let srv_exp = start_fake(FakeCfg { stall: StallAt::Explain, started: Arc::clone(&exp_started), ..FakeCfg::default() }).await;
+    let c_exp = f.save(conn_draft("exp-stall", srv_exp.addr.port(), "dev", vec!["public.users.email"]), "").await.unwrap();
+    let tok_exp = CancellationToken::new();
+    let (db, c_exp2, tok_exp2) = (Arc::clone(&f.db), c_exp.clone(), tok_exp.clone());
+    let h_exp =
+        tokio::spawn(async move { db.agent_query(call_of(&c_exp2, "SELECT id FROM users", AgentLimits::default(), tok_exp2, None)).await });
+    exp_started.notified().await;
+    tok_exp.cancel();
+    assert_eq!(tokio::time::timeout(Duration::from_secs(2), h_exp).await.unwrap().unwrap().unwrap_err().code(), Code::DatabaseAgentRefused);
+    assert!(f.db.list_history(&c_exp.id, super::WS, "", 10).await.unwrap().is_empty(), "plan-check cancel must not record history");
 
     // Host deadline (timeout + host_grace) fires, sends CancelRequest, and frees the slot.
     let dl_started = Arc::new(Notify::new());
@@ -162,7 +177,21 @@ async fn cap_cancels_skips_close_keeps_rows_and_checks_plan_errors_notices_and_s
             .unwrap();
     assert!(rn.notices[0].contains("withheld"));
 
-    // Plan check CI test: self-join on sensitive table returns redacted row even for non-sensitive column.
+    // Plan check CI test: valid non-sensitive source row for (10, 1) so ONLY the plan check can redact.
+    let valid_source_row = vec![
+        Some("10".to_owned()),
+        Some("1".to_owned()),
+        Some("public".to_owned()),
+        Some("users".to_owned()),
+        Some("id".to_owned()),
+        Some("r".to_owned()),
+        Some("{}".to_owned()),
+        Some("{}".to_owned()),
+        Some("f".to_owned()),
+        Some("{}".to_owned()),
+        Some("{}".to_owned()),
+        Some("f".to_owned()),
+    ];
     let plan_rows = vec![
         vec![
             Some("r".to_owned()),
@@ -190,13 +219,33 @@ async fn cap_cancels_skips_close_keeps_rows_and_checks_plan_errors_notices_and_s
         col_name: "id".to_owned(),
         col_source: (10, 1),
         explain_json: Some(self_join_plan.to_owned()),
-        plan_rels_rows: plan_rows,
+        plan_rels_rows: plan_rows.clone(),
+        source_rows: vec![valid_source_row.clone()],
+        jit_unsupported: true,
         ..FakeCfg::default()
     })
     .await;
     let cp = f.save(conn_draft("plan-ci", srv_p.addr.port(), "dev", vec!["public.users.email"]), "").await.unwrap();
     let rp = f.db.agent_query(call_of(&cp, "SELECT id FROM users", AgentLimits::default(), CancellationToken::new(), None)).await.unwrap();
     assert_eq!(rp.rows[0][0].as_deref(), Some("«redacted:id»"));
+    assert!(rp.note.is_some(), "plan-check redaction must include a note");
+    assert!(srv_p.obs.lock().unwrap().jit_attempts >= 1 && srv_p.obs.lock().unwrap().jit_rollbacks >= 1, "jit=off fallback must succeed");
+
+    // Part 0.1: unnameable scan (Custom Scan) with valid non-sensitive source row must still redact with a note.
+    let custom_plan = r#"[{"Plan":{"Node Type":"Custom Scan","Custom Plan Provider":"ext"}}]"#;
+    let srv_u = start_fake(FakeCfg {
+        col_name: "id".to_owned(),
+        col_source: (10, 1),
+        explain_json: Some(custom_plan.to_owned()),
+        plan_rels_rows: plan_rows,
+        source_rows: vec![valid_source_row],
+        ..FakeCfg::default()
+    })
+    .await;
+    let cu = f.save(conn_draft("plan-unnameable", srv_u.addr.port(), "dev", vec!["public.users.email"]), "").await.unwrap();
+    let ru = f.db.agent_query(call_of(&cu, "SELECT id FROM users", AgentLimits::default(), CancellationToken::new(), None)).await.unwrap();
+    assert_eq!(ru.rows[0][0].as_deref(), Some("«redacted:id»"));
+    assert!(ru.note.as_deref().unwrap_or("").contains("cannot be named"), "{:?}", ru.note);
 
     // Item 3: malformed pattern adds a fixed note without echoing the pattern.
     let c_bad_pat = f.save(conn_draft("bad-pat", srv_p.addr.port(), "dev", vec!["users.email"]), "").await.unwrap();

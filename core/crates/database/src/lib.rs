@@ -14,6 +14,7 @@ mod catalog;
 mod connect;
 mod databases;
 mod history;
+mod history_agent;
 mod memory;
 mod model;
 mod mysql;
@@ -37,7 +38,8 @@ mod url;
 mod validate;
 
 pub use agent::{
-    AgentCall, AgentColumn, AgentConnection, AgentError, AgentLimits, AgentResult, AgentTextMask, AGENT_HOST_GRACE, AGENT_MAX_BYTES,
+    mask_agent_text, redact_agent_literals, AgentCall, AgentColumn, AgentConnection, AgentError, AgentLimits, AgentResult, AgentSchemaData,
+    AgentSchemaReq, AgentSchemaResult, AgentTestResult, AgentTestStep, AgentTextMask, AGENT_HOST_GRACE, AGENT_MAX_BYTES,
     AGENT_MAX_CELL_BYTES, AGENT_MAX_CONCURRENT, AGENT_MAX_ROWS, AGENT_MAX_SQL_BYTES, AGENT_STATEMENT_TIMEOUT,
 };
 pub use catalog::{
@@ -51,6 +53,7 @@ pub use catalog::{
 pub use databases::{MAX_DATABASE_NAMES, MAX_DATABASE_NAME_BYTES};
 pub use fugue_sqlclassify::Kind as StatementKind;
 pub use history::{HistoryEntry, Run, HISTORY_MAX_AGE, HISTORY_MAX_ENTRIES, HISTORY_PRUNE_EVERY, MAX_HISTORY_LIST, MAX_HISTORY_SQL_BYTES};
+pub use history_agent::AgentHistoryReq;
 pub use model::{
     prod_like, Auth, Connection, Draft, Engine, Listed, Listing, SaveInput, SaveMode, Scope, ScopeKind, Secrets, Settings, SslChoice,
     SslMode, Summary, MAX_CONNECTIONS, MAX_SECRET_BYTES, MAX_URL_BYTES,

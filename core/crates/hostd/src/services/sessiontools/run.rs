@@ -34,6 +34,7 @@ pub(crate) struct RunLimits {
     slots: Arc<Semaphore>,
     waiting: AtomicUsize,
     denials: AtomicU32,
+    history_denials: AtomicU32,
     protected: AtomicU32,
     heavy: AtomicUsize,
     /// The turn of the last look at an image, and the looks in it.
@@ -43,8 +44,8 @@ pub(crate) struct RunLimits {
 impl Default for RunLimits {
     fn default() -> Self {
         let slots = Arc::new(Semaphore::new(RUNNING));
-        let (waiting, denials, protected, heavy) = Default::default();
-        Self { slots, waiting, denials, protected, heavy, views: Mutex::default() }
+        let (waiting, denials, history_denials, protected, heavy) = Default::default();
+        Self { slots, waiting, denials, history_denials, protected, heavy, views: Mutex::default() }
     }
 }
 
@@ -80,7 +81,7 @@ fn busy() -> RpcError {
 }
 
 impl RunLimits {
-    pub(super) async fn slot(&self) -> RpcResult<Slot> {
+    pub(crate) async fn slot(&self) -> RpcResult<Slot> {
         if let Ok(permit) = Arc::clone(&self.slots).try_acquire_owned() {
             return Ok(Arc::new(permit));
         }
@@ -129,9 +130,28 @@ impl RunLimits {
         self.denials.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// An allowed write or a message of the user starts the count of denials anew.
-    pub(super) fn user_spoke(&self) {
+    /// An allowed write resets the memory-write denial counter without clearing history denials.
+    pub(crate) fn write_allowed(&self) {
         self.denials.store(0, Ordering::SeqCst);
+    }
+
+    /// A message of the user starts both denial counters anew.
+    pub(crate) fn user_spoke(&self) {
+        self.denials.store(0, Ordering::SeqCst);
+        self.history_denials.store(0, Ordering::SeqCst);
+    }
+
+    /// True after three consecutive denials of full query-history cards until the user speaks.
+    pub(super) fn history_closed(&self) -> bool {
+        self.history_denials.load(Ordering::SeqCst) >= DENIALS
+    }
+
+    pub(crate) fn history_denied(&self) {
+        self.history_denials.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub(super) fn history_allowed(&self) {
+        self.history_denials.store(0, Ordering::SeqCst);
     }
 
     /// True for the refusal that closes the writes of the run.

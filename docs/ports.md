@@ -2388,10 +2388,57 @@ Agent database read tools (FUG-731, part A):
     connection and sends `CancelRequest` instead of draining.
   - A vault lock or session end cancels the active call (across acquire, role check, `BEGIN`, and
     execution) with `CancelRequest` and withholds anything read before it.
-  - `TODO(FUG-731)`: `fugue_db_schema`, `fugue_db_test`, `fugue_db_history`, write tools, approval
-    cards, the shared result store, and the remaining DBA-01 descriptor metadata fields
-    (`version`, `output_schema`, `risk`, `confirm`, `group`, `result_limit_bytes`, `timeout_secs`)
-    are in follow-up PRs.
+  - `TODO(FUG-731)`: write tools, approval cards for write tools, the shared result store, and the
+    remaining DBA-01 descriptor metadata fields (`version`, `output_schema`, `risk`, `confirm`,
+    `group`, `result_limit_bytes`, `timeout_secs`) are in follow-up PRs.
+
+Agent database read tools (FUG-731, part B):
+
+- Adds `fugue_db_schema`, `fugue_db_test`, and `fugue_db_history` (PostgreSQL only; MySQL answers
+  `"MySQL is not supported yet for agent database tools"`). All six `fugue_db_*` tools share the
+  30 calls/min rate limiter, strict argument validation, untrusted-data envelope, 32 KiB cap, and
+  read-only annotations in `mcp-bridge`.
+- Part A leftovers fixed alongside part B:
+  - `WorkTable Scan` and `Table Function Scan` now count as disallowed operators (redacting only
+    when a sensitive relation is also read) rather than unnameable scans; `Custom Scan` and
+    `Named Tuplestore Scan` remain unnameable. Every plan-verdict path that redacts everything
+    emits a fixed note.
+  - Plan-relation and column-source lookup transactions attempt `SET LOCAL jit = off` inside a
+    savepoint, rolling back cleanly when a server lacks the setting.
+  - `stmt_sent` is recorded only after the plan check finishes and the statement itself is sent.
+  - Saving a connection mid-query answers that the connection changed rather than saying the vault
+    locked or the session ended.
+  - `shrink_single_row` computes per-cell JSON budgets in a single pass instead of repeatedly
+    re-encoding while halving.
+- `fugue_db_schema`: reuses `list_schemas`, `list_objects`, `describe_table`, `table_ddl`, and
+  `refresh_schema` (DBA-15/16) with no `database` argument. Runs the DBA-09 role check on a fresh
+  dedicated connection before returning anything, including cache hits. SQL-redacts defaults, index
+  definitions, and DDL and applies the agent text mask before any cut. Truncated results explain
+  how to narrow them (`filter`, `table`, or `ddl: false`).
+- `fugue_db_test`: accepts `connection_id` only and tests the saved record as stored. Never
+  prompts (missing credentials fail closed), returns only `ok`, steps (`name`, `status`,
+  `error_code`, `tunnel_error_code`), masked `server_version`, and optional `role_note` (never
+  `server_message`, host, port, user, SSH data, or certificate text), and runs the DBA-09 role
+  check after connecting.
+- `fugue_db_history`:
+  - History entries now store an optional `session_id` inside the sealed body (legacy entries load
+    with empty `session_id` and count as not own). `scope: "own"` (default) filters by `session_id`
+    while paging and runs without asking.
+  - `scope: "all"` asks every time in every approval mode (including Full and Plan) through
+    `Approvals::confirm` (`Later`, holding no run place), offering `AllowedOnce` and `Denied`
+    only (never a grant). Control and bidi characters are escaped on the card; Global connections
+    note that statements may come from any workspace. One pending card per run; three consecutive
+    denials close further prompts until the user sends a message. Approvals are random single-use
+    host-held tickets bound to the session, exact arguments, and connection state (never exposed to
+    the model). After approval, session liveness, vault state, and connection identity are checked
+    again before reading.
+  - Literal-replacement rule: on any connection with sensitive-column patterns, every string
+    literal, number literal, and comment in history entries belonging to another session is
+    replaced (`fugue_sqlclassify::redact_literals`) before masking and before the 4 KiB cut; any
+    statement that cannot be tokenized cleanly (or contains a NUL byte or MySQL executable
+    comment) is withheld whole.
+- `TODO(FUG-731)`: DBA-10 team rate-limit budget for a lead session opened before its team existed
+  still falls back to `session_id` because `core/crates/` has no live team-membership lookup yet.
 
 Stricter than the Go host, or different:
 

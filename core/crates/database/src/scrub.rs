@@ -17,7 +17,7 @@ pub(crate) fn has_hidden(text: &str) -> bool {
 }
 
 /// Drops control characters, Unicode format (bidi) characters and U+FFFD replacement characters.
-fn strip_hidden(text: &str) -> String {
+pub(crate) fn strip_hidden(text: &str) -> String {
     text.chars()
         .filter(|&c| !c.is_control() && get_general_category(c) != GeneralCategory::Format && c != char::REPLACEMENT_CHARACTER)
         .collect()

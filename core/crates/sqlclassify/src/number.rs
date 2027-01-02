@@ -71,7 +71,7 @@ impl Scanner<'_> {
             if digits == 0 || is_word_char(self.peek(0)) {
                 return self.identifier();
             }
-            return self.add(TokenKind::Other);
+            return self.add(TokenKind::Num);
         }
         self.decimal();
         let real = self.src.get(start..self.pos).unwrap_or_default().iter().any(|c| matches!(c, b'.' | b'e' | b'E'));
@@ -81,7 +81,7 @@ impl Scanner<'_> {
         if is_word_char(self.peek(0)) && !real {
             return self.identifier();
         }
-        self.add(TokenKind::Other);
+        self.add(TokenKind::Num);
     }
 
     /// The one spot where the MySQL lexer throws text away: after a dot number an e or E that
@@ -110,6 +110,6 @@ impl Scanner<'_> {
             self.cur.bad = true;
             self.skip(is_word_char);
         }
-        self.add(TokenKind::Other);
+        self.add(TokenKind::Num);
     }
 }

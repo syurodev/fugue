@@ -330,6 +330,30 @@ impl<'a> PgTx<'a> {
         }
     }
 
+    /// Pipelines `SAVEPOINT fugue_cat; SET LOCAL jit = off; RELEASE SAVEPOINT fugue_cat` so large
+    /// inheritance lookups avoid JIT compilation overhead. Tolerates servers that lack the `jit`
+    /// setting by rolling back the savepoint when the stream remains healthy.
+    pub(crate) async fn try_disable_jit(&mut self) -> Result<(), PgCatalogErr> {
+        let mut out = BytesMut::new();
+        push_ext_stmt(&mut out, "SAVEPOINT fugue_cat", &[])?;
+        push_ext_stmt(&mut out, "SET LOCAL jit = off", &[])?;
+        push_ext_stmt(&mut out, "RELEASE SAVEPOINT fugue_cat", &[])?;
+        frontend::sync(&mut out);
+        if write_buf(self.stream, &out, TestStep::Query).await.is_err() {
+            self.healthy = false;
+            return Err(PgCatalogErr::Unreachable);
+        }
+        match self.read_until_ready_bounded(0, None).await {
+            Ok(_) => Ok(()),
+            Err(PgCatalogErr::Timeout) => Err(PgCatalogErr::Timeout),
+            Err(_) if self.healthy => {
+                self.exec_simple(ROLLBACK_SAVEPOINT_SQL).await?;
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     /// Commits the `READ ONLY` transaction and reports whether the server is back to idle (`'I'`).
     pub(crate) async fn commit(&mut self) -> Result<bool, PgCatalogErr> {
         self.exec_simple("COMMIT").await?;

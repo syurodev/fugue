@@ -242,7 +242,7 @@ impl Statement<'_> {
     /// A string, or a `0x...` literal, which MySQL reads as one.
     fn is_literal(&self, i: usize) -> bool {
         let hex = |t: &Token| matches!(t.text(self.src), [b'0', b'x' | b'X', digits @ ..] if !digits.is_empty() && digits.iter().all(u8::is_ascii_hexdigit));
-        self.is_string(i) || self.toks.get(i).is_some_and(|t| t.kind == TokenKind::Other && hex(t))
+        self.is_string(i) || self.toks.get(i).is_some_and(|t| matches!(t.kind, TokenKind::Other | TokenKind::Num) && hex(t))
     }
 
     fn is_prefix(&self, i: usize) -> bool {

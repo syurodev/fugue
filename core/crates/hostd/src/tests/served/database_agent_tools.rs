@@ -259,7 +259,13 @@ async fn session_tokens_drop_without_cycle() {
         Arc::new(SystemClock),
         Arc::clone(&host.core.logger),
     ));
-    standalone.groups().add(Arc::new(DbTools::new(db_agent, Arc::clone(&host.core.transcripts), Arc::downgrade(&standalone))));
+    standalone.groups().add(Arc::new(DbTools::new(
+        db_agent,
+        Arc::clone(&host.core.transcripts),
+        Arc::clone(&host.core.approvals),
+        host.core.vault.clone(),
+        Arc::downgrade(&standalone),
+    )));
     let weak = Arc::downgrade(&standalone);
     drop(standalone);
     assert!(weak.upgrade().is_none(), "DbTools must not hold a strong cycle to SessionTokens");

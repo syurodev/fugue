@@ -230,6 +230,112 @@ fn plan_json_walker_enforces_operator_allow_list() {
     let custom = r#"[{"Plan":{"Node Type":"Custom Scan","Custom Plan Provider":"ext"}}]"#;
     assert!(evaluate_plan_json(custom).unwrap().has_unnameable_scan);
 
+    let named_tuplestore = r#"[{"Plan":{"Node Type":"Named Tuplestore Scan","Relation Name":"new_rows"}}]"#;
+    assert!(evaluate_plan_json(named_tuplestore).unwrap().has_unnameable_scan);
+
+    // Part 0.2: WorkTable Scan and Table Function Scan count as disallowed only (not unnameable).
+    for node in [
+        r#"[{"Plan":{"Node Type":"WorkTable Scan","CTE Name":"r"}}]"#,
+        r#"[{"Plan":{"Node Type":"Table Function Scan","Function Name":"json_table"}}]"#,
+    ] {
+        let wc = evaluate_plan_json(node).unwrap();
+        assert!(wc.has_disallowed, "must mark disallowed: {node}");
+        assert!(!wc.has_unnameable_scan, "must not mark unnameable: {node}");
+    }
+
     assert!(evaluate_plan_json("not json").is_none());
     assert!(evaluate_plan_json("[{}]").is_none());
+}
+
+#[test]
+fn mask_url_credentials_and_password_kv_table() {
+    use crate::agent::mask_agent_text;
+    let cases = [
+        // Unchanged URLs, ports, paths, queries, SQL strings, and compact JSON (Item 2).
+        ("https://medium.com/@alice", "https://medium.com/@alice"),
+        ("https://unpkg.com/@types/node", "https://unpkg.com/@types/node"),
+        ("https://maps.google.com/maps/@10.7,106.6,15z", "https://maps.google.com/maps/@10.7,106.6,15z"),
+        ("https://x.com?to=a@b.com", "https://x.com?to=a@b.com"),
+        ("{\"u\":\"https://x.com\",\"e\":\"a@b.com\"}", "{\"u\":\"https://x.com\",\"e\":\"a@b.com\"}"),
+        ("{\"u\":\"http://x.com:80\",\"e\":\"a@b.com\"}", "{\"u\":\"http://x.com:80\",\"e\":\"a@b.com\"}"),
+        ("http://host:8080/p@q", "http://host:8080/p@q"),
+        ("http://[::1]:8080/p@q", "http://[::1]:8080/p@q"),
+        ("'https://x.com','a@b.com'", "'https://x.com','a@b.com'"),
+        ("'https://x.com'||'a@b.com'", "'https://x.com'||'a@b.com'"),
+        ("postgres://db.local/app", "postgres://db.local/app"),
+        // Masked URL credentials (Item 2).
+        ("postgres://u:pa/ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:pa'ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:p/a?ss#w@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:p@ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:pa\"ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://token@host", "postgres://[secret:url-credentials]@host"),
+        ("postgres://o'brien:pw@h", "postgres://[secret:url-credentials]@h"),
+        ("redis://:pw/x@h", "redis://[secret:url-credentials]@h"),
+        ("postgres://u:pw@[::1]:5432/db", "postgres://[secret:url-credentials]@[::1]:5432/db"),
+        ("git+https://tok@gitlab.local/g/r@main", "git+https://[secret:url-credentials]@gitlab.local/g/r@main"),
+        (
+            "{\"dsn\":\"https://key@sentry.local/1\",\"email\":\"a@b.com\"}",
+            "{\"dsn\":\"https://[secret:url-credentials]@sentry.local/1\",\"email\":\"a@b.com\"}",
+        ),
+        ("https://tok@github.com/org/repo.git@v1.0", "https://[secret:url-credentials]@github.com/org/repo.git@v1.0"),
+        ("https://tok@h/cb?email=a@b.com", "https://[secret:url-credentials]@h/cb?email=a@b.com"),
+        // password= values: empty, SQL conninfo, triple-quote, URL quote stop (Item 3).
+        ("host=db password='' dbname=app", "host=db password='' dbname=app"),
+        ("WHERE password = '' AND active ORDER BY id", "WHERE password = '' AND active ORDER BY id"),
+        (r#"host=db password=\"\" dbname=app"#, r#"host=db password=\"\" dbname=app"#),
+        ("host=db password='''a'' b' tail", "host=db password=[secret:password] tail"),
+        ("host=db password=''dbl_q'' dbname=app", "host=db password=[secret:password] dbname=app"),
+        (r#"host=db PASSWD=\"esc_q\" dbname=app"#, "host=db PASSWD=[secret:password] dbname=app"),
+        (r#"{"url":"https://h/?password=abc","user":"bob"}"#, r#"{"url":"https://h/?password=[secret:password]","user":"bob"}"#),
+        (
+            "postgres://db.local/app?sslmode=require&password=q,v;a)l&user=a",
+            "postgres://db.local/app?sslmode=require&password=[secret:password]&user=a",
+        ),
+        ("postgres://db.local/app?password=hash,val#frag", "postgres://db.local/app?password=[secret:password]#frag"),
+        ("host=db password=kv,v;a)l dbname=app", "host=db password=[secret:password] dbname=app"),
+        ("host=db password='quoted''val' dbname=app", "host=db password=[secret:password] dbname=app"),
+        ("Server=db;Pwd=semi_val;Database=app", "Server=db;Pwd=[secret:password]"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(mask_agent_text(input, None), expected, "input={input}");
+    }
+
+    // Item 4: 256 KiB of `?pwd=&` stays linear (no quadratic rescan).
+    let mut big = String::with_capacity(256 * 1024 + 16);
+    big.push_str("https://h/?");
+    while big.len() < 256 * 1024 {
+        big.push_str("pwd=&");
+    }
+    let start = std::time::Instant::now();
+    let _ = mask_agent_text(&big, None);
+    assert!(start.elapsed() < std::time::Duration::from_secs(2), "256 KiB masking took {:?}", start.elapsed());
+}
+
+#[test]
+fn schema_mask_keeps_ddl_with_password_columns_and_rebuilds_display() {
+    use std::sync::Arc;
+    let mask: crate::agent::AgentTextMask = Arc::new(|s: &str| s.replace("CANARY_DEF_VAL", "[M]").replace("bad\u{202E}name", "[CLEAN]"));
+    let sql = "CREATE TABLE public.users (\n\
+        id bigint NOT NULL,\n\
+        password_changed_at timestamptz,\n\
+        password_reset_token uuid DEFAULT 'CANARY_DEF_VAL'::uuid,\n\
+        must_change_password boolean NOT NULL DEFAULT false\n\
+    );";
+    for has_patterns in [false, true] {
+        let mut ddl = crate::catalog::Ddl { text: sql.to_owned(), has_hidden_characters: false, warnings: Vec::new() };
+        crate::agent::mask_ddl(&mut ddl, Some(&mask), has_patterns);
+        assert!(!ddl.text.contains("statement withheld"), "has_patterns={has_patterns}: {}", ddl.text);
+        assert!(ddl.text.contains("password_changed_at") && ddl.text.contains("must_change_password"), "{}", ddl.text);
+        assert!(!ddl.text.contains("CANARY_DEF_VAL"), "{}", ddl.text);
+    }
+
+    // Item 7: Ident.display is rebuilt from the masked raw name, not masked after escaping.
+    let mut desc = crate::catalog::TableDescription {
+        name: crate::catalog::Ident { name: "bad\u{202E}name".to_owned(), display: "bad\\u{202E}name".to_owned() },
+        ..Default::default()
+    };
+    crate::agent::mask_table_desc(&mut desc, Some(&mask), false);
+    assert_eq!(desc.name.name, "[CLEAN]");
+    assert_eq!(desc.name.display, "[CLEAN]");
 }

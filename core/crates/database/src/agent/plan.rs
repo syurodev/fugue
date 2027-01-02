@@ -29,6 +29,12 @@ const MAX_PLAN_REL_ROWS: usize = 8192;
 
 const NOTE_PLAN_TOO_LARGE: &str = "every column was redacted because the query plan exceeded the 2 MiB inspection limit";
 const NOTE_TOO_MANY_RELATIONS: &str = "every column was redacted because the query plan read more than 256 relations";
+const NOTE_PLAN_UNAVAILABLE: &str = "every column was redacted because the query plan could not be obtained";
+const NOTE_PLAN_UNPARSEABLE: &str = "every column was redacted because the query plan could not be parsed";
+const NOTE_UNNAMEABLE_SCAN: &str = "every column was redacted because the query plan includes a scan whose relation cannot be named";
+const NOTE_PLAN_FAMILY_UNAVAILABLE: &str = "every column was redacted because the relations read by the query plan could not be verified";
+const NOTE_SENSITIVE_JOIN: &str =
+    "every column was redacted because the query reads a sensitive relation together with another relation or unsupported operator";
 
 /// Resolves each scanned `(schema, relname)` to its ancestor OIDs and overflow flag (`kind='r'`),
 /// plus each distinct member of every scanned relation's inheritance/partition family
@@ -113,7 +119,7 @@ const ALLOWED_NODES: &[&str] = &[
 ];
 const SCAN_NODES: &[&str] =
     &["Seq Scan", "Index Scan", "Index Only Scan", "Bitmap Heap Scan", "Tid Scan", "Tid Range Scan", "Sample Scan", "Foreign Scan"];
-const UNNAMEABLE_SCAN_NODES: &[&str] = &["Custom Scan", "Named Tuplestore Scan", "Table Function Scan", "WorkTable Scan"];
+const UNNAMEABLE_SCAN_NODES: &[&str] = &["Custom Scan", "Named Tuplestore Scan"];
 
 fn walk_plan_node(node: &Value, out: &mut PlanCheck, seen: &mut HashSet<(String, String)>) {
     let Some(obj) = node.as_object() else {
@@ -242,6 +248,7 @@ async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[Str
         let Some(conn) = checked.conn_mut() else { return Err(PgCatalogErr::Unreachable) };
         let RawConn::Postgres { stream, state } = &mut conn.raw else { return Err(PgCatalogErr::Unreachable) };
         let mut tx = PgTx::begin_read_only(stream, state).await?;
+        tx.try_disable_jit().await?;
         let res = tx.query_params(PG_AGENT_PLAN_RELS_SQL, &[&schema_arr, &rel_arr, &cap], MAX_PLAN_REL_ROWS).await;
         let idle = match &res {
             Ok(_) => tx.commit().await.unwrap_or(false),
@@ -259,7 +266,7 @@ async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[Str
         () = lease.cancelled() => None,
     } {
         Some(r) => r,
-        None => return PlanVerdict { redact_all: true, note: None },
+        None => return PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_FAMILY_UNAVAILABLE) },
     };
     if rows.len() >= MAX_PLAN_REL_ROWS {
         return PlanVerdict { redact_all: true, note: Some(lineage_overflow_note()) };
@@ -270,8 +277,12 @@ async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[Str
     for r in &rows {
         let kind = col_str(r, 0);
         if kind == "r" {
-            let Ok(ord) = col_str(r, 1).parse::<usize>() else { return PlanVerdict { redact_all: true, note: None } };
-            let Ok(oid) = col_str(r, 2).parse::<u64>() else { return PlanVerdict { redact_all: true, note: None } };
+            let Ok(ord) = col_str(r, 1).parse::<usize>() else {
+                return PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_FAMILY_UNAVAILABLE) };
+            };
+            let Ok(oid) = col_str(r, 2).parse::<u64>() else {
+                return PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_FAMILY_UNAVAILABLE) };
+            };
             if col_str(r, 3) == "t" {
                 return PlanVerdict { redact_all: true, note: Some(lineage_overflow_note()) };
             }
@@ -293,16 +304,20 @@ async fn resolve_plan_families(lease: &Lease, check: &PlanCheck, patterns: &[Str
         }
     }
     if fams.len() < scans.len() {
-        return PlanVerdict { redact_all: true, note: None };
+        return PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_FAMILY_UNAVAILABLE) };
     }
     if !any_sensitive {
         return PlanVerdict::default();
     }
     if check.has_disallowed || check.has_duplicate_scan {
-        return PlanVerdict { redact_all: true, note: None };
+        return PlanVerdict { redact_all: true, note: Some(NOTE_SENSITIVE_JOIN) };
     }
     let fam_list: Vec<RelFamily> = fams.into_values().collect();
-    PlanVerdict { redact_all: !same_single_family(&fam_list), note: None }
+    if same_single_family(&fam_list) {
+        PlanVerdict::default()
+    } else {
+        PlanVerdict { redact_all: true, note: Some(NOTE_SENSITIVE_JOIN) }
+    }
 }
 
 /// Inspects the plan of `sql` before execution. Fails closed if any pattern is malformed, if the
@@ -326,13 +341,13 @@ pub(crate) async fn inspect_plan(
     let json = match run_explain_json(stream, state, sql, password, MAX_PLAN_BYTES).await? {
         ExplainJson::Ok(j) => j,
         ExplainJson::TooLarge => return Ok(PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_TOO_LARGE) }),
-        ExplainJson::Unavailable => return Ok(PlanVerdict { redact_all: true, note: None }),
+        ExplainJson::Unavailable => return Ok(PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_UNAVAILABLE) }),
     };
     let Some(check) = evaluate_plan_json(&json) else {
-        return Ok(PlanVerdict { redact_all: true, note: None });
+        return Ok(PlanVerdict { redact_all: true, note: Some(NOTE_PLAN_UNPARSEABLE) });
     };
     if check.has_unnameable_scan {
-        return Ok(PlanVerdict { redact_all: true, note: None });
+        return Ok(PlanVerdict { redact_all: true, note: Some(NOTE_UNNAMEABLE_SCAN) });
     }
     if check.scans.is_empty() {
         return Ok(PlanVerdict::default());

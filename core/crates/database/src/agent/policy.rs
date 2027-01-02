@@ -32,6 +32,7 @@ pub(crate) const REFUSE_MYSQL: &str = "MySQL is not supported yet for agent data
 pub(crate) const REFUSE_UNTRUSTED: &str =
     "the connection's character set or string rules are not ones Fugue can read SQL under, so no statement is run";
 pub(crate) const REFUSE_LOCKED_OR_ENDED: &str = "the vault locked or the session ended before the result could be returned";
+pub(crate) const REFUSE_CONN_CHANGED: &str = "the connection changed before the result could be returned";
 pub(crate) const REFUSE_CONN_VISIBLE: &str =
     "no connection of that name or id is visible to this session, or the name is ambiguous; use an id from fugue_db_connections";
 pub(crate) const REFUSE_SENSITIVE_ERROR: &str =

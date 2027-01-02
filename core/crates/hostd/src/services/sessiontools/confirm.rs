@@ -252,7 +252,7 @@ impl SessionTools {
         };
         Ok(match answer {
             Answer::Allowed => {
-                asked.limits.user_spoke();
+                asked.limits.write_allowed();
                 None
             }
             Answer::Denied(note) => {

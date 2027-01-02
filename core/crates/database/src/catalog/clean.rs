@@ -66,7 +66,7 @@ pub(crate) fn clean_schemas(raw: RawSchemaList, conn: &Connection, db: &str, ign
             truncated = true;
             break;
         }
-        let (comment, _) = catalog_text(&item.comment, MAX_CATALOG_COMMENT_BYTES);
+        let (comment, comment_truncated) = catalog_text(&item.comment, MAX_CATALOG_COMMENT_BYTES);
         let entry_bytes = wire_ident(&name) + comment.len() + 16;
         if !budget.take(entry_bytes) {
             truncated = true;
@@ -75,7 +75,7 @@ pub(crate) fn clean_schemas(raw: RawSchemaList, conn: &Connection, db: &str, ign
         if !item.accessible {
             warnings.push(Warning { code: WARN_PERMISSION_DENIED.to_owned(), schema: name.display.clone(), object: String::new() });
         }
-        schemas.push(SchemaInfo { name, comment, accessible: item.accessible });
+        schemas.push(SchemaInfo { name, comment, accessible: item.accessible, comment_truncated });
     }
     if truncated {
         warnings.push(Warning { code: WARN_TRUNCATED.to_owned(), ..Warning::default() });
@@ -136,27 +136,35 @@ fn clean_key(raw: RawKey, cut: &mut bool, budget: &mut Budget) -> Option<Key> {
 fn clean_index(raw: RawIndex, cut: &mut bool, budget: &mut Budget) -> Option<Index> {
     let (name, n_cut) = catalog_text(&raw.name, MAX_CATALOG_NAME_BYTES);
     let (method, m_cut) = catalog_text(&raw.method, MAX_CATALOG_NAME_BYTES);
-    let (definition, d_cut) = catalog_text(&raw.definition, MAX_CATALOG_COMMENT_BYTES);
-    *cut |= n_cut || m_cut || d_cut;
+    let (definition, definition_truncated) = catalog_text(&raw.definition, MAX_CATALOG_COMMENT_BYTES);
+    *cut |= n_cut || m_cut || definition_truncated;
     if raw.columns.len() > MAX_KEY_COLUMNS {
         *cut = true;
     }
-    let columns: Vec<String> = raw
-        .columns
-        .into_iter()
-        .take(MAX_KEY_COLUMNS)
-        .map(|c| {
-            let (s, c_cut) = catalog_text(&c, MAX_CATALOG_COMMENT_BYTES);
-            *cut |= c_cut;
-            s
-        })
-        .collect();
+    let mut columns = Vec::with_capacity(raw.columns.len().min(MAX_KEY_COLUMNS));
+    let mut columns_truncated = Vec::with_capacity(raw.columns.len().min(MAX_KEY_COLUMNS));
+    for c in raw.columns.into_iter().take(MAX_KEY_COLUMNS) {
+        let (s, c_cut) = catalog_text(&c, MAX_CATALOG_COMMENT_BYTES);
+        *cut |= c_cut;
+        columns.push(s);
+        columns_truncated.push(c_cut);
+    }
     let bytes = name.len() + method.len() + definition.len() + columns.iter().map(|c| c.len() + 4).sum::<usize>() + 24;
     if !budget.take(bytes) {
         *cut = true;
         return None;
     }
-    Some(Index { name, method, unique: raw.unique, primary: raw.primary, constraint: raw.constraint, columns, definition })
+    Some(Index {
+        name,
+        method,
+        unique: raw.unique,
+        primary: raw.primary,
+        constraint: raw.constraint,
+        columns,
+        definition,
+        columns_truncated,
+        definition_truncated,
+    })
 }
 
 fn clean_fk(raw: RawForeignKey, cut: &mut bool, budget: &mut Budget) -> Option<ForeignKey> {
@@ -196,8 +204,8 @@ pub(crate) fn clean_table(raw: RawTableDescription, conn: &Connection) -> TableD
     let name = repair_ident(&raw.name);
     let mut warnings = clean_warnings(raw.warnings);
     let mut cut = false;
-    let (comment, c_cut) = catalog_text(&raw.comment, MAX_CATALOG_COMMENT_BYTES);
-    cut |= c_cut;
+    let (comment, comment_truncated) = catalog_text(&raw.comment, MAX_CATALOG_COMMENT_BYTES);
+    cut |= comment_truncated;
     let mut budget =
         Budget::new(wire_ident(&schema) + wire_ident(&name) + comment.len() + warnings.iter().map(wire_warning).sum::<usize>());
     let fold = conn.engine == Engine::MySql;
@@ -212,9 +220,9 @@ pub(crate) fn clean_table(raw: RawTableDescription, conn: &Connection) -> TableD
             continue;
         };
         let (col_type, t_cut) = catalog_text(&col.col_type, MAX_CATALOG_COMMENT_BYTES);
-        let (default_expression, d_cut) = catalog_text(&col.default_expression, MAX_CATALOG_COMMENT_BYTES);
-        let (col_comment, m_cut) = catalog_text(&col.comment, MAX_CATALOG_COMMENT_BYTES);
-        cut |= t_cut || d_cut || m_cut;
+        let (default_expression, default_truncated) = catalog_text(&col.default_expression, MAX_CATALOG_COMMENT_BYTES);
+        let (col_comment, comment_truncated) = catalog_text(&col.comment, MAX_CATALOG_COMMENT_BYTES);
+        cut |= t_cut || default_truncated || comment_truncated;
         let bytes = wire_ident(&col_name) + col_type.len() + default_expression.len() + col_comment.len() + col.generated.len() + 24;
         if !budget.take(bytes) {
             cut = true;
@@ -231,6 +239,8 @@ pub(crate) fn clean_table(raw: RawTableDescription, conn: &Connection) -> TableD
             generated: col.generated,
             comment: col_comment,
             sensitive,
+            default_truncated,
+            comment_truncated,
         });
     }
 
@@ -278,5 +288,6 @@ pub(crate) fn clean_table(raw: RawTableDescription, conn: &Connection) -> TableD
         referenced_by,
         estimated_rows: raw.estimated_rows,
         warnings,
+        comment_truncated,
     }
 }

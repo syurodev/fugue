@@ -184,6 +184,7 @@ pub(crate) async fn resolve_agent_sources(lease: &Lease, field_sources: &[(u32, 
         };
         set_key(state);
         let mut tx = PgTx::begin_read_only(stream, state).await?;
+        tx.try_disable_jit().await?;
         let res = tx.query_params(PG_AGENT_SOURCES_SQL, &[&oid_arr, &att_arr, &lineage_cap], max_rows).await;
         let idle = match &res {
             Ok(_) => tx.commit().await.unwrap_or(false),

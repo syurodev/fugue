@@ -150,6 +150,22 @@ impl Database {
         Ok(value.map(|v| Zeroizing::new(v.reveal().clone())))
     }
 
+    /// Peeks a secret of `c` without consuming a one-time `SaveMode::Never` password, falling
+    /// back to an open pool's held password when `slot == Slot::Password`. Refuses if the stored
+    /// record no longer matches `c`'s endpoint.
+    pub(crate) async fn peek_secret(&self, c: &Connection, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
+        let _one = self.writes.lock().await;
+        let (stored, body) = self.load(&c.id, &c.scope.workspace_id).await?;
+        if !same_endpoint(&stored, c) || !same_endpoint(c, &stored) {
+            return Err(Error::new(Code::FailedPrecondition, "the database connection changed"));
+        }
+        let value = self.read_stored_secret(&stored, &body, slot).await?;
+        if value.is_some() || slot != Slot::Password {
+            return Ok(value);
+        }
+        Ok(self.pools.open_password(&stored))
+    }
+
     /// Connects step by step (tunnel, TCP, SSL, auth, database, ping query).
     /// Never returns a password, DSN, host or user in errors or results.
     pub async fn test_connection(

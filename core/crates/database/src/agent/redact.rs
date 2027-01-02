@@ -189,7 +189,10 @@ pub(crate) fn mask_credential_hashes(text: &str) -> String {
     out
 }
 
-/// Applies the host secret mask, `fugue-secrets` scanner, and credential-hash masking.
+use super::redact_text::{mask_password_kv, mask_url_credentials};
+
+/// Applies the host secret mask, `fugue-secrets` scanner, URL-credential masking, `password=`
+/// key/value masking, and credential-hash masking.
 pub(crate) fn mask_text(text: &str, host_mask: Option<&AgentTextMask>) -> String {
     if text.is_empty() {
         return String::new();
@@ -200,7 +203,9 @@ pub(crate) fn mask_text(text: &str, host_mask: Option<&AgentTextMask>) -> String
     };
     let findings = fugue_secrets::find(&step1);
     let step2 = if findings.is_empty() { step1 } else { fugue_secrets::mask(&step1, &findings) };
-    mask_credential_hashes(&step2)
+    let step3 = mask_url_credentials(&step2);
+    let step4 = mask_password_kv(&step3);
+    mask_credential_hashes(&step4)
 }
 
 fn cut_utf8(s: &str, limit: usize) -> (&str, bool) {
