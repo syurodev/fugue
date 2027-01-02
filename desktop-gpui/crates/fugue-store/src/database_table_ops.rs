@@ -1,6 +1,8 @@
 //! Table workbench operations: `DescribeTable`, `BrowseTable`, `FetchPage`, sort, `warning_required`
 //! confirmation, FK jumps, and `CountRows` (FUG-531).
 
+use std::sync::Arc;
+
 use fugue_hostlink::{
     DatabaseCommand, DbBrowseRequest, DbBrowseResponse, DbCountResult, DbFkJump, DbResult, DbTableDescription, RpcFailure,
 };
@@ -32,8 +34,14 @@ impl DatabaseState {
         };
         if let Some(tab) = self.tables.get_mut(&key) {
             tab.describe_ticket = 0;
-            if let Ok(desc) = result {
-                tab.description = Some(*desc);
+            match result {
+                Ok(desc) => {
+                    tab.description = Some(Arc::new(*desc));
+                    tab.describe_error = None;
+                }
+                Err(err) => {
+                    tab.describe_error = Some(table_failure(&err.code, DbOp::Describe));
+                }
             }
         }
         true
@@ -42,7 +50,11 @@ impl DatabaseState {
     pub(crate) fn browse_table(&mut self, key: &DbTableKey, filter: String) {
         let sort = self.tables.get(key).and_then(|t| t.sort);
         let Some(tab) = self.tables.get_mut(key) else { return };
+        if tab.is_opening() || tab.is_running_query() {
+            return;
+        }
         tab.filter = filter.clone();
+        tab.pending_fk_jump = None;
         tab.bump_filter();
         if tab.session_id.is_none() || tab.session_closed {
             self.start_open_session(key);
@@ -53,6 +65,9 @@ impl DatabaseState {
 
     pub(crate) fn browse_with_jump(&mut self, key: &DbTableKey, jump: DbFkJump) {
         let Some(tab) = self.tables.get_mut(key) else { return };
+        if tab.is_opening() || tab.is_running_query() {
+            return;
+        }
         tab.bump_filter();
         let sort = tab.sort;
         self.send_browse(key, String::new(), sort, Some(jump), false);
@@ -60,28 +75,35 @@ impl DatabaseState {
 
     pub(crate) fn sort_table(&mut self, key: &DbTableKey, column_index: u32) {
         let Some(tab) = self.tables.get_mut(key) else { return };
+        if tab.is_opening() || tab.is_running_query() || tab.session_id.is_none() || tab.session_closed {
+            return;
+        }
         let next = match tab.sort {
             Some(s) if s.column_index == column_index && !s.desc => Some(DbSort { column_index, desc: true }),
             Some(s) if s.column_index == column_index && s.desc => None,
             _ => Some(DbSort { column_index, desc: false }),
         };
-        tab.sort = next;
+        tab.pending_sort = Some(next);
         let filter = tab.applied_filter.clone();
-        if tab.session_id.is_none() || tab.session_closed {
-            return;
-        }
         self.send_browse(key, filter, next, None, false);
     }
 
     pub(crate) fn acknowledge_warning(&mut self, key: &DbTableKey) {
-        let pending = self.tables.get_mut(key).and_then(|t| t.pending_warning.take());
+        let pending = match self.tables.get_mut(key) {
+            Some(tab) if !tab.is_running_query() => tab.pending_warning.take(),
+            _ => return,
+        };
         let Some(pending) = pending else { return };
+        if let Some(tab) = self.tables.get_mut(key) {
+            tab.pending_sort = Some(pending.sort);
+        }
         self.send_browse(key, pending.filter, pending.sort, pending.fk_jump, true);
     }
 
     pub(crate) fn dismiss_warning(&mut self, key: &DbTableKey) {
         if let Some(tab) = self.tables.get_mut(key) {
             tab.pending_warning = None;
+            tab.pending_sort = None;
             if matches!(tab.status, DbTableStatus::Failed(ref f) if f.code == "database.warning_required") {
                 tab.status = DbTableStatus::Ready;
             }
@@ -125,11 +147,13 @@ impl DatabaseState {
         };
         let Some(tab) = self.tables.get_mut(&key) else { return false };
         tab.browse_ticket = 0;
+        tab.canceling = false;
         let response = match result {
             Ok(resp) => *resp,
             Err(err) => {
                 if err.code != "database.warning_required" {
                     tab.pending_warning = None;
+                    tab.pending_sort = None;
                 }
                 if err.code == "database.session_not_found" {
                     tab.session_id = None;
@@ -143,8 +167,12 @@ impl DatabaseState {
         };
         tab.pending_warning = None;
         if let Some(err) = response.result.error {
+            tab.pending_sort = None;
             tab.status = DbTableStatus::StatementError(err);
             return true;
+        }
+        if let Some(applied_sort) = tab.pending_sort.take() {
+            tab.sort = applied_sort;
         }
         if tab.applied_filter != response.applied_filter {
             tab.applied_filter = response.applied_filter.clone();
@@ -152,13 +180,13 @@ impl DatabaseState {
             tab.bump_filter();
         }
         tab.query_id = (!response.query_id.is_empty()).then_some(response.query_id);
-        tab.columns = response.result.columns;
+        tab.columns = Arc::new(response.result.columns);
         let mut rows = response.result.rows;
         let capped = rows.len() > TABLE_ROW_CAP || (rows.len() == TABLE_ROW_CAP && response.result.has_more);
         rows.truncate(TABLE_ROW_CAP);
         tab.at_row_cap = capped;
         tab.has_more = !capped && response.result.has_more;
-        tab.rows = rows;
+        tab.rows = Arc::new(rows);
         tab.generation += 1;
         tab.cursor_expired = false;
         tab.status = DbTableStatus::Ready;
@@ -194,6 +222,7 @@ impl DatabaseState {
         };
         let Some(tab) = self.tables.get_mut(&key) else { return false };
         tab.page_ticket = 0;
+        tab.canceling = false;
         let page = match result {
             Ok(page) => *page,
             Err(err) => {
@@ -214,7 +243,7 @@ impl DatabaseState {
         }
         let room = TABLE_ROW_CAP.saturating_sub(tab.rows.len());
         let had_more = page.has_more || page.rows.len() > room;
-        tab.rows.extend(page.rows.into_iter().take(room));
+        Arc::make_mut(&mut tab.rows).extend(page.rows.into_iter().take(room));
         if tab.rows.len() >= TABLE_ROW_CAP && had_more {
             tab.at_row_cap = true;
             tab.has_more = false;

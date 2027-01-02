@@ -94,6 +94,7 @@ pub(crate) fn failure(code: &str, op: DbOp) -> DbFailure {
 }
 
 pub(crate) const MYSQL_UNSUPPORTED: &str = "MySQL is not supported yet.";
+pub(crate) const NO_DATABASE_SET: &str = "Set a database on this connection to open its tables.";
 
 pub(crate) fn table_failure(code: &str, op: DbOp) -> DbFailure {
     failure(code, op)

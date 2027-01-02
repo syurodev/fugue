@@ -70,6 +70,8 @@ pub struct DatabaseState {
     pub(crate) workspaces: HashMap<String, DbWorkspace>,
     pub(crate) refreshes: HashMap<u64, (String, DbNodeKey)>,
     pub(crate) tables: HashMap<DbTableKey, DbTableSession>,
+    /// Tickets of `OpenSession` calls whose tab was closed or replaced before the host answered.
+    pub(crate) abandoned_opens: HashMap<u64, String>,
     pub(crate) test: Option<DbTestRun>,
     pub(crate) busy: Option<DbWrite>,
     pub(crate) parsing: HashSet<u64>,

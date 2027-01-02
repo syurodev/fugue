@@ -8,6 +8,7 @@ mod tabs;
 mod view;
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use fugue_store::{
     DbIdent, DbObjectKind, DbResultColumn, DbRow, DbSort, DbTableDescription, DbTableKey, DbTableSession, DbTableStatus, DbValueKind,
@@ -62,45 +63,36 @@ impl TableTarget {
 #[derive(Default)]
 pub struct TableGridSource {
     generation: u64,
-    columns: Vec<DbResultColumn>,
+    columns: Arc<Vec<DbResultColumn>>,
     column_display: Vec<String>,
     numeric_cols: Vec<bool>,
     sort_col: Option<usize>,
     sort_order: Option<SortOrder>,
     fk_columns: HashSet<String>,
-    description: Option<DbTableDescription>,
-    rows: Vec<DbRow>,
+    description: Option<Arc<DbTableDescription>>,
+    rows: Arc<Vec<DbRow>>,
     status: ui_kit::GridStatus,
 }
 
-/// Incremental update snapshot extracted from `DbTableSession` so `cx` borrows never overlap.
+/// Shared `Arc` snapshot extracted from `DbTableSession` so `cx` borrows never overlap and rows are not copied.
 pub struct TableSync {
     generation: u64,
     replace: bool,
-    columns: Vec<DbResultColumn>,
-    rows_delta: Vec<DbRow>,
-    truncate_to: usize,
-    description: Option<DbTableDescription>,
+    columns: Arc<Vec<DbResultColumn>>,
+    rows: Arc<Vec<DbRow>>,
+    description: Option<Arc<DbTableDescription>>,
     sort: Option<DbSort>,
     status: DbTableStatus,
 }
 
 impl TableGridSource {
-    pub fn snapshot(session: &DbTableSession, known_gen: u64, known_rows: usize) -> TableSync {
+    pub fn snapshot(session: &DbTableSession, known_gen: u64) -> TableSync {
         let replace = known_gen != session.generation;
-        let (columns, rows_delta, truncate_to) = if replace {
-            (session.columns.clone(), session.rows.clone(), 0)
-        } else if session.rows.len() > known_rows {
-            (Vec::new(), session.rows[known_rows..].to_vec(), session.rows.len())
-        } else {
-            (Vec::new(), Vec::new(), session.rows.len())
-        };
         TableSync {
             generation: session.generation,
             replace,
-            columns,
-            rows_delta,
-            truncate_to,
+            columns: Arc::clone(&session.columns),
+            rows: Arc::clone(&session.rows),
             description: session.description.clone(),
             sort: session.sort,
             status: session.status.clone(),
@@ -108,17 +100,13 @@ impl TableGridSource {
     }
 
     pub fn apply_sync(&mut self, sync: TableSync) {
-        if sync.replace {
+        if sync.replace || !Arc::ptr_eq(&self.columns, &sync.columns) {
             self.generation = sync.generation;
             self.columns = sync.columns;
             self.column_display = self.columns.iter().map(|c| shown_file_name(&c.name)).collect();
             self.numeric_cols = self.columns.iter().map(|c| format::is_numeric_type(&c.type_name)).collect();
-            self.rows = sync.rows_delta;
-        } else if !sync.rows_delta.is_empty() {
-            self.rows.extend(sync.rows_delta);
-        } else if sync.truncate_to < self.rows.len() {
-            self.rows.truncate(sync.truncate_to);
         }
+        self.rows = sync.rows;
         self.description = sync.description;
         self.rebuild_fk_columns();
         self.update_sort(sync.sort);
@@ -132,15 +120,29 @@ impl TableGridSource {
         };
     }
 
+    /// Drops every reference to rows, columns, and table description (e.g. on vault lock or tab close).
+    pub fn clear(&mut self) {
+        self.generation += 1;
+        self.columns = Arc::new(Vec::new());
+        self.column_display.clear();
+        self.numeric_cols.clear();
+        self.sort_col = None;
+        self.sort_order = None;
+        self.fk_columns.clear();
+        self.description = None;
+        self.rows = Arc::new(Vec::new());
+        self.status = ui_kit::GridStatus::Ready;
+    }
+
     /// Loads rows directly for unit tests and the ES-E01 50,000-row benchmark.
     #[cfg(test)]
     pub fn set_test_data(&mut self, columns: Vec<DbResultColumn>, rows: Vec<DbRow>, desc: Option<DbTableDescription>) {
         self.generation += 1;
         self.column_display = columns.iter().map(|c| shown_file_name(&c.name)).collect();
         self.numeric_cols = columns.iter().map(|c| format::is_numeric_type(&c.type_name)).collect();
-        self.columns = columns;
-        self.rows = rows;
-        self.description = desc;
+        self.columns = Arc::new(columns);
+        self.rows = Arc::new(rows);
+        self.description = desc.map(Arc::new);
         self.rebuild_fk_columns();
         self.status = ui_kit::GridStatus::Ready;
     }
@@ -175,7 +177,7 @@ impl TableGridSource {
     }
 
     pub fn description(&self) -> Option<&DbTableDescription> {
-        self.description.as_ref()
+        self.description.as_deref()
     }
 
     pub fn columns_slice(&self) -> &[DbResultColumn] {
@@ -212,7 +214,7 @@ impl GridSource for TableGridSource {
         let Some(value) = db_row.cells.get(col) else { return GridCell::new("", CellTone::Null) };
         let may_jump =
             self.columns.get(col).is_some_and(|c| value.kind != DbValueKind::Null && !value.truncated && self.fk_columns.contains(&c.name))
-                && format::cell_can_jump(self.description.as_ref(), db_row, col, &self.columns);
+                && format::cell_can_jump(self.description.as_deref(), db_row, col, &self.columns);
         format::format_cell(value, may_jump)
     }
 

@@ -228,3 +228,7 @@ mod deferred_tests;
 #[cfg(test)]
 #[path = "database_agent_tests.rs"]
 mod agent_tests;
+
+#[cfg(test)]
+#[path = "database_table_view_tests.rs"]
+mod table_view_tests;

@@ -92,11 +92,14 @@ pub fn cell_can_jump(desc: Option<&DbTableDescription>, row: &DbRow, col: usize,
     desc.foreign_keys.iter().any(|fk| fk.outgoing && fk.columns.iter().any(|c| c.name == col_name) && fk_values(fk, row, columns).is_some())
 }
 
-/// Builds a `DbFkJump` payload for the outgoing FK attached to `col` in `row` (never builds SQL).
+/// Builds a `DbFkJump` payload for the first eligible outgoing FK attached to `col` in `row` (never builds SQL).
 pub fn build_fk_jump(desc: &DbTableDescription, row: &DbRow, col: usize, columns: &[DbResultColumn]) -> Option<(DbForeignKey, DbFkJump)> {
     let col_name = columns.get(col)?.name.as_str();
-    let fk = desc.foreign_keys.iter().find(|fk| fk.outgoing && fk.columns.iter().any(|c| c.name == col_name))?;
-    let values = fk_values(fk, row, columns)?.into_iter().cloned().collect();
+    let (fk, values) =
+        desc.foreign_keys.iter().filter(|fk| fk.outgoing && fk.columns.iter().any(|c| c.name == col_name)).find_map(|fk| {
+            let values = fk_values(fk, row, columns)?.into_iter().cloned().collect();
+            Some((fk, values))
+        })?;
     let jump =
         DbFkJump { source_schema: desc.schema.name.clone(), source_table: desc.name.name.clone(), foreign_key: fk.name.clone(), values };
     Some((fk.clone(), jump))

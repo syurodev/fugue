@@ -1,167 +1,19 @@
-//! Per-tab table data session state (FUG-531): opening, closing, reloading, and vault-lock cleanup.
-//! Browse, paging, sort, warning confirmation, and count handling live in `database_table_ops.rs`.
+//! Per-tab table data session state (FUG-531): opening, closing, reloading, cancellation, and vault-lock cleanup.
+//! Types live in `database_table_types.rs`; browse, paging, sort, warning confirmation, and count live in `database_table_ops.rs`.
 //!
 //! What to keep:
 //! - Each tab holds its own session id and tickets. Answers for closed tabs or older tickets are dropped.
+//! - Abandoned `OpenSession` tickets are remembered so their sessions are closed when they arrive.
 //! - `session_not_found` NEVER auto-re-runs a browse (a filter can call a function that writes).
 //! - No cell value, filter, or SQL is ever printed in `Debug`.
 
-use fugue_hostlink::{DatabaseCommand, DbEngine, DbFkJump, DbResultColumn, DbRow, DbStatementError, DbTableDescription};
-use tokio::sync::oneshot;
+use fugue_hostlink::{DatabaseCommand, DbEngine, DbFkJump};
 
-use crate::database_errors::{failure, DbFailure, DbOp, MYSQL_UNSUPPORTED};
+use crate::database_errors::{failure, DbFailure, DbOp, MYSQL_UNSUPPORTED, NO_DATABASE_SET};
 use crate::database_model::DatabaseState;
-
-/// Default rows per page (DB-12) and grid row cap (DB-13).
-pub const TABLE_PAGE_ROWS: usize = 500;
-pub const TABLE_ROW_CAP: usize = 50_000;
-
-/// Unique key of one open table tab: exact `DbIdent.name` values.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct DbTableKey {
-    pub workspace_id: String,
-    pub connection_id: String,
-    pub database: String,
-    pub schema: String,
-    pub object: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DbSort {
-    pub column_index: u32,
-    pub desc: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DbTableStatus {
-    Opening,
-    Loading,
-    Ready,
-    LoadingMore,
-    Failed(DbFailure),
-    StatementError(DbStatementError),
-}
-
-#[derive(Default)]
-pub enum DbCountState {
-    #[default]
-    Idle,
-    Counting {
-        ticket: u64,
-        filter_gen: u64,
-        stop: oneshot::Sender<()>,
-    },
-    Exact(i64),
-    Failed(DbFailure),
-    StatementError(DbStatementError),
-}
-
-impl DbCountState {
-    pub fn is_counting(&self) -> bool {
-        matches!(self, Self::Counting { .. })
-    }
-}
-
-/// Saved browse parameters when the host refuses with `database.warning_required`.
-#[derive(Clone)]
-pub struct PendingBrowse {
-    pub filter: String,
-    pub sort: Option<DbSort>,
-    pub fk_jump: Option<DbFkJump>,
-}
-
-/// State of one open table workbench tab.
-pub struct DbTableSession {
-    pub key: DbTableKey,
-    pub session_id: Option<String>,
-    /// True after `database.session_not_found` or host disconnect. Never auto-re-runs.
-    pub session_closed: bool,
-    /// True after `database.cursor_expired` on `FetchPage`. Offers Reload.
-    pub cursor_expired: bool,
-    /// True after `database.password_required`. UI opens password dialog then retries.
-    pub needs_password: bool,
-    pub description: Option<DbTableDescription>,
-    pub columns: Vec<DbResultColumn>,
-    pub rows: Vec<DbRow>,
-    pub query_id: Option<String>,
-    pub has_more: bool,
-    pub at_row_cap: bool,
-    /// Bumped whenever the result set is replaced (never on page append).
-    pub generation: u64,
-    pub filter: String,
-    pub applied_filter: String,
-    pub sort: Option<DbSort>,
-    pub pending_warning: Option<PendingBrowse>,
-    pub pending_fk_jump: Option<DbFkJump>,
-    pub status: DbTableStatus,
-    pub count: DbCountState,
-    pub(crate) open_ticket: u64,
-    pub(crate) describe_ticket: u64,
-    pub(crate) browse_ticket: u64,
-    pub(crate) page_ticket: u64,
-    pub(crate) filter_gen: u64,
-}
-
-impl DbTableSession {
-    fn new(key: DbTableKey, fk_jump: Option<DbFkJump>) -> Self {
-        Self {
-            key,
-            session_id: None,
-            session_closed: false,
-            cursor_expired: false,
-            needs_password: false,
-            description: None,
-            columns: Vec::new(),
-            rows: Vec::new(),
-            query_id: None,
-            has_more: false,
-            at_row_cap: false,
-            generation: 0,
-            filter: String::new(),
-            applied_filter: String::new(),
-            sort: None,
-            pending_warning: None,
-            pending_fk_jump: fk_jump,
-            status: DbTableStatus::Opening,
-            count: DbCountState::Idle,
-            open_ticket: 0,
-            describe_ticket: 0,
-            browse_ticket: 0,
-            page_ticket: 0,
-            filter_gen: 0,
-        }
-    }
-
-    pub fn is_loading(&self) -> bool {
-        matches!(self.status, DbTableStatus::Opening | DbTableStatus::Loading | DbTableStatus::LoadingMore)
-    }
-
-    pub fn estimated_rows(&self) -> Option<i64> {
-        self.description.as_ref().map(|d| d.estimated_rows).filter(|&n| n >= 0)
-    }
-
-    pub(crate) fn clear_count(&mut self) {
-        self.count = DbCountState::Idle;
-    }
-
-    pub(crate) fn clear_data(&mut self) {
-        self.description = None;
-        self.columns.clear();
-        self.rows.clear();
-        self.query_id = None;
-        self.has_more = false;
-        self.at_row_cap = false;
-        self.generation += 1;
-        self.pending_warning = None;
-        self.pending_fk_jump = None;
-        self.clear_count();
-    }
-
-    pub(crate) fn bump_filter(&mut self) {
-        self.filter_gen += 1;
-        self.clear_count();
-    }
-}
+pub use crate::database_table_types::{
+    DbCountState, DbSort, DbTableKey, DbTableSession, DbTableStatus, PendingBrowse, TABLE_PAGE_ROWS, TABLE_ROW_CAP,
+};
 
 impl DatabaseState {
     pub fn table_session(&self, key: &DbTableKey) -> Option<&DbTableSession> {
@@ -177,16 +29,30 @@ impl DatabaseState {
             return;
         }
         if let Some(existing) = self.tables.get(&key) {
-            if fk_jump.is_some() {
-                if existing.session_id.is_some() && !existing.session_closed {
-                    if let Some(jump) = fk_jump {
-                        self.browse_with_jump(&key, jump);
-                    }
-                    return;
-                }
-            } else {
+            if fk_jump.is_none() {
                 return;
             }
+            if existing.is_opening() {
+                if let Some(tab) = self.tables.get_mut(&key) {
+                    tab.pending_fk_jump = fk_jump;
+                }
+                return;
+            }
+            if existing.is_running_query() {
+                return;
+            }
+            if existing.session_id.is_some() && !existing.session_closed {
+                if let Some(jump) = fk_jump {
+                    self.browse_with_jump(&key, jump);
+                }
+                return;
+            }
+        }
+        if let Some(old) = self.tables.remove(&key) {
+            if old.open_ticket != 0 {
+                self.abandoned_opens.insert(old.open_ticket, old.key.workspace_id.clone());
+            }
+            self.close_session_commands(&old);
         }
         self.tables.insert(key.clone(), DbTableSession::new(key.clone(), fk_jump));
         self.start_open_session(&key);
@@ -210,6 +76,15 @@ impl DatabaseState {
                 }
                 return;
             }
+            if conn.engine == DbEngine::Postgres && conn.database.is_empty() {
+                if let Some(tab) = self.tables.get_mut(key) {
+                    tab.session_id = None;
+                    tab.open_ticket = 0;
+                    tab.needs_password = false;
+                    tab.status = DbTableStatus::Failed(DbFailure { code: "unimplemented".to_owned(), message: NO_DATABASE_SET });
+                }
+                return;
+            }
         }
         // Set `database` only when the tree shows another database of a connection saved without one.
         let database = match &record {
@@ -218,6 +93,9 @@ impl DatabaseState {
         };
         let ticket = self.next_ticket();
         if let Some(tab) = self.tables.get_mut(key) {
+            if tab.open_ticket != 0 {
+                self.abandoned_opens.insert(tab.open_ticket, key.workspace_id.clone());
+            }
             tab.session_id = None;
             tab.session_closed = false;
             tab.cursor_expired = false;
@@ -226,7 +104,9 @@ impl DatabaseState {
             tab.describe_ticket = 0;
             tab.browse_ticket = 0;
             tab.page_ticket = 0;
+            tab.pending_sort = None;
             tab.pending_warning = None;
+            tab.canceling = false;
             tab.status = DbTableStatus::Opening;
         }
         self.commands.push(DatabaseCommand::OpenSession {
@@ -238,6 +118,13 @@ impl DatabaseState {
     }
 
     pub(crate) fn session_opened(&mut self, ticket: u64, result: Result<String, fugue_hostlink::RpcFailure>) -> bool {
+        if let Some(workspace_id) = self.abandoned_opens.remove(&ticket) {
+            if let Ok(session_id) = result {
+                let close_ticket = self.next_ticket();
+                self.commands.push(DatabaseCommand::CloseSession { ticket: close_ticket, workspace_id, session_id });
+            }
+            return false;
+        }
         let Some(key) = self.tables.iter().find(|(_, t)| t.open_ticket == ticket && ticket != 0).map(|(k, _)| k.clone()) else {
             return false;
         };
@@ -276,12 +163,18 @@ impl DatabaseState {
     /// Cancels running work and closes the session, then removes the tab so late answers are dropped.
     pub(crate) fn close_table(&mut self, key: &DbTableKey) {
         let Some(mut tab) = self.tables.remove(key) else { return };
+        if tab.open_ticket != 0 {
+            self.abandoned_opens.insert(tab.open_ticket, tab.key.workspace_id.clone());
+        }
         tab.clear_count();
         self.close_session_commands(&tab);
     }
 
     pub(crate) fn reload_table(&mut self, key: &DbTableKey) {
         let Some(tab) = self.tables.get(key) else { return };
+        if tab.is_opening() || tab.is_running_query() {
+            return;
+        }
         let has_session = tab.session_id.is_some() && !tab.session_closed;
         let has_desc = tab.description.is_some();
         let filter = tab.filter.clone();
@@ -294,6 +187,7 @@ impl DatabaseState {
             tab.cursor_expired = false;
             tab.needs_password = false;
             tab.pending_warning = None;
+            tab.describe_error = None;
         }
         if !has_desc {
             self.send_describe(key);
@@ -301,9 +195,26 @@ impl DatabaseState {
         self.send_browse(key, filter, sort, None, false);
     }
 
+    pub(crate) fn cancel_query(&mut self, key: &DbTableKey) -> bool {
+        let (workspace_id, session_id) = {
+            let Some(tab) = self.tables.get(key) else { return false };
+            if !tab.is_running_query() || tab.canceling {
+                return false;
+            }
+            let Some(session_id) = tab.session_id.clone() else { return false };
+            (tab.key.workspace_id.clone(), session_id)
+        };
+        let ticket = self.next_ticket();
+        if let Some(tab) = self.tables.get_mut(key) {
+            tab.canceling = true;
+        }
+        self.commands.push(DatabaseCommand::CancelQuery { ticket, workspace_id, session_id });
+        true
+    }
+
     pub(crate) fn close_session_commands(&mut self, tab: &DbTableSession) {
         let Some(session_id) = tab.session_id.clone() else { return };
-        if tab.browse_ticket != 0 || tab.page_ticket != 0 {
+        if tab.is_running_query() {
             let ticket = self.next_ticket();
             self.commands.push(DatabaseCommand::CancelQuery {
                 ticket,
@@ -319,6 +230,9 @@ impl DatabaseState {
     pub(crate) fn drop_tables(&mut self) {
         let tabs: Vec<DbTableSession> = std::mem::take(&mut self.tables).into_values().collect();
         for mut tab in tabs {
+            if tab.open_ticket != 0 {
+                self.abandoned_opens.insert(tab.open_ticket, tab.key.workspace_id.clone());
+            }
             tab.clear_data();
             self.close_session_commands(&tab);
         }
@@ -326,6 +240,7 @@ impl DatabaseState {
 
     /// Marks in-flight reads failed and sessions closed on host disconnect. Never auto-re-runs.
     pub(crate) fn disconnect_tables(&mut self) -> bool {
+        self.abandoned_opens.clear();
         if self.tables.is_empty() {
             return false;
         }
@@ -335,6 +250,7 @@ impl DatabaseState {
             tab.describe_ticket = 0;
             tab.browse_ticket = 0;
             tab.page_ticket = 0;
+            tab.canceling = false;
             tab.session_id = None;
             tab.session_closed = true;
             tab.clear_count();

@@ -45,7 +45,7 @@ impl HostClient {
             acknowledged_warning: req.acknowledged_warning,
             fk_jump: req.fk_jump.map(Into::into),
         };
-        let response = self.unary(&BROWSE_TABLE_RPC, &request).await?;
+        let response = self.unary_untimed(&BROWSE_TABLE_RPC, &request).await?;
         let result = response.result.map(DbResult::from).ok_or(LinkError::Protocol("the host answered without the browse result"))?;
         Ok(DbBrowseResponse {
             query_id: response.query_id,
@@ -63,7 +63,7 @@ impl HostClient {
         page_rows: u32,
     ) -> Result<DbResult, LinkError> {
         let request = pb::FetchPageRequest { session_id, workspace_id, query_id, page_rows };
-        self.unary(&FETCH_PAGE_RPC, &request)
+        self.unary_untimed(&FETCH_PAGE_RPC, &request)
             .await?
             .result
             .map(DbResult::from)
@@ -79,7 +79,7 @@ impl HostClient {
         filter: String,
     ) -> Result<DbCountResult, LinkError> {
         let request = pb::CountRowsRequest { session_id, workspace_id, schema, table, filter };
-        let response = self.unary(&COUNT_ROWS_RPC, &request).await?;
+        let response = self.unary_untimed(&COUNT_ROWS_RPC, &request).await?;
         Ok(DbCountResult { rows: response.rows, error: response.error.map(Into::into) })
     }
 

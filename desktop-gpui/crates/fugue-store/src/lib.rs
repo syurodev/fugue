@@ -99,6 +99,7 @@ mod database_table;
 mod database_table_ops;
 #[cfg(test)]
 mod database_table_tests;
+mod database_table_types;
 #[cfg(test)]
 mod database_test_support;
 mod database_tree;
@@ -284,7 +285,7 @@ pub use env::{
 };
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 #[cfg(feature = "test-support")]
-pub use fugue_hostlink::DatabaseCommand;
+pub use fugue_hostlink::{DatabaseCommand, DatabaseUpdate};
 // What an agent asks to be shown, typed and checked by the link (FUG-514).
 pub use fugue_hostlink::{AgentAction, AgentEffect, AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
 pub use fugue_hostlink::{ChangeKind, CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LinkVerdict, MarksAsk, RpcFailure};

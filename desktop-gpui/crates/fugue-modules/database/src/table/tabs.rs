@@ -40,6 +40,17 @@ impl EventEmitter<TableTabsEvent> for TableTabs {}
 impl TableTabs {
     pub fn new(store: Entity<DatabaseStore>, workspace_id: String, cx: &mut Context<Self>) -> Self {
         let sub = cx.subscribe(&store, Self::store_event);
+        let obs = cx.observe(&store, Self::reconcile_store);
+        let release_store = store.clone();
+        let release = cx.on_release(move |tabs: &mut Self, cx| {
+            let keys = std::mem::take(&mut tabs.order);
+            for tab_key in keys {
+                if let Some(removed) = tabs.tabs.remove(&tab_key) {
+                    let db_key = removed.view.read(cx).key().clone();
+                    release_store.update(cx, |store, cx| store.close_table(&db_key, cx));
+                }
+            }
+        });
         Self {
             store,
             workspace_id,
@@ -48,12 +59,51 @@ impl TableTabs {
             active: None,
             history: TabHistory::default(),
             pending_passwords: HashMap::new(),
-            _subscriptions: vec![sub],
+            _subscriptions: vec![sub, obs, release],
         }
+    }
+
+    /// Drops any tab whose session was removed from the store (e.g. on vault lock), clearing all view data.
+    fn reconcile_store(&mut self, store: Entity<DatabaseStore>, cx: &mut Context<Self>) {
+        let gone: Vec<SharedString> = self
+            .order
+            .iter()
+            .filter(|tab_key| {
+                let Some(tab) = self.tabs.get(*tab_key) else { return true };
+                let db_key = tab.view.read(cx).key();
+                store.read(cx).state().table_session(db_key).is_none()
+            })
+            .cloned()
+            .collect();
+        if gone.is_empty() {
+            return;
+        }
+        for tab_key in &gone {
+            if let Some(removed) = self.tabs.remove(tab_key) {
+                let db_key = removed.view.read(cx).key().clone();
+                self.pending_passwords.retain(|_, k| k != &db_key);
+                removed.view.update(cx, |view, cx| view.clear_local(cx));
+            }
+            self.active = self.history.close(&self.order, self.active.as_ref(), tab_key);
+            self.order.retain(|k| k != tab_key);
+        }
+        if self.order.is_empty() {
+            self.active = None;
+            cx.emit(TableTabsEvent::Empty);
+        }
+        cx.notify();
     }
 
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
+    }
+
+    pub fn active_row_count(&self, cx: &gpui::App) -> usize {
+        self.active.as_ref().and_then(|k| self.tabs.get(k)).map_or(0, |t| t.view.read(cx).row_count(cx))
+    }
+
+    pub fn active_filter_text(&self, cx: &gpui::App) -> String {
+        self.active.as_ref().and_then(|k| self.tabs.get(k)).map_or_else(String::new, |t| t.view.read(cx).filter_text(cx))
     }
 
     pub fn is_composing(&self, cx: &gpui::App) -> bool {
@@ -90,6 +140,7 @@ impl TableTabs {
     pub fn close(&mut self, tab_key: &SharedString, cx: &mut Context<Self>) {
         let Some(removed) = self.tabs.remove(tab_key) else { return };
         let db_key = removed.view.read(cx).key().clone();
+        removed.view.update(cx, |view, cx| view.clear_local(cx));
         let next = self.history.close(&self.order, self.active.as_ref(), tab_key);
         self.order.retain(|k| k != tab_key);
         self.pending_passwords.retain(|_, k| k != &db_key);
@@ -103,13 +154,18 @@ impl TableTabs {
 
     pub fn close_all(&mut self, cx: &mut Context<Self>) {
         let keys = std::mem::take(&mut self.order);
+        let had_tabs = !keys.is_empty();
         self.active = None;
         self.pending_passwords.clear();
         for tab_key in keys {
             if let Some(removed) = self.tabs.remove(&tab_key) {
                 let db_key = removed.view.read(cx).key().clone();
+                removed.view.update(cx, |view, cx| view.clear_local(cx));
                 self.store.update(cx, |store, cx| store.close_table(&db_key, cx));
             }
+        }
+        if had_tabs {
+            cx.emit(TableTabsEvent::Empty);
         }
         cx.notify();
     }

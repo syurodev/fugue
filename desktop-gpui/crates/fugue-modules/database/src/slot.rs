@@ -139,6 +139,9 @@ impl DatabaseSlot {
                 let ws = self.workspace.0.clone();
                 tables.update(cx, |tables, cx| tables.set_workspace(ws, cx));
             }
+            if matches!(self.page, Page::Tables(_)) {
+                (self.page, self.leaving) = (Page::Start, None);
+            }
         }
         // Closed, or given to another module: the form waits as it was, without its secrets.
         if std::mem::replace(&mut self.open, open) != open {
@@ -180,6 +183,11 @@ impl DatabaseSlot {
         }
         let workspace = self.workspace.0.clone();
         self.store.update(cx, |store, cx| store.read_list(&workspace, cx));
+    }
+
+    /// True while the slot shows the table workbench tabs.
+    pub fn shows_tables(&self) -> bool {
+        matches!(self.page, Page::Tables(_))
     }
 
     /// True while an input method holds uncommitted text in the form.

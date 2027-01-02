@@ -98,21 +98,41 @@ impl TableWorkbench {
         self.filter.read(cx).is_composing()
     }
 
+    pub fn clear_local(&mut self, cx: &mut Context<Self>) {
+        self.synced_applied.clear();
+        self.prompted_password = false;
+        self.source.update(cx, |src, cx| {
+            src.clear();
+            cx.notify();
+        });
+    }
+
+    pub fn row_count(&self, cx: &App) -> usize {
+        self.source.read(cx).rows()
+    }
+
+    pub fn filter_text(&self, cx: &App) -> String {
+        self.filter.read(cx).value().to_string()
+    }
+
     pub fn sync_filter_value(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let applied = self.store.read(cx).state().table_session(&self.key).map(|s| s.applied_filter.clone());
         if let Some(applied) = applied.filter(|v| *v != self.synced_applied) {
-            self.synced_applied = applied.clone();
-            self.filter.update(cx, |input, cx| input.set_value(applied, window, cx));
+            let current = self.filter.read(cx).value().to_string();
+            // Only overwrite when the input has not been edited since the last applied filter.
+            if current == self.synced_applied {
+                self.synced_applied = applied.clone();
+                self.filter.update(cx, |input, cx| input.set_value(applied, window, cx));
+            } else {
+                self.synced_applied = applied;
+            }
         }
     }
 
     fn sync(&mut self, cx: &mut Context<Self>) {
-        let (known_gen, known_rows) = {
-            let src = self.source.read(cx);
-            (src.generation(), src.rows())
-        };
+        let known_gen = self.source.read(cx).generation();
         let (needs_pw, delta) = match self.store.read(cx).state().table_session(&self.key) {
-            Some(session) => (session.needs_password, Some(TableGridSource::snapshot(session, known_gen, known_rows))),
+            Some(session) => (session.needs_password, Some(TableGridSource::snapshot(session, known_gen))),
             None => (false, None),
         };
         if needs_pw && !self.prompted_password {
@@ -121,12 +141,16 @@ impl TableWorkbench {
         } else if !needs_pw {
             self.prompted_password = false;
         }
-        if let Some(delta) = delta {
-            let src = self.source.clone();
-            src.update(cx, |grid_src, cx| {
+        let src = self.source.clone();
+        match delta {
+            Some(delta) => src.update(cx, |grid_src, cx| {
                 grid_src.apply_sync(delta);
                 cx.notify();
-            });
+            }),
+            None => src.update(cx, |grid_src, cx| {
+                grid_src.clear();
+                cx.notify();
+            }),
         }
         cx.notify();
     }
@@ -194,10 +218,20 @@ impl TableWorkbench {
                 .into_any_element()
         };
 
-        let reload =
+        let reload = if info.running_query {
+            button("table-stop", "Stop", ButtonKind::Secondary, ControlSize::Compact)
+                .icon(spinner(12.0, t.fg_muted))
+                .disabled(info.canceling)
+                .on_click(move |_, _, cx| {
+                    reload_store.update(cx, |s, cx| s.cancel_query(&reload_key, cx));
+                })
+                .into_any_element()
+        } else {
             icon_button("table-reload", ButtonKind::Ghost, Lucide::RefreshCw, "Reload table", ControlSize::Compact, cx, move |_, _, cx| {
                 reload_store.update(cx, |s, cx| s.reload_table(&reload_key, cx));
-            });
+            })
+            .into_any_element()
+        };
 
         let title_group = h_flex()
             .gap_2()
@@ -303,6 +337,18 @@ impl TableWorkbench {
             );
         }
 
+        if let Some(f) = &info.describe_error {
+            let (rel_s, rel_k) = (store.clone(), key.clone());
+            out.push(
+                Banner::new(BannerTone::Warning, format!("{} Sorting and foreign keys are unavailable.", f.message))
+                    .title("Table details unavailable")
+                    .action("describe-reload", "Reload", move |_, _, cx| {
+                        rel_s.update(cx, |s, cx| s.reload_table(&rel_k, cx));
+                    })
+                    .into_any_element(),
+            );
+        }
+
         if info.at_row_cap {
             out.push(Banner::new(BannerTone::Info, "Stopped at 50,000 rows.").quiet().into_any_element());
         }
@@ -324,11 +370,10 @@ impl Render for TableWorkbench {
         self.sync_filter_value(window, cx);
         let behind = {
             let src = self.source.read(cx);
-            self.store
-                .read(cx)
-                .state()
-                .table_session(&self.key)
-                .is_some_and(|s| src.generation() != s.generation || src.rows() != s.rows.len())
+            match self.store.read(cx).state().table_session(&self.key) {
+                Some(s) => src.generation() != s.generation || src.rows() != s.rows.len(),
+                None => src.rows() > 0 || src.description().is_some(),
+            }
         };
         if behind {
             self.sync(cx);

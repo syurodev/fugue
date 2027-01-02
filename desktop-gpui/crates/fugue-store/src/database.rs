@@ -217,6 +217,10 @@ impl DatabaseStore {
         self.run_if_changed(cx, |s| s.cancel_count(key));
     }
 
+    pub fn cancel_query(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.cancel_query(key));
+    }
+
     /// Folds in what the link reported.
     pub(crate) fn apply(&mut self, update: DatabaseUpdate, cx: &mut Context<Self>) {
         self.run_if_changed(cx, |s| s.apply(update));
