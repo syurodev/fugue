@@ -358,9 +358,11 @@ fn a_request_made_after_a_change_of_the_vault_is_shown_after_the_screens_are_loc
     let store = demo(cx);
     let mut rig = open_window(&store, "main", cx);
     rig.on_session("sess-claude-host");
-    rig.store.update(rig.cx, |store, cx| {
-        store.gate_demo(cx);
+    // A link that takes the read of the status: with none, what waits for it is dropped.
+    let _reads = rig.store.update(rig.cx, |store, cx| {
+        let reads = store.gate_demo_counting(cx);
         store.report_vault_of("unlocked", "one", 1, cx);
+        reads
     });
     rig.cx.run_until_parked();
     let mut stamped = request("a", "ws-hostd");

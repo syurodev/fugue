@@ -126,8 +126,14 @@ impl VaultStore {
 
     /// Reads the status again (Retry on the failure screen).
     pub fn retry_status(&mut self, cx: &mut Context<Self>) {
-        self.send(VaultCommand::Status);
+        self.ask_status(cx);
+    }
+
+    /// `retry_status` for who has to know: false when the read could not be sent, so no answer will come.
+    pub(crate) fn ask_status(&mut self, cx: &mut Context<Self>) -> bool {
+        let sent = self.send(VaultCommand::Status);
         cx.notify();
+        sent
     }
 
     pub fn refresh_secrets(&mut self, cx: &mut Context<Self>) {

@@ -47,6 +47,8 @@ pub struct AgentStore {
     requests: AgentRequests,
     /// Made in a state of the vault that is not read yet (`agent_stamp.rs`).
     ahead: Vec<stamp::Ahead>,
+    /// A read of the status is out for them, and whether one of them came after it was sent.
+    reading: Option<bool>,
     /// Runs while something is held, and only then.
     timer: Option<Task<()>>,
     /// The time the host's expiry is read against, in milliseconds since the epoch.
@@ -67,6 +69,7 @@ impl AgentStore {
             online: true,
             requests: AgentRequests::default(),
             ahead: Vec::new(),
+            reading: None,
             timer: None,
             now,
         }
@@ -126,7 +129,8 @@ impl AgentStore {
             return;
         }
         if !online {
-            self.asked = None;
+            // An answer to a read that was out does not come.
+            (self.asked, self.reading) = (None, None);
         }
         self.online = online;
     }
@@ -181,7 +185,7 @@ impl AgentStore {
 
     /// Waits for the next request to run out.
     fn arm(&mut self, cx: &mut Context<Self>) {
-        let Some(at) = self.requests.next_expiry() else {
+        let Some(at) = self.requests.next_expiry().into_iter().chain(self.next_ahead_expiry()).min() else {
             self.timer = None;
             return;
         };
@@ -193,6 +197,7 @@ impl AgentStore {
                 if this.requests.expire(now) {
                     cx.notify();
                 }
+                this.expire_ahead(now, cx);
                 this.arm(cx);
             })
             .ok();

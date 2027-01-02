@@ -2,6 +2,7 @@
 
 use fugue_hostlink::{VaultCommand, VaultFailure};
 
+use super::super::stamp::MAX_AHEAD;
 use super::*;
 
 /// The host says `state` at `revision` of the incarnation `run`.
@@ -34,6 +35,24 @@ fn asked_status(rig: &mut Rig) -> bool {
         asked |= matches!(command, Command::Vault(VaultCommand::Status));
     }
     asked
+}
+
+/// What the window's frame is told.
+fn listen(window: &Window, cx: &mut TestAppContext) -> Entity<Vec<String>> {
+    let said = cx.new(|_| Vec::new());
+    said.update(cx, |_, cx| {
+        cx.subscribe(&window.agent, |said: &mut Vec<String>, _, event: &AgentEvent, _| said.push(format!("{event:?}"))).detach();
+    });
+    cx.run_until_parked();
+    said
+}
+
+/// The host's answer to a card the user pressed.
+fn got(rig: &Rig, window: &Window, request: Box<AgentRequest>, asked_in: VaultEpoch, cx: &mut TestAppContext) {
+    let request_id = request.request_id.clone();
+    let update = Update::Agent(AgentUpdate::Got { owner: window.owner, request_id, asked_in, result: Ok(request) });
+    rig.store.update(cx, |store, cx| store.apply(update, cx));
+    cx.run_until_parked();
 }
 
 /// A store whose vault is open in the run `one` at revision 5, with one window on `ws-a`.
@@ -103,24 +122,59 @@ fn a_change_of_the_vault_keeps_only_what_was_made_after_it(cx: &mut TestAppConte
 #[gpui::test]
 fn a_card_is_judged_by_its_stamp_too(cx: &mut TestAppContext) {
     let (mut rig, window) = opened(cx);
-    let said = cx.new(|_| Vec::new());
-    said.update(cx, |_, cx| {
-        cx.subscribe(&window.agent, |said: &mut Vec<String>, _, event: &AgentEvent, _| said.push(format!("{event:?}"))).detach();
-    });
-    cx.run_until_parked();
-    let got = |rig: &Rig, request: Box<AgentRequest>, asked_in: VaultEpoch, cx: &mut TestAppContext| {
-        let request_id = request.request_id.clone();
-        let update = Update::Agent(AgentUpdate::Got { owner: window.owner, request_id, asked_in, result: Ok(request) });
-        rig.store.update(cx, |store, cx| store.apply(update, cx));
-        cx.run_until_parked();
-    };
+    let said = listen(&window, cx);
     let asked_in = vault_epoch(&rig, cx);
-    got(&rig, stamped("stale", "one", 4), asked_in.clone(), cx);
-    got(&rig, stamped("ahead", "one", 6), asked_in, cx);
+    got(&rig, &window, stamped("stale", "one", 4), asked_in.clone(), cx);
+    got(&rig, &window, stamped("ahead", "one", 6), asked_in, cx);
     assert!(held(&window, cx).is_empty() && asked_status(&mut rig));
     assert_eq!(said.read_with(cx, |said, _| said.clone()), [r#"Unread { request_id: "stale" }"#]);
     // The user asked for it: it stays though the window has moved on meanwhile.
     watch(&window, Some("ws-b"), cx);
     status(&mut rig, "one", 6, "unlocked", cx);
     assert_eq!(held(&window, cx), ["ahead"]);
+}
+
+#[gpui::test]
+fn one_status_read_at_a_time_and_one_more_for_what_came_meanwhile(cx: &mut TestAppContext) {
+    let (mut rig, window) = opened(cx);
+    arrive(&rig, &window, stamped("first", "one", 7), cx);
+    assert!(asked_status(&mut rig));
+    arrive(&rig, &window, stamped("second", "one", 8), cx);
+    assert!(!asked_status(&mut rig), "a read is out");
+    status(&mut rig, "one", 7, "unlocked", cx);
+    assert!(asked_status(&mut rig), "the one that came meanwhile is read for");
+    status(&mut rig, "one", 7, "unlocked", cx);
+    assert!(!asked_status(&mut rig), "nothing came since that read, so no loop");
+    status(&mut rig, "one", 8, "unlocked", cx);
+    assert!(held(&window, cx).contains(&"second".to_owned()));
+}
+
+#[gpui::test]
+fn one_that_waits_for_the_status_runs_out_and_one_pushed_out_is_said(cx: &mut TestAppContext) {
+    let (mut rig, window) = opened(cx);
+    let said = listen(&window, cx);
+    window.agent.update(cx, |agent, cx| agent.on_test_clock(1_000, cx));
+    let asked_in = vault_epoch(&rig, cx);
+    for at in 0..=MAX_AHEAD {
+        got(&rig, &window, stamped(&format!("card-{at}"), "one", 9), asked_in.clone(), cx);
+    }
+    assert_eq!(said.read_with(cx, |said, _| said.clone()), [r#"Unread { request_id: "card-0" }"#]);
+    cx.executor().advance_clock(Duration::from_secs(9));
+    cx.run_until_parked();
+    assert_eq!(said.read_with(cx, |said, _| said.len()), MAX_AHEAD + 1, "each that ran out is said");
+    status(&mut rig, "one", 9, "unlocked", cx);
+    assert!(held(&window, cx).is_empty());
+}
+
+#[gpui::test]
+fn a_status_that_cannot_be_asked_drops_what_waits(cx: &mut TestAppContext) {
+    let (mut rig, window) = opened(cx);
+    let said = listen(&window, cx);
+    let asked_in = vault_epoch(&rig, cx);
+    // The link is gone: nothing can be sent.
+    rig.sent.close();
+    got(&rig, &window, stamped("card", "one", 9), asked_in, cx);
+    assert_eq!(said.read_with(cx, |said, _| said.clone()), [r#"Unread { request_id: "card" }"#]);
+    status(&mut rig, "one", 9, "unlocked", cx);
+    assert!(held(&window, cx).is_empty());
 }

@@ -8,7 +8,7 @@ use gpui::Context;
 use super::{AgentEvent, AgentStore};
 
 /// The most that wait for a read of the status; past it the oldest goes.
-const MAX_AHEAD: usize = 32;
+pub(super) const MAX_AHEAD: usize = 32;
 
 #[derive(Debug, PartialEq, Eq)]
 enum Verdict {
@@ -45,13 +45,49 @@ impl AgentStore {
             Verdict::Take => self.take_in(request, asked, cx),
             Verdict::Drop => Self::drop_stamped(asked, cx),
             Verdict::Ahead => {
+                if !self.ask_status(cx) {
+                    return Self::drop_stamped(asked, cx);
+                }
                 if self.ahead.len() == MAX_AHEAD {
-                    self.ahead.remove(0);
+                    Self::drop_stamped(self.ahead.remove(0).asked, cx);
                 }
                 self.ahead.push(Ahead { request, asked });
-                self.vault.update(cx, |vault, cx| vault.retry_status(cx));
+                self.arm(cx);
             }
         }
+    }
+
+    /// One read of the status at a time: what comes while it is out is read for once more after its answer. False
+    /// when it could not be asked, and then nothing waits for one.
+    fn ask_status(&mut self, cx: &mut Context<Self>) -> bool {
+        if let Some(again) = &mut self.reading {
+            *again = true;
+            return true;
+        }
+        let sent = self.vault.update(cx, |vault, cx| vault.ask_status(cx));
+        if sent {
+            self.reading = Some(false);
+        } else {
+            for Ahead { asked, .. } in std::mem::take(&mut self.ahead) {
+                Self::drop_stamped(asked, cx);
+            }
+        }
+        sent
+    }
+
+    pub(super) fn next_ahead_expiry(&self) -> Option<i64> {
+        self.ahead.iter().map(|ahead| ahead.request.expires_at_ms).min()
+    }
+
+    /// What ran out while it waited is gone, as any request that ran out is.
+    pub(super) fn expire_ahead(&mut self, now_ms: i64, cx: &mut Context<Self>) {
+        self.ahead.retain(|Ahead { request, asked }| {
+            let live = now_ms < request.expires_at_ms;
+            if let Some(request_id) = asked.as_ref().filter(|_| !live) {
+                cx.emit(AgentEvent::Gone { request_id: request_id.clone() });
+            }
+            live
+        });
     }
 
     fn take_in(&mut self, request: AgentRequest, asked: Option<String>, cx: &mut Context<Self>) {
@@ -72,7 +108,7 @@ impl AgentStore {
     pub(crate) fn drop_held(&mut self, cx: &mut Context<Self>) {
         self.ahead.clear();
         if self.requests.clear() {
-            self.timer = None;
+            self.arm(cx);
             cx.notify();
         }
     }
@@ -86,7 +122,7 @@ impl AgentStore {
             self.ahead.clear();
         }
         if self.requests.forget_all(since.as_ref()) {
-            self.timer = None;
+            self.arm(cx);
             cx.notify();
         }
     }
@@ -94,6 +130,7 @@ impl AgentStore {
     /// The vault said something: what waits for its state is looked at again. A read that failed, and a vault that is
     /// not open, drop it.
     pub(crate) fn status_read(&mut self, cx: &mut Context<Self>) {
+        let again = self.reading.take() == Some(true);
         if self.ahead.is_empty() {
             return;
         }
@@ -109,5 +146,9 @@ impl AgentStore {
                 _ => Self::drop_stamped(asked, cx),
             }
         }
+        if again && !self.ahead.is_empty() {
+            self.ask_status(cx);
+        }
+        self.arm(cx);
     }
 }
