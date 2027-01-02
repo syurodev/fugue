@@ -273,7 +273,7 @@ impl Actor {
         }
         if let Some(pools) = self.pools.upgrade() {
             pools.unregister_live_handle(conn_id, entry.gen);
-            pools.unregister_password(conn_id, entry.gen);
+            pools.unregister_secrets(conn_id, entry.gen);
         }
         for w in entry.waiters {
             let _ = w.send(Err(Error::new(waiter_err.code(), waiter_err.message())));

@@ -8,6 +8,7 @@ use std::time::Duration;
 use fugue_platform::errcode::Code;
 use rustls::ClientConfig;
 use tokio::net::TcpStream;
+use zeroize::Zeroizing;
 
 use crate::model::{Connection, Engine, SslMode};
 use crate::mysql;
@@ -18,6 +19,26 @@ use crate::testconn::{StepEvent, TestStep, TestStepStatus, CONNECT_TIMEOUT};
 use crate::tls;
 use crate::transport::{DbStream, WireErr};
 use crate::validate::is_loopback_host;
+
+/// Borrowed database and TLS client-key passwords passed into connection establishment.
+#[derive(Clone, Copy)]
+pub(crate) struct ConnSecrets<'a> {
+    pub(crate) password: &'a [u8],
+    pub(crate) key_password: &'a [u8],
+}
+
+/// Owned, zeroizing pair of database and TLS client-key passwords.
+#[derive(Clone)]
+pub(crate) struct OwnedSecrets {
+    pub(crate) password: Zeroizing<Vec<u8>>,
+    pub(crate) key_password: Zeroizing<Vec<u8>>,
+}
+
+impl OwnedSecrets {
+    pub(crate) fn as_conn(&self) -> ConnSecrets<'_> {
+        ConnSecrets { password: &self.password, key_password: &self.key_password }
+    }
+}
 
 /// How many times a pool retries opening a tunnel forward on retryable SSH errors,
 /// matching Go's `internal/database/connect.go`.
@@ -144,12 +165,13 @@ pub(crate) async fn dial_tcp(c: &Connection, forward: Option<&TunnelForward>) ->
     }
 }
 
-async fn build_tls(c: &Connection, home: &Path) -> Result<Option<Arc<ClientConfig>>, ConnectFail> {
+async fn build_tls(c: &Connection, home: &Path, key_password: &[u8]) -> Result<Option<Arc<ClientConfig>>, ConnectFail> {
     if c.ssl_mode == SslMode::Disable {
         return Ok(None);
     }
     let (conn_clone, home_owned) = (c.clone(), home.to_path_buf());
-    match tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home_owned)).await {
+    let key_pw = Zeroizing::new(key_password.to_vec());
+    match tokio::task::spawn_blocking(move || tls::build_config_blocking(&conn_clone, &home_owned, &key_pw)).await {
         Ok(Ok(cfg)) => Ok(Some(cfg)),
         Ok(Err(err)) => {
             let code = if err.code() == Code::DatabaseFileInvalid { Code::DatabaseFileInvalid } else { Code::DatabaseTLSFailed };
@@ -208,12 +230,12 @@ pub(crate) async fn connect_once(
     ssh: Option<&dyn SshConfigs>,
     c: &Connection,
     tunnel_scope: &str,
-    password: &[u8],
+    secrets: ConnSecrets<'_>,
     home: &Path,
     forward_attempts: usize,
     emit: &mut impl FnMut(StepEvent),
 ) -> Result<DbConn, ConnectFail> {
-    let (conn, _) = connect_once_with_tls(ssh, c, tunnel_scope, password, home, forward_attempts, emit).await?;
+    let (conn, _) = connect_once_with_tls(ssh, c, tunnel_scope, secrets, home, forward_attempts, emit).await?;
     Ok(conn)
 }
 
@@ -223,7 +245,7 @@ pub(crate) async fn connect_once_with_tls(
     ssh: Option<&dyn SshConfigs>,
     c: &Connection,
     tunnel_scope: &str,
-    password: &[u8],
+    secrets: ConnSecrets<'_>,
     home: &Path,
     forward_attempts: usize,
     emit: &mut impl FnMut(StepEvent),
@@ -235,14 +257,14 @@ pub(crate) async fn connect_once_with_tls(
     let stream = dial_tcp(c, forward.as_ref()).await?;
     emit(StepEvent::ok(TestStep::Tcp));
 
-    let tls_cfg = build_tls(c, home).await?;
+    let tls_cfg = build_tls(c, home, secrets.key_password).await?;
     let raw = match c.engine {
         Engine::Postgres => {
-            let (stream, state) = connect_postgres(stream, c, password, tls_cfg.clone(), emit).await?;
+            let (stream, state) = connect_postgres(stream, c, secrets.password, tls_cfg.clone(), emit).await?;
             RawConn::Postgres { stream, state }
         }
         Engine::MySql => {
-            let (io, deprecate_eof) = mysql::connect(stream, c, password, tls_cfg.clone(), emit).await?;
+            let (io, deprecate_eof) = mysql::connect(stream, c, secrets.password, tls_cfg.clone(), emit).await?;
             RawConn::MySql { io, deprecate_eof }
         }
     };

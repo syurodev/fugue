@@ -28,6 +28,8 @@ mod catalog_clean;
 mod catalog_completion;
 mod catalog_ddl;
 mod certs;
+mod certs_keys;
+mod certs_keys_flows;
 mod certs_verify;
 mod epoch;
 mod fake_mysql;

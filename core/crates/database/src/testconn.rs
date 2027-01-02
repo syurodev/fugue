@@ -6,7 +6,7 @@ use fugue_platform::errcode::{Code, Error};
 use tokio_util::sync::CancellationToken;
 use zeroize::Zeroizing;
 
-use crate::connect::{connect_once, RawConn};
+use crate::connect::{connect_once, OwnedSecrets, RawConn};
 use crate::memory::Slot;
 use crate::model::{Auth, Connection, Draft, SaveMode, ScopeKind, Secrets, MAX_SECRET_BYTES};
 use crate::mysql;
@@ -103,27 +103,37 @@ pub(crate) fn fail_with(ev: StepEvent, server_message: String, emit: &mut impl F
 impl Database {
     /// Picks secrets for a test in strict precedence: request, then matching pending URL password
     /// (peeked, never consumed), then stored fallback only when `same_endpoint` holds.
-    async fn test_secrets(&self, input: &TestInput, c: &Connection) -> Result<Zeroizing<Vec<u8>>, Error> {
-        let mut password = Zeroizing::new(input.secrets.password.reveal().clone());
-        if password.is_empty() && !input.pending_id.is_empty() {
+    async fn test_secrets(&self, input: &TestInput, c: &Connection) -> Result<OwnedSecrets, Error> {
+        let mut secrets = OwnedSecrets {
+            password: Zeroizing::new(input.secrets.password.reveal().clone()),
+            key_password: Zeroizing::new(input.secrets.key_password.reveal().clone()),
+        };
+        if secrets.password.is_empty() && !input.pending_id.is_empty() {
             if let Some(pending) = self.memory.peek_pending(&input.pending_id, c, self.parts.clock.as_ref()) {
-                *password = pending.reveal().clone();
+                *secrets.password = pending.reveal().clone();
             }
         }
-        // TODO(FUG-672): read stored key password once encrypted client keys are decrypted.
-        let need_password = password.is_empty() && c.auth == Auth::UserPassword;
-        if c.id.is_empty() || !need_password {
-            return Ok(password);
+        let need_password = secrets.password.is_empty() && c.auth == Auth::UserPassword;
+        let need_key_password = secrets.key_password.is_empty() && !c.settings.ssl_key_path.is_empty();
+        if c.id.is_empty() || (!need_password && !need_key_password) {
+            return Ok(secrets);
         }
         let _one = self.writes.lock().await;
         let (stored, body) = self.load(&c.id, &input.workspace_id).await?;
         if !same_endpoint(c, &stored) {
-            return Ok(password);
+            return Ok(secrets);
         }
-        if let Some(val) = self.read_stored_secret(&stored, &body, Slot::Password).await? {
-            *password = val.to_vec();
+        if need_password {
+            if let Some(val) = self.read_stored_secret(&stored, &body, Slot::Password).await? {
+                *secrets.password = val.to_vec();
+            }
         }
-        Ok(password)
+        if need_key_password {
+            if let Some(val) = self.read_stored_secret(&stored, &body, Slot::KeyPassword).await? {
+                *secrets.key_password = val.to_vec();
+            }
+        }
+        Ok(secrets)
     }
 
     async fn read_stored_secret(
@@ -150,9 +160,9 @@ impl Database {
         Ok(value.map(|v| Zeroizing::new(v.reveal().clone())))
     }
 
-    /// Peeks a secret of `c` without consuming a one-time `SaveMode::Never` password, falling
-    /// back to an open pool's held password when `slot == Slot::Password`. Refuses if the stored
-    /// record no longer matches `c`'s endpoint.
+    /// Peeks a secret of `c` without consuming a one-time `SaveMode::Never` secret, falling
+    /// back to an open pool's held secret. Refuses if the stored record no longer matches `c`'s
+    /// endpoint.
     pub(crate) async fn peek_secret(&self, c: &Connection, slot: Slot) -> Result<Option<Zeroizing<Vec<u8>>>, Error> {
         let _one = self.writes.lock().await;
         let (stored, body) = self.load(&c.id, &c.scope.workspace_id).await?;
@@ -160,10 +170,10 @@ impl Database {
             return Err(Error::new(Code::FailedPrecondition, "the database connection changed"));
         }
         let value = self.read_stored_secret(&stored, &body, slot).await?;
-        if value.is_some() || slot != Slot::Password {
+        if value.is_some() {
             return Ok(value);
         }
-        Ok(self.pools.open_password(&stored))
+        Ok(self.pools.open_secret(&stored, slot))
     }
 
     /// Connects step by step (tunnel, TCP, SSL, auth, database, ping query).
@@ -184,13 +194,13 @@ impl Database {
             let (ssh, check_conn) = (self.parts.ssh.clone(), c.clone());
             self.db(move |conn| check_ssh(ssh.as_deref(), conn, &check_conn)).await?;
         }
-        let password = self.test_secrets(&input, &c).await?;
-        if c.auth == Auth::UserPassword && password.is_empty() {
+        let secrets = self.test_secrets(&input, &c).await?;
+        if c.auth == Auth::UserPassword && secrets.password.is_empty() {
             let ev = StepEvent::failed(TestStep::Auth, Code::DatabasePasswordRequired);
             return Ok(fail_with(ev, String::new(), &mut emit));
         }
 
-        let work = self.run_test_steps(&c, &input.workspace_id, &password, &mut emit);
+        let work = self.run_test_steps(&c, &input.workspace_id, &secrets, &mut emit);
         let outcome = tokio::select! {
             res = work => Ok(res),
             () = test_cancel.cancelled() => Err(locked()),
@@ -202,17 +212,23 @@ impl Database {
         outcome
     }
 
-    async fn run_test_steps(&self, c: &Connection, workspace_id: &str, password: &[u8], emit: &mut impl FnMut(StepEvent)) -> TestResult {
-        let conn = match connect_once(self.parts.ssh.as_deref(), c, workspace_id, password, &self.parts.home, 1, emit).await {
+    async fn run_test_steps(
+        &self,
+        c: &Connection,
+        workspace_id: &str,
+        secrets: &OwnedSecrets,
+        emit: &mut impl FnMut(StepEvent),
+    ) -> TestResult {
+        let conn = match connect_once(self.parts.ssh.as_deref(), c, workspace_id, secrets.as_conn(), &self.parts.home, 1, emit).await {
             Ok(conn) => conn,
             Err(fail) => return fail_with(fail.step_event(), fail.server_message, emit),
         };
         let ping_res = match conn.raw {
             RawConn::Postgres { mut stream, .. } => {
-                tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut stream, password)).await
+                tokio::time::timeout(CONNECT_TIMEOUT, pg::ping_and_terminate(&mut stream, &secrets.password)).await
             }
             RawConn::MySql { mut io, deprecate_eof } => {
-                tokio::time::timeout(CONNECT_TIMEOUT, mysql::query::ping_and_quit(&mut io, deprecate_eof, password)).await
+                tokio::time::timeout(CONNECT_TIMEOUT, mysql::query::ping_and_quit(&mut io, deprecate_eof, &secrets.password)).await
             }
         };
         match ping_res {
