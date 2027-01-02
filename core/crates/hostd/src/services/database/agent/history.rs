@@ -169,22 +169,20 @@ impl HistoryTicketStore {
     }
 
     /// Drops a pending ticket and releases its run slot if owned when the caller stops waiting.
-    pub(crate) fn cancel_pending(&self, ticket_id: &str) {
+    pub(crate) fn cancel_pending(&self, ticket_id: &str) -> Option<HistoryTicket> {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        let rk = guard.tickets.get(ticket_id).filter(|t| t.state == TicketState::Pending).map(|t| t.run_key.clone());
-        if let Some(rk) = rk {
-            release_run(&mut guard.pending_runs, &rk, ticket_id);
-            guard.tickets.remove(ticket_id);
-        }
+        let rk = guard.tickets.get(ticket_id).filter(|t| t.state == TicketState::Pending).map(|t| t.run_key.clone())?;
+        release_run(&mut guard.pending_runs, &rk, ticket_id);
+        guard.tickets.remove(ticket_id)
     }
 
     /// Unconditionally removes a ticket and releases its run slot if owned (used when a call is
     /// dropped before or after the card completes).
-    pub(crate) fn drop_ticket(&self, ticket_id: &str) {
+    pub(crate) fn drop_ticket(&self, ticket_id: &str) -> Option<HistoryTicket> {
         let mut guard = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(t) = guard.tickets.remove(ticket_id) {
-            release_run(&mut guard.pending_runs, &t.run_key, ticket_id);
-        }
+        let t = guard.tickets.remove(ticket_id)?;
+        release_run(&mut guard.pending_runs, &t.run_key, ticket_id);
+        Some(t)
     }
 
     /// Consumes a ticket exactly once. Returns `None` if unknown, still pending, or bound to a

@@ -31,6 +31,8 @@ use super::*;
 use crate::services::database::agent::{DbAgentTools, DB_HISTORY_TOOL};
 use crate::services::sessiontools::{DbTools, RUNNING};
 
+#[path = "session_db_history_audit.rs"]
+mod audit_cases;
 #[path = "session_db_history_pg.rs"]
 mod role_pg;
 use role_pg::start_role_pg_stall;

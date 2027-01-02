@@ -52,6 +52,43 @@ pub(super) fn refuse_if_cancelled(
     Ok(())
 }
 
+fn conn_record_matches(used: &Connection, current: &Connection) -> bool {
+    used.id == current.id
+        && used.updated_at == current.updated_at
+        && used.engine == current.engine
+        && used.port == current.port
+        && used.auth == current.auth
+        && used.ssl_mode == current.ssl_mode
+        && used.scope == current.scope
+        && used.settings == current.settings
+}
+
+pub(super) async fn ensure_conn_unchanged(
+    db: &Database,
+    used: &Connection,
+    workspace_id: &str,
+    epoch_cancel: &CancellationToken,
+    caller_cancel: &CancellationToken,
+) -> Result<(), Error> {
+    if epoch_cancel.is_cancelled() || caller_cancel.is_cancelled() {
+        return Err(refuse(REFUSE_LOCKED_OR_ENDED));
+    }
+    let current = match db.get(&used.id, workspace_id).await {
+        Ok(c) => c,
+        Err(_) if epoch_cancel.is_cancelled() || caller_cancel.is_cancelled() => {
+            return Err(refuse(REFUSE_LOCKED_OR_ENDED));
+        }
+        Err(_) => return Err(refuse(REFUSE_CONN_CHANGED)),
+    };
+    if epoch_cancel.is_cancelled() || caller_cancel.is_cancelled() {
+        return Err(refuse(REFUSE_LOCKED_OR_ENDED));
+    }
+    if !conn_record_matches(used, &current) {
+        return Err(refuse(REFUSE_CONN_CHANGED));
+    }
+    Ok(())
+}
+
 struct ActiveBackend {
     spec: DedicatedSpec,
     pid: i32,
@@ -207,6 +244,7 @@ pub(crate) async fn exec_agent_pg(db: &Arc<Database>, req: AgentExecReq<'_>) -> 
                 .await;
             }
             refuse_if_cancelled(out.lease_cancelled, &epoch_cancel, &req.cancel)?;
+            ensure_conn_unchanged(db, &out.conn, req.workspace_id, &epoch_cancel, &req.cancel).await?;
             out.result.role_note = out.role_note;
             Ok(out.result)
         }

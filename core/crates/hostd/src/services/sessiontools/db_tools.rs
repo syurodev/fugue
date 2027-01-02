@@ -22,6 +22,11 @@ const SESSION_ENDED_ERROR: &str =
     r#"{"status":"error","code":"database.agent_refused","message":"the session ended before the result could be returned"}"#;
 const HISTORY_CLOSED_ERROR: &str = r#"{"status":"error","code":"database.agent_refused","message":"the user denied the last full history reads: no more are asked about until they send a message"}"#;
 
+fn audit_abandoned_ticket(tools: &DbAgentTools, session_id: String, code: Code) {
+    let caller = AgentCaller { session_id, workspace_id: String::new(), team_id: String::new() };
+    tools.audit_refusal_only(&caller, DB_HISTORY_TOOL, code);
+}
+
 struct PendingTicketGuard {
     tools: Arc<DbAgentTools>,
     ticket_id: String,
@@ -31,7 +36,25 @@ struct PendingTicketGuard {
 impl Drop for PendingTicketGuard {
     fn drop(&mut self) {
         if !self.done {
-            self.tools.tickets().cancel_pending(&self.ticket_id);
+            if let Some(ticket) = self.tools.tickets().cancel_pending(&self.ticket_id) {
+                audit_abandoned_ticket(&self.tools, ticket.session_id, Code::DatabaseAgentRefused);
+            }
+        }
+    }
+}
+
+struct ResumeTicketGuard {
+    tools: Arc<DbAgentTools>,
+    ticket_id: String,
+    active: bool,
+}
+
+impl Drop for ResumeTicketGuard {
+    fn drop(&mut self) {
+        if self.active {
+            if let Some(ticket) = self.tools.tickets().drop_ticket(&self.ticket_id) {
+                audit_abandoned_ticket(&self.tools, ticket.session_id, Code::DatabaseAgentRefused);
+            }
         }
     }
 }
@@ -124,14 +147,15 @@ impl DbTools {
         };
         // Create the drop guard immediately with the ticket so dropping before `ready` is polled
         // still releases the run's pending-card slot.
-        let guard = PendingTicketGuard { tools: Arc::clone(&self.tools), ticket_id: ticket_id.clone(), done: false };
+        let mut guard = PendingTicketGuard { tools: Arc::clone(&self.tools), ticket_id: ticket_id.clone(), done: false };
         #[cfg(test)]
         if let Some(hook) = self.after_prepare_card.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
             hook(&limits);
         }
         // Recheck after creating the ticket in case three denials completed concurrently.
         if limits.history_closed() {
-            drop(guard);
+            guard.done = true;
+            let _ = self.tools.tickets().cancel_pending(&ticket_id);
             self.tools.audit_refusal_only(agent_caller, DB_HISTORY_TOOL, Code::DatabaseAgentRefused);
             return Outcome { text: HISTORY_CLOSED_ERROR.to_owned(), is_error: true, later: None, sent: None };
         }
@@ -208,7 +232,9 @@ impl ToolGroup for DbTools {
     fn on_later_dropped(&self, _caller: &SessionBinding, tool: &'static str, arguments: &[u8]) {
         if tool == DB_HISTORY_TOOL {
             let ticket_id = String::from_utf8_lossy(arguments);
-            self.tools.tickets().drop_ticket(&ticket_id);
+            if let Some(ticket) = self.tools.tickets().drop_ticket(&ticket_id) {
+                audit_abandoned_ticket(&self.tools, ticket.session_id, Code::DatabaseAgentRefused);
+            }
         }
     }
 
@@ -261,15 +287,16 @@ impl ToolGroup for DbTools {
         async move {
             let ticket_id = String::from_utf8_lossy(&arguments).into_owned();
             if tool != DB_HISTORY_TOOL {
-                self.tools.tickets().drop_ticket(&ticket_id);
+                let _ = self.tools.tickets().drop_ticket(&ticket_id);
                 return self.call(caller, tool, arguments, cancel).await;
             }
+            let mut ticket_guard = ResumeTicketGuard { tools: Arc::clone(&self.tools), ticket_id: ticket_id.clone(), active: true };
             let Some(tokens) = self.tokens.upgrade() else {
-                self.tools.tickets().drop_ticket(&ticket_id);
+                drop(ticket_guard);
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
             let Some(mut rev) = tokens.revocation(caller) else {
-                self.tools.tickets().drop_ticket(&ticket_id);
+                drop(ticket_guard);
                 return Outcome { text: SESSION_ENDED_ERROR.to_owned(), is_error: true, later: None, sent: None };
             };
             let agent_caller = self.caller_for(caller).await;
@@ -279,6 +306,8 @@ impl ToolGroup for DbTools {
                 let _ = rev.changed().await;
                 tok.cancel();
             });
+            ticket_guard.active = false;
+            drop(ticket_guard);
             let res = self.tools.execute_history_with_ticket(&agent_caller, &ticket_id, cancel).await;
             watcher.abort();
             if !tokens.live(caller) {
