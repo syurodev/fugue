@@ -83,6 +83,7 @@ async fn rig(name: &str) -> Rig {
         secrets,
         clock: clock.clone(),
         ids: Arc::new(Sequence::new("db")),
+        random: Arc::new(OsRandom),
         ssh: None,
         host: Arc::new(NoHost),
         home: PathBuf::new(),

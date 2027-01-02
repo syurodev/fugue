@@ -125,6 +125,22 @@ impl SessionActor {
                 self.last_active = self.clock.now();
                 let _ = reply.send(out);
             }
+            SessionCmd::ExportResult { format, omit_header, sql, table, target, overwrite, caller_cancel, reply } => {
+                let Some(db) = self.db.upgrade() else {
+                    let _ = reply.send(Err(session_not_found()));
+                    self.closing = true;
+                    return;
+                };
+                self.tx_state.set_running(true);
+                let pw = self.lease.handle().password().unwrap_or_default();
+                let mut canceled = false;
+                let _ = close_cursor(self, &pw, CloseFor::Run(&mut canceled)).await;
+                let job = crate::session::export::ExportJob { format, omit_header, sql, table, target, overwrite, caller_cancel, reply };
+                crate::session::export::run_export(self, &db, job, canceled).await;
+                self.tx_state.update_status(self.state.tx_status);
+                self.tx_state.set_running(false);
+                self.last_active = self.clock.now();
+            }
             SessionCmd::Commit { reply } => {
                 self.tx_state.set_running(true);
                 let out = run_tx_verb(self, "COMMIT").await;
@@ -221,6 +237,9 @@ impl SessionActor {
                     let _ = reply.send(Err(session_not_found()));
                 }
                 SessionCmd::FetchPage { reply, .. } => {
+                    let _ = reply.send(Err(session_not_found()));
+                }
+                SessionCmd::ExportResult { reply, .. } => {
                     let _ = reply.send(Err(session_not_found()));
                 }
                 SessionCmd::Commit { reply } | SessionCmd::Rollback { reply } => {

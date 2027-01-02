@@ -83,6 +83,7 @@ impl HistRig {
             ssh: None,
             clock: Arc::new(SystemClock),
             ids: Arc::new(Sequence::new("db")),
+            random: Arc::new(fugue_platform::ids::OsRandom),
             home: host.data.dir.clone(),
             host: Arc::new(NoDbHost),
         });

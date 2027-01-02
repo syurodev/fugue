@@ -4,14 +4,17 @@
 
 use std::sync::Arc;
 
-use fugue_database::{is_catalog_unimplemented, is_session_unimplemented, warning_reasons_of, BrowseInput, CountInput, Database, RunInput};
-use fugue_platform::errcode::Error;
+use fugue_database::{
+    is_catalog_unimplemented, is_session_unimplemented, warning_reasons_of, BrowseInput, CountInput, Database, ExportGrantInput,
+    ExportInput, RunInput,
+};
+use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::database::v1 as pb;
 use fugue_proto::generated::fugue::host::v1::ErrorDetail;
-use fugue_rpc::{ErrorCode, RpcError, RpcResult};
+use fugue_rpc::{ConnectionId, ErrorCode, RpcError, RpcResult};
 
-use super::{query_wire, refused};
-use crate::errors::refusal;
+use super::{query_wire, refused, wire};
+use crate::errors::{refusal, rpc_error};
 
 pub(super) async fn open_session(db: Arc<Database>, req: pb::OpenSessionRequest) -> RpcResult<pb::OpenSessionResponse> {
     let info = db.open_session(&req.connection_id, &req.workspace_id, &req.database).await.map_err(|err| {
@@ -122,4 +125,58 @@ pub(super) async fn count_rows(db: Arc<Database>, req: pb::CountRowsRequest) -> 
         CountInput { session_id: req.session_id, workspace_id: req.workspace_id, schema: req.schema, table: req.table, filter: req.filter };
     let out = db.count_rows(input).await.map_err(browse_or_count_err("count table rows"))?;
     Ok(query_wire::count_output(out))
+}
+
+fn export_err(action: &'static str) -> impl Fn(Error) -> RpcError {
+    move |err| {
+        if is_session_unimplemented(&err) {
+            RpcError::new(ErrorCode::Unimplemented, err.message())
+        } else {
+            refused(action)(err)
+        }
+    }
+}
+
+pub(super) async fn register_export_grant(
+    db: Arc<Database>,
+    conn: ConnectionId,
+    req: pb::RegisterExportGrantRequest,
+) -> RpcResult<pb::RegisterExportGrantResponse> {
+    let input = ExportGrantInput {
+        session_id: req.session_id,
+        workspace_id: req.workspace_id,
+        owner: conn.0.to_string(),
+        path: req.path,
+        overwrite_allowed: req.overwrite_allowed,
+    };
+    let grant = db.register_export_grant(input).await.map_err(export_err("register export grant"))?;
+    let mut resp = pb::RegisterExportGrantResponse { token: grant.token, exists: grant.exists, ..Default::default() };
+    let (seconds, nanos) = wire::since_epoch(grant.expires_at);
+    let expires = resp.expires_at.get_or_insert_default();
+    (expires.seconds, expires.nanos) = (seconds, nanos);
+    Ok(resp)
+}
+
+pub(super) async fn export_result(
+    db: Arc<Database>,
+    conn: ConnectionId,
+    req: pb::ExportResultRequest,
+) -> RpcResult<pb::ExportResultResponse> {
+    if !req.path.is_empty() {
+        return Err(rpc_error(&Error::new(Code::InvalidArgument, "an export names its file through a grant, not a path")));
+    }
+    let input = ExportInput {
+        session_id: req.session_id,
+        workspace_id: req.workspace_id,
+        sql: req.sql,
+        format: query_wire::export_format_from_pb(req.format.as_known()),
+        grant_token: req.grant_token,
+        owner: conn.0.to_string(),
+        overwrite: req.overwrite,
+        omit_header: req.omit_header,
+        schema: req.schema,
+        table: req.table,
+    };
+    let out = db.export_result(input).await.map_err(export_err("export database result"))?;
+    Ok(pb::ExportResultResponse { rows: out.rows, bytes: out.bytes, ..Default::default() })
 }

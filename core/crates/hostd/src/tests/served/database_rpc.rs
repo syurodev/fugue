@@ -83,9 +83,11 @@ async fn only_the_app_is_served() {
     assert_eq!(refusal(call!(cli, "ListDatabases", pb::ListDatabasesRequest::default(), ListDatabasesResponse)).0, "permission_denied");
     assert_eq!(refusal(call!(cli, "BrowseTable", pb::BrowseTableRequest::default(), BrowseTableResponse)).0, "permission_denied");
     assert_eq!(refusal(call!(cli, "CountRows", pb::CountRowsRequest::default(), CountRowsResponse)).0, "permission_denied");
-    // What a later part serves is not there.
-    let later = call!(app, "ExportResult", pb::ExportResultRequest::default(), ExportResultResponse);
-    assert_eq!(refusal(later).0, "unimplemented");
+    assert_eq!(
+        refusal(call!(cli, "RegisterExportGrant", pb::RegisterExportGrantRequest::default(), RegisterExportGrantResponse)).0,
+        "permission_denied"
+    );
+    assert_eq!(refusal(call!(cli, "ExportResult", pb::ExportResultRequest::default(), ExportResultResponse)).0, "permission_denied");
     host.stop().await;
 }
 
@@ -305,6 +307,8 @@ async fn password_expired_and_connection_changed_codes_reach_the_wire() {
 mod browse;
 #[path = "database_rpc_catalog.rs"]
 mod catalog;
+#[path = "database_rpc_export.rs"]
+mod export;
 #[path = "database_rpc_list.rs"]
 mod list_databases;
 #[path = "database_rpc_mysql.rs"]

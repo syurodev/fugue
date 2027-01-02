@@ -111,6 +111,7 @@ async fn what_the_go_host_saved_is_read_and_its_password_record_taken_over() {
         secrets,
         clock: Arc::new(SystemClock),
         ids: Arc::new(Sequence::new("rust-conn")),
+        random: Arc::new(OsRandom),
         ssh: None,
         host: Arc::new(Recorder::default()),
         home: std::path::PathBuf::new(),

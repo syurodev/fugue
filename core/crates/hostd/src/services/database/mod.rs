@@ -15,7 +15,7 @@ use fugue_platform::errcode::{Code, Error};
 use fugue_platform::ids::{OsRandom, UuidV7};
 use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::database::v1 as pb;
-use fugue_rpc::{CallContext, RpcError, RpcMessage, RpcResult, RpcRouter};
+use fugue_rpc::{CallContext, ConnectionId, RpcError, RpcMessage, RpcResult, RpcRouter};
 use fugue_secretstore::SecretStore;
 use fugue_storage::Store;
 use fugue_vault::{State, Vault};
@@ -87,7 +87,8 @@ pub(crate) fn open(
     home: PathBuf,
 ) -> Arc<Database> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::new(OsRandom)));
+    let random: Arc<dyn fugue_platform::ids::Random> = Arc::new(OsRandom);
+    let ids = Arc::new(UuidV7::new(Arc::clone(&clock), Arc::clone(&random)));
     let secrets = SecretStore::new(Arc::clone(store), vault.clone(), Arc::clone(&clock), ids.clone());
     let host = Arc::new(Side { mask: Arc::clone(&mask), logger: Arc::clone(logger) });
     let database = Database::new(Parts {
@@ -96,6 +97,7 @@ pub(crate) fn open(
         secrets,
         clock,
         ids,
+        random,
         ssh: Some(ssh.for_database()),
         host,
         home,
@@ -141,10 +143,10 @@ pub(crate) fn keep_retention(db: &Arc<Database>, vault: &Vault, logger: &Arc<Hos
 }
 
 /// A leased connection of the app; every other client is refused.
-fn admit(state: &HostState, ctx: &CallContext) -> RpcResult<()> {
+fn admit(state: &HostState, ctx: &CallContext) -> RpcResult<ConnectionId> {
     let conn = ctx.conn_id().ok_or_else(|| rpc_error(&Error::new(Code::Internal, "the connection state is missing")))?;
     match state.require_leased(conn)? {
-        ClientKind::App => Ok(()),
+        ClientKind::App => Ok(conn),
         _ => Err(rpc_error(&Error::new(Code::PermissionDenied, "only the app client may manage database connections"))),
     }
 }
@@ -178,6 +180,26 @@ impl Routes<'_> {
                 async move {
                     admit(&state, &ctx)?;
                     handler(db, args).await
+                }
+            })
+            .with_message_limit(SERVICE, method, REQUEST_MAX_BYTES)?;
+        Ok(self)
+    }
+
+    fn add_with_conn<Req, Res, Fut>(mut self, method: &str, handler: fn(Arc<Database>, ConnectionId, Req) -> Fut) -> RpcResult<Self>
+    where
+        Req: RpcMessage,
+        Res: RpcMessage,
+        Fut: Future<Output = RpcResult<Res>> + Send + 'static,
+    {
+        let (state, db) = (Arc::clone(&self.core.state), Arc::clone(&self.core.database));
+        self.router = self
+            .router
+            .route_unary(SERVICE, method, move |ctx, req: Req| {
+                let (state, db) = (Arc::clone(&state), Arc::clone(&db));
+                async move {
+                    let conn = admit(&state, &ctx)?;
+                    handler(db, conn, req).await
                 }
             })
             .with_message_limit(SERVICE, method, REQUEST_MAX_BYTES)?;
@@ -217,7 +239,9 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>) -> RpcResult<RpcRouter
         .add("Commit", std::convert::identity::<pb::CommitRequest>, q::commit)?
         .add("Rollback", std::convert::identity::<pb::RollbackRequest>, q::rollback)?
         .add("BrowseTable", std::convert::identity::<pb::BrowseTableRequest>, q::browse_table)?
-        .add("CountRows", std::convert::identity::<pb::CountRowsRequest>, q::count_rows)?;
+        .add("CountRows", std::convert::identity::<pb::CountRowsRequest>, q::count_rows)?
+        .add_with_conn("RegisterExportGrant", q::register_export_grant)?
+        .add_with_conn("ExportResult", q::export_result)?;
     let (state, db) = (Arc::clone(&core.state), Arc::clone(&core.database));
     let router =
         routes.router.route_server_stream(SERVICE, "TestConnection", REQUEST_MAX_BYTES, move |ctx, req: pb::TestConnectionRequest| {

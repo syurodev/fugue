@@ -350,6 +350,7 @@ async fn item8_dropping_used_database_without_close_frees_it_and_closes_sockets(
         secrets,
         clock: clock.clone(),
         ids: Arc::new(Sequence::new("id")),
+        random: Arc::new(OsRandom),
         ssh: None,
         host: Arc::new(Recorder::default()),
         home: PathBuf::new(),

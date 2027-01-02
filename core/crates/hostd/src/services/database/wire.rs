@@ -25,7 +25,7 @@ macro_rules! stamp {
     };
 }
 
-fn since_epoch(at: SystemTime) -> (i64, i32) {
+pub(super) fn since_epoch(at: SystemTime) -> (i64, i32) {
     let whole = |seconds: u64| i64::try_from(seconds).unwrap_or(i64::MAX);
     let nanos = |nanos: u32| i32::try_from(nanos).unwrap_or(0);
     match at.duration_since(UNIX_EPOCH) {
