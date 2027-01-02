@@ -7,14 +7,14 @@ use crate::catalog::{Ddl, Ident, ObjectList, SchemaList, TableDescription, Warni
 
 const WITHHELD_TRUNCATED: &str = "[withheld: truncated before masking]";
 
-fn unescape_sql_single(text: &str) -> Option<String> {
+pub(crate) fn unescape_sql_single(text: &str) -> Option<String> {
     if !text.contains("''") {
         return None;
     }
     Some(text.replace("''", "'"))
 }
 
-fn unescape_sql_backslash(text: &str) -> Option<String> {
+pub(crate) fn unescape_sql_backslash(text: &str) -> Option<String> {
     if !text.contains('\\') {
         return None;
     }

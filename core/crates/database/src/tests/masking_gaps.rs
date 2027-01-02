@@ -4,9 +4,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use super::{draft, Fixture};
 use crate::agent::{mask_agent_text, mask_ddl, mask_table_desc, AgentTextMask};
 use crate::catalog::{Column, Ddl, Index, TableDescription};
 use crate::scrub::{clean_notice_checked, scrub_checked, PASSWORD_MARKER};
+use crate::{AgentHistoryReq, Run};
+use tokio_util::sync::CancellationToken;
 
 fn held_mask() -> AgentTextMask {
     Arc::new(|s: &str| s.replace("tok'en", "[M]").replace("sec\\ret", "[M]").replace("mix'ed\\val", "[M]"))
@@ -145,4 +148,75 @@ fn scrub_masks_escaped_password_variants_and_neutralizes_server_marker() {
     let (out, cut) = scrub_checked(&big, b"aaaaaaa'b");
     assert!(start.elapsed() < Duration::from_secs(2), "256 KiB scrub took {:?}", start.elapsed());
     assert!(cut && out.len() == 2048);
+}
+
+#[tokio::test]
+async fn history_agent_masks_escaped_held_values_and_keeps_ordinary_sql() {
+    let f = Fixture::new().await;
+    let c = f.save(draft("pg-hist-mask"), "").await.unwrap();
+    let at = f.clock_now();
+    let mask = held_mask();
+    let cases = [
+        ("SELECT 'tok''en'", "SELECT '[M]'", true),
+        ("SELECT E'tok\\'en'", "SELECT E'[M]'", true),
+        ("SELECT E'sec\\\\ret'", "SELECT E'[M]'", true),
+        ("SELECT 'tok''en', E'sec\\\\ret'", "SELECT '[M]', E'[M]'", true),
+        ("SELECT 'O''Brien', E'C:\\\\tmp' /* note */", "SELECT 'O''Brien', E'C:\\\\tmp' /* «redacted» */", true),
+    ];
+    for (i, &(sql, _, _)) in cases.iter().enumerate() {
+        f.db.record(
+            &c,
+            Run {
+                sql,
+                started_at: at + Duration::from_millis(u64::try_from(i).unwrap()),
+                duration: Duration::ZERO,
+                rows: 1,
+                error_code: "",
+                by_agent: false,
+                session_id: "sess-own",
+            },
+        )
+        .await;
+    }
+
+    for (caller_sid, scope_all) in [("sess-own", false), ("sess-other", true)] {
+        let got =
+            f.db.list_history_agent(AgentHistoryReq {
+                connection_id: &c.id,
+                workspace_id: "",
+                caller_session_id: caller_sid,
+                scope_all,
+                has_sensitive_patterns: false,
+                search: "",
+                limit: 20,
+                mask: Some(Arc::clone(&mask)),
+                cancel: CancellationToken::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(got.len(), cases.len(), "scope_all={scope_all}");
+        for (i, &(_, expected_sql, expected_redacted)) in cases.iter().enumerate() {
+            let entry = &got[cases.len() - 1 - i];
+            assert_eq!(entry.sql, expected_sql, "scope_all={scope_all} case={i}");
+            assert_eq!(entry.redacted, expected_redacted, "scope_all={scope_all} case={i}");
+        }
+
+        for needle in ["tok'en", "tok''en", "sec\\ret", "sec\\\\ret"] {
+            let found =
+                f.db.list_history_agent(AgentHistoryReq {
+                    connection_id: &c.id,
+                    workspace_id: "",
+                    caller_session_id: caller_sid,
+                    scope_all,
+                    has_sensitive_patterns: false,
+                    search: needle,
+                    limit: 20,
+                    mask: Some(Arc::clone(&mask)),
+                    cancel: CancellationToken::new(),
+                })
+                .await
+                .unwrap();
+            assert!(found.is_empty(), "scope_all={scope_all} needle={needle:?} count={}", found.len());
+        }
+    }
 }

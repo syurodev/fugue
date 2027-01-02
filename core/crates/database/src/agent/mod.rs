@@ -49,6 +49,7 @@ pub(crate) use role::PG_AGENT_ROLE_SQL;
 pub use schema::{AgentSchemaData, AgentSchemaReq, AgentSchemaResult};
 #[cfg(test)]
 pub(crate) use schema_mask::{mask_ddl, mask_table_desc};
+pub(crate) use schema_mask::{unescape_sql_backslash, unescape_sql_single};
 #[cfg(test)]
 pub(crate) use sources::AgentColumnSource;
 pub use test_conn::{AgentTestResult, AgentTestStep};
