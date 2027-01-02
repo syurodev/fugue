@@ -102,8 +102,9 @@ fn ssh_id<'a>(choices: &'a [DbSshChoice], name: &str) -> Option<&'a str> {
     }
 }
 
-/// The name of a chosen configuration. Two of one name are told apart by their scope, so that a change from one to
-/// the other is seen; one that is not listed is its id, as the host says it.
+/// The name of a chosen configuration, which no other one has, as a change of tunnel is seen by it. Two of one name are
+/// told apart by their scope, and by the id where that is not enough; one that is not listed is its id, as the host
+/// says it.
 pub(crate) fn ssh_name(choices: &[DbSshChoice], id: &str) -> String {
     let Some(chosen) = choices.iter().find(|choice| choice.id == id) else { return id.to_owned() };
     let name = nfc(&chosen.name);
@@ -111,7 +112,15 @@ pub(crate) fn ssh_name(choices: &[DbSshChoice], id: &str) -> String {
         return name;
     }
     let scope = if chosen.scope == DbScope::Global { "global" } else { "workspace" };
-    format!("{name} ({scope})")
+    let label = format!("{name} ({scope})");
+    let taken = |other: &DbSshChoice| {
+        let theirs = nfc(&other.name);
+        other.id != id && (theirs == label || theirs == name && other.scope == chosen.scope)
+    };
+    if choices.iter().any(taken) {
+        return format!("{name} ({scope}, {id})");
+    }
+    label
 }
 
 /// What `draft` holds in `field`, in the shape it is saved in. `ssh` are the listed configurations, `None` while they

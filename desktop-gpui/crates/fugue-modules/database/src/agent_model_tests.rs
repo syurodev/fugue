@@ -79,6 +79,12 @@ fn an_ssh_configuration_is_named_by_exactly_one_listed_one() {
     assert_eq!(ssh_name(&two, "s1"), "bastion (global)");
     assert_eq!(ssh_name(&two, "s2"), "bastion (workspace)");
     assert_eq!(ssh_name(&one, "gone"), "gone");
+    // A name that reads like the label of another, and two of one name and scope, are still told apart.
+    let alike = [two[0].clone(), two[1].clone(), choice("s3", "bastion (global)", DbScope::Global)];
+    assert_eq!(ssh_name(&alike, "s1"), "bastion (global, s1)");
+    assert_eq!((ssh_name(&alike, "s2"), ssh_name(&alike, "s3")), ("bastion (workspace)".into(), "bastion (global)".into()));
+    let same = [two[0].clone(), choice("s4", "bastion", DbScope::Global)];
+    assert_ne!(ssh_name(&same, "s1"), ssh_name(&same, "s4"));
     // A global connection takes no configuration of a workspace.
     let mut global = new();
     global.scope = DbScope::Global;
