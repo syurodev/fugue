@@ -7,11 +7,13 @@ use fugue_platform::redact::Secret;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
 use fugue_proto::generated::fugue::uiactions::v1 as pb;
 use fugue_uiactions::{
-    Answer, At, Code, Delivery, Draft, Field, Invalid, Kind, Refusal, Saved, Screen, Status, Target, UiModule, Value, WORKSPACE_LIMIT,
+    Answer, At, Code, Delivery, Draft, Field, Invalid, Kind, Load, Refusal, Saved, Screen, Status, Target, UiEvent, UiModule, Value,
+    WORKSPACE_LIMIT,
 };
 use fugue_vault::Vault;
 use fugue_vendorstore::Session;
 
+use super::rpc::stamped;
 use super::watchers::{Watch, Watchers};
 use super::UiHost;
 use crate::services::served::{Host, Setup, PASSWORD};
@@ -175,6 +177,75 @@ async fn uia_e17_a_lock_forgets_what_waits_and_no_draft_is_published_after_one()
         assert!(f.taken(&watch).is_none(), "{note}");
         f.host.core.vault.unlock(Secret::new(PASSWORD.into())).await.unwrap();
     }
+    f.host.stop().await;
+}
+
+impl Fixture {
+    /// The vault state of the next event that waits, and the one the status gives now.
+    fn stamped(&self, watch: &Watch) -> [(String, u64); 2] {
+        let event = self.taken(watch).unwrap();
+        let event = event.event.as_option().unwrap();
+        let now = self.host.core.vault.snapshot();
+        [(event.vault_incarnation.clone(), event.vault_revision), (now.incarnation, now.revision)]
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_request_is_stamped_before_it_is_read_and_never_by_a_locked_vault() {
+    let f = fixture().await;
+    let vault = f.host.core.vault.clone();
+    let open = vault.snapshot();
+    let waiting = || UiEvent {
+        request_id: "r1".to_owned(),
+        result_id: String::new(),
+        session_id: SESSION.to_owned(),
+        session_label: String::new(),
+        screen: "probe.form",
+        title: "Probe",
+        target: Target::default(),
+        view: None,
+        load: Load::OnClick,
+        opened_by_session: false,
+        expires_at: std::time::UNIX_EPOCH,
+        draft: Vec::new(),
+        action: None,
+    };
+    // A lock while the request is read: the answer keeps the state from before it.
+    let answered = stamped(&vault, || {
+        vault.lock();
+        Some(waiting())
+    })
+    .unwrap();
+    assert_eq!((answered.vault_incarnation, answered.vault_revision), (open.incarnation, open.revision));
+    // The state has moved and the request is still there, as before the guards have run.
+    assert!(stamped(&vault, || Some(waiting())).is_none());
+    f.host.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_event_carries_the_vault_state_it_was_handed_over_in() {
+    let f = fixture().await;
+    let watch = f.watch("w1");
+    let open = || f.ui.service.open(SESSION, "secrets.list", Target::default(), None);
+    let mut seen = Vec::new();
+    // A draft, which is bound to its unlock, and an open, which is not.
+    assert_eq!(f.fill(SESSION, &[("note", text("a"))]).await.unwrap(), Status::Delivered);
+    let [carried, now] = f.stamped(&watch);
+    assert_eq!(carried, now);
+    seen.push(carried);
+    f.host.core.vault.lock();
+    assert_eq!(open().await.unwrap(), Status::Delivered);
+    let [carried, now] = f.stamped(&watch);
+    assert_eq!(carried, now);
+    seen.push(carried);
+    f.host.core.vault.unlock(Secret::new(PASSWORD.into())).await.unwrap();
+    assert_eq!(open().await.unwrap(), Status::Delivered);
+    let [carried, now] = f.stamped(&watch);
+    assert_eq!(carried, now);
+    seen.push(carried);
+    // One incarnation, and each lock and unlock is a state of its own.
+    assert!(!seen[0].0.is_empty() && seen.iter().all(|(incarnation, _)| *incarnation == seen[0].0), "{seen:?}");
+    assert!(seen[0].1 < seen[1].1 && seen[1].1 < seen[2].1, "{seen:?}");
     f.host.stop().await;
 }
 

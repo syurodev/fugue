@@ -24,6 +24,15 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
         })
 }
 
+/// The SSL mode a save takes when the draft names none.
+pub fn default_ssl_mode(host: &str) -> SslMode {
+    if is_loopback_host(host) {
+        SslMode::Disable
+    } else {
+        SslMode::Require
+    }
+}
+
 /// A control character or a format character such as a bidi override.
 pub(crate) fn hidden(c: char) -> bool {
     c.is_control() || get_general_category(c) == GeneralCategory::Format
@@ -57,7 +66,7 @@ pub fn validate_name(name: &str) -> Result<(), Error> {
 }
 
 /// A host name or an address: letters, digits and `. - _ :`, no leading `-`.
-pub(crate) fn validate_host(host: &str) -> Result<(), Error> {
+pub fn validate_host(host: &str) -> Result<(), Error> {
     if host.is_empty() || host.len() > MAX_HOST_BYTES {
         return Err(invalid("host must be 1..253 characters"));
     }
@@ -83,8 +92,36 @@ fn validate_ident(what: &str, text: &str, required: bool) -> Result<(), Error> {
     validate_text(what, text, MAX_IDENT_BYTES, false)
 }
 
+/// The database name of a connection, which may be left empty.
+pub fn validate_database(name: &str) -> Result<(), Error> {
+    validate_ident("database", name, false)
+}
+
+/// The user of a connection.
+pub fn validate_user(user: &str) -> Result<(), Error> {
+    validate_ident("user", user, true)
+}
+
+/// The comment of a connection.
+pub fn validate_comment(comment: &str) -> Result<(), Error> {
+    validate_text("comment", comment, MAX_COMMENT_CHARS, true)
+}
+
+/// A client certificate and its key: both paths or neither.
+pub fn validate_client_pair(cert_path: &str, key_path: &str) -> Result<(), Error> {
+    if cert_path.is_empty() != key_path.is_empty() {
+        return Err(invalid("a client certificate and a client key must be given together"));
+    }
+    Ok(())
+}
+
+/// Whether a connection of this scope may use an SSH configuration of that one.
+pub fn ssh_scope_fits(connection: ScopeKind, config: ScopeKind) -> bool {
+    connection != ScopeKind::Global || config == ScopeKind::Global
+}
+
 /// A certificate or key path: absolute, or starting with `~/`.
-fn validate_path(what: &str, path: &str) -> Result<(), Error> {
+pub fn validate_path(what: &str, path: &str) -> Result<(), Error> {
     if path.is_empty() {
         return Ok(());
     }
@@ -155,13 +192,13 @@ pub(crate) fn normalize(draft: &Draft) -> Result<Connection, Error> {
         0 => engine.default_port(),
         port => u16::try_from(port).map_err(|_| invalid("port must be between 1 and 65535"))?,
     };
-    validate_ident("database", &settings.database, false)?;
-    validate_ident("user", &settings.user, true)?;
+    validate_database(&settings.database)?;
+    validate_user(&settings.user)?;
     settings.env_label = normalize_label(&settings.env_label)?;
     if !valid_color(&settings.color) {
         return Err(invalid("color must be empty or #rrggbb"));
     }
-    validate_text("comment", &settings.comment, MAX_COMMENT_CHARS, true)?;
+    validate_comment(&settings.comment)?;
     validate_list("schema filter", &settings.schema_filter, MAX_FILTER_ENTRIES)?;
     validate_list("sensitive columns", &settings.sensitive_columns, MAX_SENSITIVE_ENTRIES)?;
     // Trim each dot-separated part and drop entries that become empty so legacy blank entries
@@ -176,8 +213,7 @@ pub(crate) fn normalize(draft: &Draft) -> Result<Connection, Error> {
     settings.sensitive_columns.retain(|e| !e.is_empty());
     let scope = validate_scope(draft.scope_kind, &draft.workspace_id)?;
     let ssl_mode = match draft.ssl_mode {
-        SslChoice::Default if is_loopback_host(&settings.host) => SslMode::Disable,
-        SslChoice::Default => SslMode::Require,
+        SslChoice::Default => default_ssl_mode(&settings.host),
         SslChoice::Mode(mode) => mode,
         SslChoice::Unknown => return Err(invalid("ssl mode must be disable, require, verify-ca or verify-full")),
     };
@@ -190,9 +226,7 @@ pub(crate) fn normalize(draft: &Draft) -> Result<Connection, Error> {
         validate_path("ssl ca path", &settings.ssl_ca_path)?;
         validate_path("ssl certificate path", &settings.ssl_cert_path)?;
         validate_path("ssl key path", &settings.ssl_key_path)?;
-        if settings.ssl_cert_path.is_empty() != settings.ssl_key_path.is_empty() {
-            return Err(invalid("a client certificate and a client key must be given together"));
-        }
+        validate_client_pair(&settings.ssl_cert_path, &settings.ssl_key_path)?;
     }
     let auth = draft.auth.ok_or_else(|| invalid("auth must be user_password or none"))?;
     let save_mode = draft.save_mode.ok_or_else(|| invalid("save mode must be FOREVER, UNTIL_RESTART or NEVER"))?;

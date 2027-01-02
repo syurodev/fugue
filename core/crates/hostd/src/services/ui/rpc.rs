@@ -8,7 +8,8 @@ use std::sync::Arc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::uiactions::v1 as pb;
 use fugue_rpc::{BoxEventStream, CallContext, RpcResult, RpcRouter};
-use fugue_uiactions::Target;
+use fugue_uiactions::{Target, UiEvent};
+use fugue_vault::{State, Vault};
 use futures::stream;
 
 use super::{wire, UiHost};
@@ -57,19 +58,33 @@ async fn mute(state: &HostState, ui: &UiHost, ctx: CallContext, req: pb::MuteUIS
     Ok(pb::MuteUISessionResponse::default())
 }
 
+/// What a window gets for a waiting request that `read` finds, stamped with the present state of the
+/// vault; `None` while the vault is not open.
+pub(super) fn stamped(vault: &Vault, read: impl FnOnce() -> Option<UiEvent>) -> Option<pb::UiEvent> {
+    // Before the request is read: a lock between the two leaves the answer with a state that has
+    // passed.
+    let now = vault.snapshot();
+    // A lock moves the state before it clears the requests: one drafted under the old state must not
+    // be answered with the stamp of the new one.
+    if now.state != State::Unlocked {
+        return None;
+    }
+    read().map(|event| wire::message(event, &now))
+}
+
 /// A request that no longer waits, or one of before this start of the host, is not there.
-fn get(state: &HostState, ui: &UiHost, ctx: CallContext, req: pb::GetRequestRequest) -> RpcResult<pb::GetRequestResponse> {
+fn get(state: &HostState, ui: &UiHost, vault: &Vault, ctx: CallContext, req: pb::GetRequestRequest) -> RpcResult<pb::GetRequestResponse> {
     app_only(state, ctx)?;
     let missing = || rpc_error(&Error::new(Code::NotFound, "no request waits under this id"));
     let mut response = pb::GetRequestResponse::default();
-    *response.event.get_or_insert_default() = wire::message(ui.service.asked(&req.request_id).ok_or_else(missing)?);
+    *response.event.get_or_insert_default() = stamped(vault, || ui.service.asked(&req.request_id)).ok_or_else(missing)?;
     Ok(response)
 }
 
 pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, ui: &Arc<UiHost>) -> RpcResult<RpcRouter> {
     let (watch_state, watched) = (Arc::clone(&core.state), Arc::clone(ui));
     let (mute_state, muted) = (Arc::clone(&core.state), Arc::clone(ui));
-    let (get_state, got) = (Arc::clone(&core.state), Arc::clone(ui));
+    let (get_state, got, vault) = (Arc::clone(&core.state), Arc::clone(ui), core.vault.clone());
     router
         .route_server_stream(SERVICE, "Watch", SEND_MAX_BYTES, move |ctx, req: pb::WatchRequest| {
             let (state, ui) = (Arc::clone(&watch_state), Arc::clone(&watched));
@@ -81,8 +96,8 @@ pub(crate) fn routes(router: RpcRouter, core: &Arc<Core>, ui: &Arc<UiHost>) -> R
         })
         .with_message_limit(SERVICE, "MuteUISession", MUTE_MAX_BYTES)?
         .route_unary(SERVICE, "GetRequest", move |ctx, req: pb::GetRequestRequest| {
-            let (state, ui) = (Arc::clone(&get_state), Arc::clone(&got));
-            async move { get(&state, &ui, ctx, req) }
+            let (state, ui, vault) = (Arc::clone(&get_state), Arc::clone(&got), vault.clone());
+            async move { get(&state, &ui, &vault, ctx, req) }
         })
         .with_message_limit(SERVICE, "GetRequest", GET_MAX_BYTES)
 }

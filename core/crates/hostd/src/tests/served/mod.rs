@@ -17,6 +17,7 @@ use fugue_proto::generated::fugue::host::v1 as hostpb;
 use fugue_proto::generated::fugue::interaction::v1 as interactionpb;
 use fugue_proto::generated::fugue::pulls::v1 as pullspb;
 use fugue_proto::generated::fugue::secrets::v1 as secretspb;
+use fugue_proto::generated::fugue::ssh::v1 as sshpb;
 use fugue_proto::generated::fugue::transcript::v1 as transcriptpb;
 use fugue_proto::generated::fugue::vault::v1 as vaultpb;
 use fugue_proto::generated::fugue::vendors::v1 as vendorspb;
@@ -43,6 +44,7 @@ mod attachment_rpc;
 mod callers;
 mod database_agent_tools;
 mod database_rpc;
+mod database_ui;
 mod edges;
 mod marks_rpc;
 mod memory_events;
@@ -127,6 +129,7 @@ calls! {
     lock(vaultpb::LockRequest) -> vaultpb::LockResponse = "/fugue.vault.v1.VaultService/Lock";
     transcript_rows(transcriptpb::TranscriptRowsRequest) -> transcriptpb::TranscriptRowsResponse =
         "/fugue.transcript.v1.TranscriptService/TranscriptRows";
+    save_ssh(sshpb::SaveRequest) -> sshpb::SaveResponse = "/fugue.ssh.v1.SshConfigService/Save";
     put_secret(secretspb::PutSecretRequest) -> secretspb::PutSecretResponse = "/fugue.secrets.v1.SecretService/PutSecret";
     list_secrets(secretspb::ListSecretsRequest) -> secretspb::ListSecretsResponse = "/fugue.secrets.v1.SecretService/ListSecrets";
     delete_secret(secretspb::DeleteSecretRequest) -> secretspb::DeleteSecretResponse = "/fugue.secrets.v1.SecretService/DeleteSecret";

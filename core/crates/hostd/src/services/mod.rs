@@ -49,6 +49,7 @@ pub(crate) fn router(
     let router = RpcRouter::new().with_default_message_limit(crate::REQUEST_MAX_BYTES);
     // The screens an agent may open: one line for each module.
     let ui = core.ui.get_or_init(|| ui::open(core, &core.secrets));
+    ui.register(database::ui_module(&core.database, &core.ssh))?;
     ui.register(ssh::ui_module(&core.ssh))?;
     ui.register(secrets::ui_module())?;
     // What the screens keep for a session goes with it. Set once: one router serves a host.

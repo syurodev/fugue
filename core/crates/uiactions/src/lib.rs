@@ -70,7 +70,7 @@
 //!    [`Found`]: its saved values, [`Load`] and its canonical target, which has the screen's keys
 //!    by the rules of a sent one. Any other target fails the request.
 //! 4. `check`, if the kinds are not enough: call the validators your save uses, never a copy of
-//!    them, and look up [`Kind::Ref`] fields here. A value arrives as [`Value::Int`] for `Int`,
+//!    them, and look up [`Kind::Ref`] fields here, comparing [`normalized`] names. A value arrives as [`Value::Int`] for `Int`,
 //!    [`Value::Bool`] for `Bool`, [`Value::List`] for `List` and [`Value::Text`] for every other
 //!    kind. For a bad entry of a list answer [`Invalid::Field`] with the list's name.
 //! 5. Register in `services/mod.rs`, one line: `ui.register(<module>::ui_module(..))?;`. A module
@@ -110,6 +110,15 @@
 //!
 //! - `UiActionsService.Watch` with the workspace it shows and the screen ids it can draw; an event
 //!   past its expiry is dropped.
+//! - It compares the event's vault incarnation and revision with the status it holds, as the vault
+//!   may have locked since the event was handed over. An empty incarnation is a host without these
+//!   fields: it takes the event. Another incarnation, or the same with a lower revision: it drops
+//!   the event. A higher revision: it reads the status first, then decides. The same pair: it takes
+//!   the event.
+//! - It applies a draft to the saved item as it reads it now, or to an empty form, never over an
+//!   earlier draft: each draft is checked against the saved item alone, so two that are fine apart
+//!   can be wrong together. After the fill it judges again every rule that depends on several
+//!   fields.
 //! - It takes no keyboard focus, and shows whose request it is, with a Dismiss.
 //! - It marks each field the agent filled until the user edits it, and shows invisible characters.
 //! - It asks before it fills a form with unsaved edits, or a saved item with
@@ -279,6 +288,7 @@ pub use registry::{ModuleScreens, Registry};
 pub use reply::{Code, Refusal, Status};
 pub use requests::{End, RequestState, Wait};
 pub use results::{Mark, NewResult, Results};
+pub use rules::normalized;
 pub use screen::{Field, Kind, Role, Screen, TargetKey};
 pub use service::Service;
 pub use start::{Done, Running, Started};

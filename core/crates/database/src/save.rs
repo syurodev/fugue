@@ -16,11 +16,11 @@ use fugue_storage::{db_error, erase_log};
 use fugue_vault::Snapshot;
 
 use crate::memory::Slot;
-use crate::model::{Auth, Connection, SaveInput, SaveMode, ScopeKind, MAX_CONNECTIONS, MAX_SECRET_BYTES};
+use crate::model::{Auth, Connection, SaveInput, SaveMode, MAX_CONNECTIONS, MAX_SECRET_BYTES};
 use crate::records::{self, commit_under, Body};
 use crate::service::{locked, Database, SshConfigs};
 use crate::time::{from_millis, millis};
-use crate::validate::{invalid, normalize};
+use crate::validate::{invalid, normalize, ssh_scope_fits};
 
 const SECRET_NOTE: &str = "Used by a database connection";
 
@@ -126,7 +126,7 @@ pub(crate) fn check_ssh(ssh: Option<&dyn SshConfigs>, conn: &Sqlite, c: &Connect
         Err(e) if e.code() == Code::FailedPrecondition => return Err(locked()),
         Err(e) => return Err(Error::new(e.code(), "check ssh configuration failed")),
     };
-    if c.scope.kind == ScopeKind::Global && scope.kind != ScopeKind::Global {
+    if !ssh_scope_fits(c.scope.kind, scope.kind) {
         return Err(invalid("a global connection may use only a global ssh configuration"));
     }
     Ok(())

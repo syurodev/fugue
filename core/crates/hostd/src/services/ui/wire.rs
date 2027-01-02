@@ -4,10 +4,11 @@ use std::time::UNIX_EPOCH;
 
 use fugue_proto::generated::fugue::uiactions::v1 as pb;
 use fugue_uiactions::{AskedAction, Effect, Field, Kind, Load, Role, UiEvent, Value};
+use fugue_vault::Snapshot;
 
-pub(super) fn event(event: UiEvent) -> pb::WatchResponse {
+pub(super) fn event(event: UiEvent, vault: &Snapshot) -> pb::WatchResponse {
     let mut response = pb::WatchResponse::default();
-    *response.event.get_or_insert_default() = message(event);
+    *response.event.get_or_insert_default() = message(event, vault);
     response
 }
 
@@ -26,7 +27,8 @@ fn action(action: AskedAction) -> pb::UiAction {
     }
 }
 
-pub(super) fn message(event: UiEvent) -> pb::UiEvent {
+/// `vault` is the state the event is handed over in: the app drops it once that has passed.
+pub(super) fn message(event: UiEvent, vault: &Snapshot) -> pb::UiEvent {
     let mut wire = pb::UiEvent {
         request_id: event.request_id,
         result_id: event.result_id,
@@ -36,6 +38,8 @@ pub(super) fn message(event: UiEvent) -> pb::UiEvent {
         title: event.title.to_owned(),
         view: event.view.unwrap_or_default().to_owned(),
         opened_by_session: event.opened_by_session,
+        vault_incarnation: vault.incarnation.clone(),
+        vault_revision: vault.revision,
         ..Default::default()
     };
     wire.load = match event.load {

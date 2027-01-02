@@ -96,6 +96,12 @@ async fn a_jump_is_one_visible_configuration_without_a_jump_of_its_own() {
     for name in ["missing", "hidden", "through", "twice"] {
         assert_eq!(refused(&f, &[("proxy_jump", text(name))], &none).await, Some("proxy_jump"), "{name}");
     }
+    // A name is compared in the form a sent value has; two that look the same are ambiguous.
+    f.save(draft("cafe\u{301}")).await.unwrap();
+    let composed = [("proxy_jump", text("caf\u{e9}"))];
+    assert_eq!(refused(&f, &composed, &none).await, None);
+    f.save(draft("caf\u{e9}")).await.unwrap();
+    assert_eq!(refused(&f, &composed, &none).await, Some("proxy_jump"));
     f.vault.lock();
     let locked = ui_module(&f.ssh).check(at(WORKSPACE), &fields(&[("proxy_jump", text("jump"))]), &none).await;
     assert!(matches!(locked, Err(Invalid::Failed(_))));

@@ -5,7 +5,9 @@
 use std::sync::Arc;
 
 use fugue_platform::errcode::{Code, Error};
-use fugue_uiactions::{Answer, At, Draft, Field, Found, Invalid, Kind, Load, Role, Saved, Screen, Target, TargetError, UiModule, Value};
+use fugue_uiactions::{
+    normalized, Answer, At, Draft, Field, Found, Invalid, Kind, Load, Role, Saved, Screen, Target, TargetError, UiModule, Value,
+};
 
 use super::model::{
     validate_host, validate_key_path, validate_name, validate_user, Config, ScopeKind, MAX_HOST_BYTES, MAX_KEY_PATH_BYTES, MAX_NAME_CHARS,
@@ -85,7 +87,8 @@ impl SshScreens {
         let Listing::Full(configs) = self.0.list(workspace.to_owned()).await.map_err(Invalid::Failed)? else {
             return Err(Invalid::Failed(Error::new(Code::FailedPrecondition, "vault is locked")));
         };
-        let mut named = configs.iter().filter(|config| config.name == name);
+        let name = normalized(name);
+        let mut named = configs.iter().filter(|config| normalized(&config.name) == name);
         match (named.next(), named.next()) {
             (Some(jump), None) if jump.proxy_jump_id.is_empty() => Ok(()),
             _ => Err(Invalid::Field("proxy_jump")),
