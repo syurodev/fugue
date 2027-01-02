@@ -1,26 +1,51 @@
-//! Linear, zero-regex masking for URL credentials (`://userinfo@`, skipping ordinary path/query/
-//! fragment/JSON `@` characters) and `password=` / `passwd=` / `pwd=` query or key=value pairs.
+//! Linear, zero-regex masking for URL credentials (`://userinfo@`) and `password=` / `passwd=` /
+//! `pwd=` query or key=value pairs.
+//!
+//! Known and accepted for URL userinfo: an unencoded `/` inside a user or token, and a password
+//! consisting solely of ASCII digits followed by `/`, stay unmasked.
 
 fn is_url_span_end(b: u8) -> bool {
     b.is_ascii_whitespace() || b.is_ascii_control()
 }
 
-/// Returns true if `bytes[start..at_pos]` should be masked as URL userinfo:
-/// if any of `/ ? # " '` appears before the last `@`, mask only when a `:` appears before the
-/// first such delimiter and the slice between that `:` and the delimiter is not all ASCII digits.
-fn should_mask_userinfo(userinfo: &[u8]) -> bool {
-    let Some(first_delim) = userinfo.iter().position(|b| matches!(b, b'/' | b'?' | b'#' | b'"' | b'\'')) else {
-        return true;
-    };
-    let Some(colon) = userinfo[..first_delim].iter().position(|&b| b == b':') else {
-        return false;
-    };
-    let between = &userinfo[colon + 1..first_delim];
-    between.is_empty() || !between.iter().all(u8::is_ascii_digit)
+fn find_userinfo_delim(span: &[u8]) -> Option<usize> {
+    for (k, &b) in span.iter().enumerate() {
+        if matches!(b, b'/' | b'?' | b'#' | b'"') {
+            return Some(k);
+        }
+        if b == b'\'' {
+            let between_alnum = k > 0 && k + 1 < span.len() && span[k - 1].is_ascii_alphanumeric() && span[k + 1].is_ascii_alphanumeric();
+            if !between_alnum {
+                return Some(k);
+            }
+        }
+    }
+    None
 }
 
-/// Replaces `://userinfo@` linearly up to the last `@` in the non-whitespace span after `://`,
-/// leaving ordinary URL paths, queries, fragments, and adjacent JSON emails intact.
+/// Returns the relative offset of `@` in `span` to mask up to, or `None` to leave `span` intact.
+fn url_userinfo_at(span: &[u8]) -> Option<usize> {
+    let d = find_userinfo_delim(span);
+    let head = match d {
+        Some(d_pos) => &span[..d_pos],
+        None => span,
+    };
+    if let Some(at_pos) = head.iter().rposition(|&b| b == b'@') {
+        return (at_pos > 0).then_some(at_pos);
+    }
+    let d_pos = d?;
+    let colon_search_start = if head.starts_with(b"[") { head.iter().position(|&b| b == b']').map(|p| p + 1)? } else { 0 };
+    let colon_rel = head[colon_search_start..].iter().position(|&b| b == b':')?;
+    let between = &head[colon_search_start + colon_rel + 1..d_pos];
+    let all_digits = !between.is_empty() && between.iter().all(u8::is_ascii_digit);
+    if all_digits {
+        return None;
+    }
+    span.iter().rposition(|&b| b == b'@').filter(|&p| p > 0)
+}
+
+/// Replaces `://userinfo@` linearly according to `url_userinfo_at`, leaving ordinary URL paths,
+/// queries, fragments, ports, and adjacent JSON emails intact.
 pub(super) fn mask_url_credentials(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::new();
@@ -30,29 +55,25 @@ pub(super) fn mask_url_credentials(text: &str) -> String {
         if &bytes[i..i + 3] == b"://" {
             let start = i + 3;
             let mut j = start;
-            let mut last_at = None;
             while j < bytes.len() && !is_url_span_end(bytes[j]) {
-                // Stop before a second `://` in the same span so unrelated URLs stay separate.
                 if j > start && j + 3 <= bytes.len() && &bytes[j..j + 3] == b"://" {
                     break;
                 }
-                if bytes[j] == b'@' {
-                    last_at = Some(j);
-                }
                 j += 1;
             }
-            if let Some(at_pos) = last_at {
-                if at_pos > start && should_mask_userinfo(&bytes[start..at_pos]) {
-                    if out.is_empty() {
-                        out.reserve(text.len());
-                    }
-                    out.push_str(&text[last..start]);
-                    out.push_str("[secret:url-credentials]@");
-                    last = at_pos + 1;
-                    i = at_pos + 1;
-                    continue;
+            if let Some(at_rel) = url_userinfo_at(&bytes[start..j]) {
+                let at_pos = start + at_rel;
+                if out.is_empty() {
+                    out.reserve(text.len());
                 }
+                out.push_str(&text[last..start]);
+                out.push_str("[secret:url-credentials]@");
+                last = at_pos + 1;
+                i = at_pos + 1;
+                continue;
             }
+            i = j;
+            continue;
         }
         i += 1;
     }
@@ -75,12 +96,18 @@ fn match_pw_key(bytes: &[u8], i: usize) -> Option<usize> {
     None
 }
 
-fn in_url_query(bytes: &[u8], i: usize) -> bool {
-    let mut tok_start = i;
-    while tok_start > 0 && !is_url_span_end(bytes[tok_start - 1]) {
-        tok_start -= 1;
+fn is_empty_after(bytes: &[u8], pos: usize) -> bool {
+    bytes.get(pos).is_none_or(|&b| is_url_span_end(b) || matches!(b, b')' | b',' | b';' | b'&' | b':'))
+}
+
+fn advance_qmark(bytes: &[u8], from: usize, to: usize, seen_qmark: &mut bool) {
+    for &b in &bytes[from..to] {
+        if is_url_span_end(b) {
+            *seen_qmark = false;
+        } else if b == b'?' {
+            *seen_qmark = true;
+        }
     }
-    bytes[tok_start..i].contains(&b'?')
 }
 
 fn scan_doubled_single(bytes: &[u8], start: usize) -> usize {
@@ -100,10 +127,11 @@ fn scan_doubled_single(bytes: &[u8], start: usize) -> usize {
 fn scan_escaped_double(bytes: &[u8], start: usize) -> usize {
     let mut i = start;
     while i < bytes.len() {
-        if bytes.get(i..i + 2) == Some(b"\\\\") {
+        if bytes.get(i..i + 2) == Some(b"\\\\") || bytes.get(i..i + 2) == Some(b"\\\"") {
+            if bytes.get(i..i + 2) == Some(b"\\\"") {
+                return i + 2;
+            }
             i += 2;
-        } else if bytes.get(i..i + 2) == Some(b"\\\"") {
-            return i + 2;
         } else {
             i += 1;
         }
@@ -129,7 +157,7 @@ fn scan_unquoted_value(bytes: &[u8], start: usize, url_query: bool) -> usize {
     let mut i = start;
     while i < bytes.len() {
         let b = bytes[i];
-        if is_url_span_end(b) || (url_query && matches!(b, b'&' | b'#')) {
+        if is_url_span_end(b) || (url_query && matches!(b, b'&' | b'#' | b'"')) {
             break;
         }
         i += 1;
@@ -137,27 +165,44 @@ fn scan_unquoted_value(bytes: &[u8], start: usize, url_query: bool) -> usize {
     i
 }
 
-fn scan_pw_value(bytes: &[u8], val_start: usize, url_query: bool) -> usize {
+enum PwVal {
+    Empty(usize),
+    Masked(usize),
+}
+
+fn scan_pw_value(bytes: &[u8], val_start: usize, url_query: bool) -> PwVal {
+    if bytes.get(val_start..val_start + 3) == Some(b"'''") {
+        return PwVal::Masked(scan_quoted_value(bytes, b'\'', val_start + 1));
+    }
     if bytes.get(val_start..val_start + 2) == Some(b"''") {
-        scan_doubled_single(bytes, val_start + 2)
-    } else if bytes.get(val_start..val_start + 2) == Some(b"\\\"") {
-        scan_escaped_double(bytes, val_start + 2)
-    } else {
-        match bytes.get(val_start).copied() {
-            Some(q @ (b'\'' | b'"')) => scan_quoted_value(bytes, q, val_start + 1),
-            Some(_) => scan_unquoted_value(bytes, val_start, url_query),
-            None => val_start,
-        }
+        return if is_empty_after(bytes, val_start + 2) {
+            PwVal::Empty(val_start + 2)
+        } else {
+            PwVal::Masked(scan_doubled_single(bytes, val_start + 2))
+        };
+    }
+    if bytes.get(val_start..val_start + 4) == Some(br#"\"\""#) && is_empty_after(bytes, val_start + 4) {
+        return PwVal::Empty(val_start + 4);
+    }
+    if bytes.get(val_start..val_start + 2) == Some(br#"\""#) {
+        return PwVal::Masked(scan_escaped_double(bytes, val_start + 2));
+    }
+    match bytes.get(val_start).copied() {
+        Some(q @ (b'\'' | b'"')) => PwVal::Masked(scan_quoted_value(bytes, q, val_start + 1)),
+        Some(_) => PwVal::Masked(scan_unquoted_value(bytes, val_start, url_query)),
+        None => PwVal::Empty(val_start),
     }
 }
 
-/// Masks values assigned to `password=`, `passwd=`, or `pwd=` (case-insensitive) in URL query
-/// strings (ending at `&`/`#`/whitespace) and `key=value` strings (ending at whitespace only).
+/// Masks values assigned to `password=`, `passwd=`, or `pwd=` (case-insensitive) in a single
+/// linear pass: URL queries stop unquoted values at `&`/`#`/`"`/whitespace; key=value strings
+/// stop at whitespace only; empty `''` / `\"\"` stay unchanged.
 pub(super) fn mask_password_kv(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::new();
     let mut last = 0usize;
     let mut i = 0usize;
+    let mut seen_qmark = false;
     while i < bytes.len() {
         if let Some(after_key) = match_pw_key(bytes, i) {
             let mut j = after_key;
@@ -170,19 +215,28 @@ pub(super) fn mask_password_kv(text: &str) -> String {
                     j += 1;
                 }
                 let val_start = j;
-                let val_end = scan_pw_value(bytes, val_start, in_url_query(bytes, i));
-                if val_end > val_start && &text[val_start..val_end] != "[secret:password]" {
-                    if out.is_empty() {
-                        out.reserve(text.len());
+                match scan_pw_value(bytes, val_start, seen_qmark) {
+                    PwVal::Empty(end) => {
+                        advance_qmark(bytes, i, end, &mut seen_qmark);
+                        i = end;
+                        continue;
                     }
-                    out.push_str(&text[last..val_start]);
-                    out.push_str("[secret:password]");
-                    last = val_end;
-                    i = val_end;
-                    continue;
+                    PwVal::Masked(val_end) if val_end > val_start && &text[val_start..val_end] != "[secret:password]" => {
+                        if out.is_empty() {
+                            out.reserve(text.len());
+                        }
+                        out.push_str(&text[last..val_start]);
+                        out.push_str("[secret:password]");
+                        advance_qmark(bytes, i, val_end, &mut seen_qmark);
+                        last = val_end;
+                        i = val_end;
+                        continue;
+                    }
+                    PwVal::Masked(_) => {}
                 }
             }
         }
+        advance_qmark(bytes, i, i + 1, &mut seen_qmark);
         i += 1;
     }
     if out.is_empty() {

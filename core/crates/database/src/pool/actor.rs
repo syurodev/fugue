@@ -198,7 +198,7 @@ impl Actor {
             return;
         };
         entry.handle = Some(Arc::clone(&handle));
-        pools.register_live_handle(conn_id, Arc::clone(&handle));
+        pools.register_live_handle(conn_id, &handle);
         let waiters = std::mem::take(&mut entry.waiters);
         for w in waiters {
             Self::grant(entry, &tx, conn_id.to_owned(), Arc::clone(&handle), w);

@@ -54,6 +54,10 @@ async fn agent_test_peeks_never_save_password_and_falls_back_to_open_pool() {
     assert_eq!(q.rows.len(), 1);
 
     // No second provide_secret: agent_test MUST fall back to the live open pool's password.
+    assert!(f.db.pools.open_password(&c).is_some(), "live pool must expose its password for matching endpoint");
+    let mut wrong_ep = c.clone();
+    wrong_ep.port = srv.addr.port().wrapping_add(1).max(1);
+    assert!(f.db.pools.open_password(&wrong_ep).is_none(), "open_password must refuse a mismatched endpoint");
     let t2 = f.db.agent_test(&c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
     assert!(t2.ok, "agent_test with open pool must use pool password: {:?}", t2.steps);
 
@@ -63,6 +67,13 @@ async fn agent_test_peeks_never_save_password_and_falls_back_to_open_pool() {
     f.db.save(SaveInput { draft: moved, ..Default::default() }).await.unwrap();
     let t3 = f.db.agent_test(&c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
     assert!(!t3.ok && t3.steps[0].error_code == Some(Code::DatabasePasswordRequired), "{:?}", t3.steps);
+
+    // Item 1: shutting down with a live pool must not deadlock on Weak<PoolHandle> cleanup.
+    let srv_close = start_fake(FakeCfg::default()).await;
+    let cc = f.save(conn_draft("live-close", srv_close.addr.port(), "dev", vec![]), "").await.unwrap();
+    let lease = f.db.acquire(&cc.id, WS).await.unwrap();
+    drop(lease);
+    assert!(tokio::time::timeout(Duration::from_secs(5), f.db.close()).await.is_ok(), "shutdown with live pool deadlocked");
 }
 
 #[tokio::test]

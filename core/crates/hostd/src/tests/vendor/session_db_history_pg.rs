@@ -192,15 +192,18 @@ async fn later_drop_guard_history_closed_recheck_and_resume_live_check() {
         lims.history_denied();
         lims.history_denied();
     }));
-    let closed = rig2.served.tools.call_tool(ctx2, rig2.call_req("all")).await.unwrap();
+    let closed =
+        tokio::time::timeout(Duration::from_secs(5), rig2.served.tools.call_tool(ctx2, rig2.call_req("all"))).await.unwrap().unwrap();
     assert!(closed.is_error && closed.text.contains("last full history reads"), "{}", closed.text);
     assert!(rig2.served.approvals.pending().is_empty());
     // 29 more `own` calls must succeed (total 30 including the refused `all` call).
     for i in 0..29 {
-        let r = rig2.served.tools.call_tool(ctx2, rig2.call_req("own")).await.unwrap();
+        let r =
+            tokio::time::timeout(Duration::from_secs(5), rig2.served.tools.call_tool(ctx2, rig2.call_req("own"))).await.unwrap().unwrap();
         assert!(!r.is_error, "call {i} should pass rate limit: {}", r.text);
     }
-    let limited = rig2.served.tools.call_tool(ctx2, rig2.call_req("own")).await.unwrap();
+    let limited =
+        tokio::time::timeout(Duration::from_secs(5), rig2.served.tools.call_tool(ctx2, rig2.call_req("own"))).await.unwrap().unwrap();
     assert!(limited.is_error && limited.text.contains("30 database calls"), "{}", limited.text);
     rig2.stop().await;
 

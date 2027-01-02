@@ -251,22 +251,43 @@ fn plan_json_walker_enforces_operator_allow_list() {
 fn mask_url_credentials_and_password_kv_table() {
     use crate::agent::mask_agent_text;
     let cases = [
-        // Ordinary URLs and compact JSON must stay unchanged (Item 1).
+        // Unchanged URLs, ports, paths, queries, SQL strings, and compact JSON (Item 2).
         ("https://medium.com/@alice", "https://medium.com/@alice"),
-        ("https://medium.com:443/@alice", "https://medium.com:443/@alice"),
         ("https://unpkg.com/@types/node", "https://unpkg.com/@types/node"),
-        ("https://maps.example.com/@37.7,-122.4", "https://maps.example.com/@37.7,-122.4"),
-        ("https://example.com/?to=a@b.com", "https://example.com/?to=a@b.com"),
+        ("https://maps.google.com/maps/@10.7,106.6,15z", "https://maps.google.com/maps/@10.7,106.6,15z"),
+        ("https://x.com?to=a@b.com", "https://x.com?to=a@b.com"),
         ("{\"u\":\"https://x.com\",\"e\":\"a@b.com\"}", "{\"u\":\"https://x.com\",\"e\":\"a@b.com\"}"),
+        ("{\"u\":\"http://x.com:80\",\"e\":\"a@b.com\"}", "{\"u\":\"http://x.com:80\",\"e\":\"a@b.com\"}"),
+        ("http://host:8080/p@q", "http://host:8080/p@q"),
+        ("http://[::1]:8080/p@q", "http://[::1]:8080/p@q"),
+        ("'https://x.com','a@b.com'", "'https://x.com','a@b.com'"),
+        ("'https://x.com'||'a@b.com'", "'https://x.com'||'a@b.com'"),
         ("postgres://db.local/app", "postgres://db.local/app"),
-        // Real URL credentials must be masked up to the last `@` (Item 1).
-        ("postgres://u:pa/ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
-        ("postgres://u:pa'ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
-        ("postgres://u:pa\"ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
-        ("postgres://u:p/a?ss#w@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
-        ("postgres://u:p@ss@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
-        ("postgres://tokenonly@db.local/app", "postgres://[secret:url-credentials]@db.local/app"),
-        // password= values in URL queries vs key=value strings and doubled quotes (Item 4).
+        // Masked URL credentials (Item 2).
+        ("postgres://u:pa/ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:pa'ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:p/a?ss#w@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:p@ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://u:pa\"ss@h", "postgres://[secret:url-credentials]@h"),
+        ("postgres://token@host", "postgres://[secret:url-credentials]@host"),
+        ("postgres://o'brien:pw@h", "postgres://[secret:url-credentials]@h"),
+        ("redis://:pw/x@h", "redis://[secret:url-credentials]@h"),
+        ("postgres://u:pw@[::1]:5432/db", "postgres://[secret:url-credentials]@[::1]:5432/db"),
+        ("git+https://tok@gitlab.local/g/r@main", "git+https://[secret:url-credentials]@gitlab.local/g/r@main"),
+        (
+            "{\"dsn\":\"https://key@sentry.local/1\",\"email\":\"a@b.com\"}",
+            "{\"dsn\":\"https://[secret:url-credentials]@sentry.local/1\",\"email\":\"a@b.com\"}",
+        ),
+        ("https://tok@github.com/org/repo.git@v1.0", "https://[secret:url-credentials]@github.com/org/repo.git@v1.0"),
+        ("https://tok@h/cb?email=a@b.com", "https://[secret:url-credentials]@h/cb?email=a@b.com"),
+        // password= values: empty, SQL conninfo, triple-quote, URL quote stop (Item 3).
+        ("host=db password='' dbname=app", "host=db password='' dbname=app"),
+        ("WHERE password = '' AND active ORDER BY id", "WHERE password = '' AND active ORDER BY id"),
+        (r#"host=db password=\"\" dbname=app"#, r#"host=db password=\"\" dbname=app"#),
+        ("host=db password='''a'' b' tail", "host=db password=[secret:password] tail"),
+        ("host=db password=''dbl_q'' dbname=app", "host=db password=[secret:password] dbname=app"),
+        (r#"host=db PASSWD=\"esc_q\" dbname=app"#, "host=db PASSWD=[secret:password] dbname=app"),
+        (r#"{"url":"https://h/?password=abc","user":"bob"}"#, r#"{"url":"https://h/?password=[secret:password]","user":"bob"}"#),
         (
             "postgres://db.local/app?sslmode=require&password=q,v;a)l&user=a",
             "postgres://db.local/app?sslmode=require&password=[secret:password]&user=a",
@@ -274,13 +295,21 @@ fn mask_url_credentials_and_password_kv_table() {
         ("postgres://db.local/app?password=hash,val#frag", "postgres://db.local/app?password=[secret:password]#frag"),
         ("host=db password=kv,v;a)l dbname=app", "host=db password=[secret:password] dbname=app"),
         ("host=db password='quoted''val' dbname=app", "host=db password=[secret:password] dbname=app"),
-        ("host=db password=''dbl_q'' dbname=app", "host=db password=[secret:password] dbname=app"),
-        (r#"host=db PASSWD=\"esc_q\" dbname=app"#, "host=db PASSWD=[secret:password] dbname=app"),
         ("Server=db;Pwd=semi_val;Database=app", "Server=db;Pwd=[secret:password]"),
     ];
     for (input, expected) in cases {
         assert_eq!(mask_agent_text(input, None), expected, "input={input}");
     }
+
+    // Item 4: 256 KiB of `?pwd=&` stays linear (no quadratic rescan).
+    let mut big = String::with_capacity(256 * 1024 + 16);
+    big.push_str("https://h/?");
+    while big.len() < 256 * 1024 {
+        big.push_str("pwd=&");
+    }
+    let start = std::time::Instant::now();
+    let _ = mask_agent_text(&big, None);
+    assert!(start.elapsed() < std::time::Duration::from_secs(2), "256 KiB masking took {:?}", start.elapsed());
 }
 
 #[test]

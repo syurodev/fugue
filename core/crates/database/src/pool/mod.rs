@@ -9,7 +9,7 @@ mod handle;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use fugue_platform::errcode::{Code, Error};
@@ -38,7 +38,7 @@ struct PoolsSync {
     epoch_cancel: CancellationToken,
     tx: Option<mpsc::UnboundedSender<ActorMsg>>,
     held_passwords: HashMap<(String, u64), Secret<Vec<u8>>>,
-    live_handles: HashMap<String, Arc<PoolHandle>>,
+    live_handles: HashMap<String, (u64, Weak<PoolHandle>)>,
 }
 
 /// Manages all per-connection pools for a [`Database`].
@@ -153,29 +153,30 @@ impl Pools {
         self.sync.lock().unwrap_or_else(PoisonError::into_inner).held_passwords.values().take(limit).cloned().collect()
     }
 
-    pub(crate) fn register_live_handle(&self, conn_id: &str, handle: Arc<PoolHandle>) {
+    pub(crate) fn register_live_handle(&self, conn_id: &str, handle: &Arc<PoolHandle>) {
         let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
         if !sync.closed && !handle.is_cancelled() {
-            sync.live_handles.insert(conn_id.to_owned(), handle);
+            sync.live_handles.insert(conn_id.to_owned(), (handle.gen(), Arc::downgrade(handle)));
         }
     }
 
     pub(crate) fn unregister_live_handle(&self, conn_id: &str, gen: u64) {
         let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-        if sync.live_handles.get(conn_id).is_some_and(|h| h.gen() == gen) {
+        if sync.live_handles.get(conn_id).is_some_and(|(g, _)| *g == gen) {
             sync.live_handles.remove(conn_id);
         }
     }
 
     /// Returns the password held by a live pool whose record matches `c`'s endpoint.
     pub(crate) fn open_password(&self, c: &Connection) -> Option<Zeroizing<Vec<u8>>> {
-        let handle = {
+        let weak = {
             let sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
             if sync.closed {
                 return None;
             }
-            sync.live_handles.get(&c.id).cloned()?
+            sync.live_handles.get(&c.id).map(|(_, w)| Weak::clone(w))?
         };
+        let handle = weak.upgrade()?;
         if handle.is_cancelled() || !same_endpoint(handle.conn(), c) || !same_endpoint(c, handle.conn()) {
             return None;
         }
