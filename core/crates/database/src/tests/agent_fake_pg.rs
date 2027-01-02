@@ -27,6 +27,8 @@ mod b2_cases;
 mod b_cases;
 #[path = "agent_fake_pg_cases.rs"]
 mod cases;
+#[path = "agent_fake_pg_debt.rs"]
+mod debt_cases;
 #[path = "agent_fake_pg_wire.rs"]
 mod wire;
 

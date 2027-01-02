@@ -268,6 +268,57 @@ async fn history_rechecks_connection_and_vault_after_read() {
 }
 
 #[test]
+fn format_schemas_caps_warnings_to_quarter_of_max_bytes() {
+    let schemas: Vec<SchemaInfo> = (0..10)
+        .map(|i| {
+            let name = format!("public_{i:02}");
+            let mut s = SchemaInfo::default();
+            s.name = Ident { name: name.clone(), display: name };
+            s.accessible = true;
+            s
+        })
+        .collect();
+    let warnings: Vec<Warning> = (0..400)
+        .map(|i| Warning { code: "catalog_warning".to_owned(), schema: format!("schema_{i:04}"), object: format!("object_{i:04}") })
+        .collect();
+    let max_bytes = 32 * 1024;
+    let res =
+        AgentSchemaResult { data: AgentSchemaData::Schemas(SchemaList { schemas, warnings, database: "app".to_owned() }), role_note: None };
+    let (txt, val) = format_schema(res, "", max_bytes);
+    assert!(txt.len() <= max_bytes, "len={}", txt.len());
+    let kept_warnings = val["data"]["warnings"].as_array().unwrap();
+    let warn_bytes = serde_json::to_vec(kept_warnings).unwrap().len();
+    assert!(warn_bytes <= max_bytes / 4, "warn_bytes={warn_bytes} > {}", max_bytes / 4);
+    assert!(kept_warnings.len() < 400, "expected warnings to be capped, got {}", kept_warnings.len());
+    assert_eq!(val["data"]["schemas"].as_array().unwrap().len(), 10);
+    assert_eq!(val["data"]["truncated"], json!(true));
+    assert!(!val["data"]["note"].as_str().unwrap_or("").is_empty(), "expected truncation note: {val}");
+}
+
+#[tokio::test]
+async fn audit_refusal_only_writes_audit_without_charging_rate_limit() {
+    let r = rig("audit-only").await;
+    let c = caller("sess-audit-only", "w1", "");
+    for _ in 0..35 {
+        r.tools.audit_refusal_only(&c, DB_HISTORY_TOOL, Code::DatabaseAgentRefused);
+    }
+    let content = std::fs::read_to_string(r.logger.path()).unwrap();
+    let lines: Vec<&str> = content.lines().filter(|l| l.contains("audit=database_agent")).collect();
+    assert_eq!(lines.len(), 35, "expected 35 audit lines: {content}");
+    for line in &lines {
+        assert!(
+            line.contains("session_id=sess-audit-only")
+                && line.contains("tool=fugue_db_history")
+                && line.contains("result=database.agent_refused"),
+            "{line}"
+        );
+    }
+
+    let res = r.tools.call(&c, "fugue_db_connections", b"{}", CancellationToken::new()).await;
+    assert_ne!(res.result_code, Code::DatabaseAgentRateLimited.as_str(), "audit_refusal_only must not charge rate limit: {res:?}");
+}
+
+#[test]
 fn visible_control_bidi_escapes_additional_format_and_tag_chars() {
     let cases = [
         ("\u{061C}", "\\u{061C}"),

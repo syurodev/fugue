@@ -81,17 +81,16 @@ pub struct Database {
     /// Runs once inside `open_pool`, after `secret()` and before `connect_once`.
     #[cfg(test)]
     pub(crate) pool_open_hook: tokio::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// Per-instance holds pausing a save between commit and session/pool close.
+    #[cfg(test)]
+    pub(crate) save_pool_close_holds: crate::save::SaveHoldMap,
 }
 
 impl Database {
     /// Registers the vault lock guard, which drops the secrets held in memory.
     pub fn new(parts: Parts) -> Arc<Self> {
-        let memory = Arc::new(Memory::default());
-        let running_tests = Arc::new(RunningTests::default());
-        let pools = Pools::new();
-        let sessions = Sessions::new();
-        let catalog = Arc::new(CatalogCache::default());
-        let agent_slots = Arc::new(tokio::sync::Semaphore::new(crate::agent::AGENT_MAX_CONCURRENT));
+        let (memory, running_tests, pools) = (Arc::new(Memory::default()), Arc::new(RunningTests::default()), Pools::new());
+        let (sessions, catalog) = (Sessions::new(), Arc::new(CatalogCache::default()));
         let (guarded, cancelling, closing_pools, closing_sessions, closing_catalog) =
             (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools), Arc::clone(&sessions), Arc::clone(&catalog));
         let guard = parts.vault.register_lock_guard(move |snapshot| {
@@ -103,23 +102,24 @@ impl Database {
                 closing_pools.on_vault_lock();
             }
         });
-        let (writes, tasks, purger) = (tokio::sync::Mutex::default(), TaskTracker::new(), Purger::default());
         Arc::new(Self {
             parts,
             memory,
-            writes,
-            tasks,
+            writes: tokio::sync::Mutex::default(),
+            tasks: TaskTracker::new(),
             running_tests,
             pools,
             sessions,
             catalog,
-            agent_slots,
-            purger,
+            agent_slots: Arc::new(tokio::sync::Semaphore::new(crate::agent::AGENT_MAX_CONCURRENT)),
+            purger: Purger::default(),
             guard,
             #[cfg(test)]
             admitted: std::sync::Mutex::default(),
             #[cfg(test)]
             pool_open_hook: tokio::sync::Mutex::default(),
+            #[cfg(test)]
+            save_pool_close_holds: std::sync::Mutex::default(),
         })
     }
 

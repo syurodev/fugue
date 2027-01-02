@@ -162,10 +162,7 @@ impl SessionTools {
             let mut drop_guard = LaterDropGuard { group: &group, caller: &binding, tool, arguments: &later.arguments, active: true };
             later.ready.await;
             // The session may have ended meanwhile.
-            if let Err(err) = self.tool_caller(ctx) {
-                group.on_refused(&binding, tool, Code::PermissionDenied).await;
-                return Err(err);
-            }
+            self.tool_caller(ctx)?;
             // As after a card: never refused for want of room in the queue.
             let slot = limits.slot_after_card().await?;
             drop_guard.active = false;

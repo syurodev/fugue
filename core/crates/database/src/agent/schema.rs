@@ -12,7 +12,7 @@ use fugue_platform::errcode::{Code, Error};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::exec::{finish_conn, refuse_if_cancelled};
+use super::exec::{ensure_conn_unchanged, finish_conn, refuse_if_cancelled};
 use super::policy::{
     refuse, AgentLimits, AGENT_CLOSE_TIMEOUT, REFUSE_CONN_CHANGED, REFUSE_LOCKED_OR_ENDED, REFUSE_MYSQL, REFUSE_UNTRUSTED,
 };
@@ -127,7 +127,7 @@ async fn run_schema_on_lease(
     req: &AgentSchemaReq<'_>,
     op_cancel: &CancellationToken,
     active_role: &Mutex<Option<ActiveRoleBackend>>,
-) -> Result<(AgentSchemaData, Option<String>), Error> {
+) -> Result<(AgentSchemaData, Option<String>, Connection), Error> {
     let conn = lease.handle().conn().clone();
     if conn.engine != Engine::Postgres {
         return Err(refuse(REFUSE_MYSQL));
@@ -168,7 +168,7 @@ async fn run_schema_on_lease(
         }
         (None, Some(_)) => unreachable!(),
     };
-    Ok((data, role_note))
+    Ok((data, role_note, conn))
 }
 
 fn spawn_deadline_watcher(
@@ -256,8 +256,9 @@ impl Database {
             send_role_cancel(&active_role).await;
         }
         match work_res {
-            Ok((data, role_note)) => {
+            Ok((data, role_note, used_conn)) => {
                 refuse_if_cancelled(lease_cancelled, &epoch_cancel, &req.cancel)?;
+                ensure_conn_unchanged(self, &used_conn, req.workspace_id, &epoch_cancel, &req.cancel).await?;
                 Ok(AgentSchemaResult { data, role_note })
             }
             Err(err) => {
