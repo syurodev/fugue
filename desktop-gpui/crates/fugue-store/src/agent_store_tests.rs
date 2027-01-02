@@ -114,6 +114,7 @@ fn request(id: &str, workspace: &str, expires_at_ms: i64) -> Box<AgentRequest> {
         draft: Vec::new(),
         action: None,
         result_id: None,
+        vault: Default::default(),
     })
 }
 
@@ -380,3 +381,6 @@ fn a_move_with_no_connection_drops_what_was_for_the_workspace_left(cx: &mut Test
     watch(&window, Some("ws-b"), cx);
     assert!(held(&window, cx).is_empty());
 }
+
+#[path = "agent_stamp_tests.rs"]
+mod stamps;

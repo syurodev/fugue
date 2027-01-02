@@ -141,6 +141,7 @@ impl AppFrame {
             draft,
             action: None,
             result_id: None,
+            vault: Default::default(),
         };
         requests.update(cx, |requests, cx| requests.demo_request(request, cx));
     }

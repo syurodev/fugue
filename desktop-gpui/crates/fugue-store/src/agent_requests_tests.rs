@@ -23,6 +23,7 @@ fn request(id: &str, screen: &str, item: &str, expires_at_ms: i64) -> AgentReque
         draft: Vec::new(),
         action: None,
         result_id: None,
+        vault: Default::default(),
     }
 }
 
@@ -185,9 +186,9 @@ fn what_a_screen_was_given_is_kept_whole_one_for_each_until_it_is_forgotten() {
     assert!(held.keep_shown(&["f".to_owned()]));
     assert!(!held.keep_shown(&["f".to_owned()]));
     assert_eq!((has(&held, "d"), has(&held, "f").is_some()), (None, true));
-    assert!(held.forget_all());
+    assert!(held.forget_all(None));
     assert_eq!(has(&held, "f"), None);
-    assert!(!held.forget_all());
+    assert!(!held.forget_all(None));
 }
 
 #[test]

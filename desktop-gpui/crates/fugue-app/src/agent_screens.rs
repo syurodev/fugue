@@ -119,6 +119,8 @@ pub(crate) struct AgentScreens {
     pub(crate) screens: Vec<Rc<Screen>>,
     /// The vault's state as last looked at (its incarnation and revision).
     epoch: Option<(String, u64)>,
+    /// The screens are about to be locked: nothing is handed to one until then, or the lock would empty it.
+    locking: bool,
     pub(crate) room: RoomNotice,
     /// What stands above the body of each slot that draws it (`agent_notices.rs`).
     pub(crate) notices: HashMap<SlotKind, SlotNotices>,
@@ -169,16 +171,8 @@ impl AppFrame {
     /// After a change of the grid, the store, the saved layout or the vault: the watch follows the workspace the window
     /// shows, and a request that waits for its slot looks again.
     pub(crate) fn sync_agent(&mut self, cx: &mut Context<Self>) {
+        self.follow_vault(cx);
         let requests = self.window_state.read(cx).agent().clone();
-        let epoch = self.store.read(cx).vault().read(cx).state().epoch();
-        // A lock, also one that was opened again before any frame: nothing was handed out before the first status.
-        if self.agent.epoch.replace(epoch.clone()).is_some_and(|before| before != epoch && before != Default::default()) {
-            let screens = self.agent.screens.clone();
-            in_own_window(cx, move |window, cx| screens.iter().for_each(|screen| (screen.lock)(window, cx)));
-            requests.update(cx, |requests, cx| requests.vault_changed(cx));
-            // Nothing of a request stays drawn, also nothing that was folding away.
-            self.agent.notices.clear();
-        }
         // Behind the gate nothing can be shown, and before the first answer about the stored layout the restore may
         // still replace what a request filled. Neither watches: the agent is told that no window is open. A read that
         // failed does not hold the watch back.
@@ -193,6 +187,29 @@ impl AppFrame {
             }
         });
         self.forget_unshown(cx);
+    }
+
+    /// Locks the screens after a change of the vault's state, and drops what was asked before it. A lock, also one that
+    /// was opened again before any frame: nothing was handed out before the first status.
+    fn follow_vault(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.store.read(cx).vault().read(cx).state().epoch();
+        if !self.agent.epoch.replace(epoch.clone()).is_some_and(|before| before != epoch && before != Default::default()) {
+            return;
+        }
+        let (screens, frame) = (self.agent.screens.clone(), cx.weak_entity());
+        self.agent.locking = true;
+        in_own_window(cx, move |window, cx| {
+            screens.iter().for_each(|screen| (screen.lock)(window, cx));
+            // What the host made since the change goes to its screen only now.
+            let _ = frame.update(cx, |frame, cx| {
+                frame.agent.locking = false;
+                frame.take_requests(window, cx);
+            });
+        });
+        let requests = self.window_state.read(cx).agent().clone();
+        requests.update(cx, |requests, cx| requests.vault_changed(cx));
+        // Nothing of a request stays drawn, also nothing that was folding away.
+        self.agent.notices.clear();
     }
 
     /// The workspace the window shows: that of the active slot's draft, else of the session the person is on or left
@@ -263,6 +280,10 @@ impl AppFrame {
         if self.gated(cx) {
             // Nothing waits behind the gate: the next one without room is news again, at most once a minute.
             self.say_room(None, cx);
+            return;
+        }
+        self.follow_vault(cx);
+        if self.agent.locking {
             return;
         }
         let requests = self.window_state.read(cx).agent().clone();

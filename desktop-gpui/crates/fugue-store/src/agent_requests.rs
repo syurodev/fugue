@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use fugue_hostlink::AgentRequest;
+use fugue_hostlink::{AgentRequest, VaultEpoch};
 
 /// More than a workspace's sessions can ask for within the life of one request.
 const MAX_HELD: usize = 32;
@@ -234,10 +234,12 @@ impl AgentRequests {
         self.retain(|request| !session_ids.contains(&request.session_id))
     }
 
-    /// The vault changed: nothing of any request is kept. True when there was something.
-    pub(crate) fn forget_all(&mut self) -> bool {
+    /// The vault changed: nothing of any request is kept, but one the host stamped with the state the vault has
+    /// `since` then, which was made after the change. True when something went.
+    pub(crate) fn forget_all(&mut self, since: Option<&VaultEpoch>) -> bool {
         let shown = !std::mem::take(&mut self.shown).is_empty();
-        self.clear() || shown
+        let made_since = |request: &AgentRequest| since.is_some_and(|since| !since.0.is_empty() && request.vault == *since);
+        self.retain(made_since) || shown
     }
 }
 

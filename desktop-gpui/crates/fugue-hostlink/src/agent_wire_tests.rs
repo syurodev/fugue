@@ -160,3 +160,10 @@ fn debug_output_holds_no_value() {
         assert!(!shown.contains(held), "{shown}");
     }
 }
+
+#[test]
+fn the_vault_stamp_is_read_and_one_of_an_older_host_is_empty() {
+    let stamped = pb::UiEvent { vault_incarnation: "one".into(), vault_revision: 7, ..event() };
+    assert_eq!(check(stamped, "ws").unwrap().vault, ("one".to_owned(), 7));
+    assert_eq!(check(event(), "ws").unwrap().vault, (String::new(), 0));
+}

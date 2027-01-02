@@ -217,6 +217,7 @@ pub(crate) fn request(id: &str, workspace: &str) -> AgentRequest {
         draft: Vec::new(),
         action: None,
         result_id: None,
+        vault: Default::default(),
     }
 }
 

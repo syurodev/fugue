@@ -56,6 +56,12 @@ impl SessionStore {
         self.apply(Update::Vault(VaultUpdate::Status { seq: next_vault_seq(), result: Ok(status) }), cx);
     }
 
+    /// An answer that says which run of the vault it is of, and which of its states.
+    pub fn report_vault_of(&mut self, state: &str, incarnation: &str, revision: u64, cx: &mut Context<Self>) {
+        let status = VaultStatus { state: state.into(), incarnation: incarnation.into(), revision, ..Default::default() };
+        self.apply(Update::Vault(VaultUpdate::Status { seq: next_vault_seq(), result: Ok(status) }), cx);
+    }
+
     /// The answer to a read of the vault status: `locked`, `unlocked`, `not_configured`, or a word the app does not
     /// know.
     pub fn report_vault(&mut self, state: &str, cx: &mut Context<Self>) {

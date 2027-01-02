@@ -198,6 +198,7 @@ pub(crate) fn check(event: pb::UiEvent, workspace_id: &str) -> Checked<AgentRequ
         draft,
         action: event.action.map(action).transpose()?,
         result_id: (!result_id.is_empty()).then_some(result_id),
+        vault: (text(event.vault_incarnation, MAX_ID_BYTES)?, event.vault_revision),
     })
 }
 

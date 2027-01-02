@@ -350,3 +350,25 @@ fn a_vault_lock_drops_what_was_asked_and_watches_nothing(cx: &mut TestAppContext
     rig.cx.run_until_parked();
     assert_eq!(rig.watched().as_deref(), Some("ws-hostd"));
 }
+
+/// The host made it in a state of the vault the app has not read: the screens are locked for the change first, and
+/// only then is the request handed over, or the lock would empty what it filled.
+#[gpui::test]
+fn a_request_made_after_a_change_of_the_vault_is_shown_after_the_screens_are_locked(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    rig.store.update(rig.cx, |store, cx| {
+        store.gate_demo(cx);
+        store.report_vault_of("unlocked", "one", 1, cx);
+    });
+    rig.cx.run_until_parked();
+    let mut stamped = request("a", "ws-hostd");
+    stamped.vault = ("one".to_owned(), 2);
+    rig.arrive(stamped);
+    assert!(rig.shown().is_empty() && rig.held() == 0, "nothing until the status is read");
+    rig.store.update(rig.cx, |store, cx| store.report_vault_of("unlocked", "one", 2, cx));
+    rig.cx.run_until_parked();
+    let locked = rig.editor.read_with(rig.cx, |editor, _| editor.locked);
+    assert_eq!((locked, rig.shown()), (1, vec!["a".to_owned()]));
+}
