@@ -2297,11 +2297,11 @@ Result export (`RegisterExportGrant`, `ExportResult`, FUG-731):
   from a request field.
 - Differences from the Go host:
   - The export statement always runs read-only so re-running it cannot write a second time: an idle
-    session wraps it in `BEGIN READ ONLY` and `ROLLBACK`, and an active user transaction wraps it in
-    `SAVEPOINT fugue_export`, `SET TRANSACTION READ ONLY`, and then `ROLLBACK TO SAVEPOINT
-    fugue_export` and `RELEASE SAVEPOINT fugue_export`, leaving the outer transaction intact and
-    usable on success, error, or cancel. The Go host runs the export statement without a read-only
-    wrapper.
+    session wraps it in `BEGIN READ ONLY`, `SET LOCAL bytea_output = 'hex'`, and `ROLLBACK`, and an
+    active user transaction wraps it in `SAVEPOINT fugue_export`, `SET TRANSACTION READ ONLY`,
+    `SET LOCAL bytea_output = 'hex'`, and then `ROLLBACK TO SAVEPOINT fugue_export` and `RELEASE
+    SAVEPOINT fugue_export`, leaving the outer transaction and settings intact and usable on
+    success, error, or cancel. The Go host runs the export statement without a read-only wrapper.
   - A single `DataRow` frame larger than 64 MiB is drained and refused with
     `database.export_too_large` so memory stays bounded.
   - JSON uses standard `serde_json` string escaping without Go's HTML escaping (`<`, `>`, `&`).

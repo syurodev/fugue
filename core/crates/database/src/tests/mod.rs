@@ -70,6 +70,7 @@ mod session_count;
 mod session_export;
 mod session_export_format;
 mod session_export_path_grant;
+mod session_export_recovery;
 mod session_export_stop;
 mod session_fixes;
 mod session_idle_close;

@@ -28,7 +28,12 @@ pub(crate) struct BlockingExportWriter {
 
 impl BlockingExportWriter {
     /// Spawns the blocking writer and waits until the temporary file is opened.
-    pub(crate) async fn start(target: ExportTarget, tmp_id: String, overwrite: bool) -> Result<Self, Error> {
+    pub(crate) async fn start(
+        target: ExportTarget,
+        tmp_id: String,
+        overwrite: bool,
+        #[cfg(test)] fail_first_chunk: bool,
+    ) -> Result<Self, Error> {
         let (tx, mut rx) = mpsc::channel::<WriteCmd>(WRITER_QUEUE_CAP);
         let (ready_tx, ready_rx) = oneshot::channel::<Result<(), Error>>();
         let handle = tokio::task::spawn_blocking(move || {
@@ -45,6 +50,12 @@ impl BlockingExportWriter {
             while let Some(cmd) = rx.blocking_recv() {
                 match cmd {
                     WriteCmd::Chunk(bytes) => {
+                        #[cfg(test)]
+                        if fail_first_chunk {
+                            drop(file);
+                            let _ = guard.cleanup();
+                            return Err(Error::new(Code::Internal, "write the export file"));
+                        }
                         if let Err(err) = file.write_all(&bytes) {
                             drop(file);
                             let _ = guard.cleanup();

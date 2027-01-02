@@ -141,7 +141,7 @@ async fn read_only_wrapper_idle_and_inside_transaction_and_no_history() {
     assert_eq!(out1.rows, 1);
     assert!(!f.db.transaction_state(&sess, "").await.unwrap().open);
     let q1 = pg.obs.lock().unwrap().queries.clone();
-    assert_eq!(q1, vec!["BEGIN READ ONLY", "SELECT 1", "ROLLBACK"]);
+    assert_eq!(q1, vec!["BEGIN READ ONLY", "SET LOCAL bytea_output = 'hex'", "SELECT 1", "ROLLBACK"]);
     assert!(f.db.list_history(&cid, "", "", 10).await.unwrap().is_empty());
 
     // Open user transaction: SAVEPOINT -> SET TRANSACTION READ ONLY -> SELECT 1 -> ROLLBACK TO -> RELEASE.
@@ -169,6 +169,7 @@ async fn read_only_wrapper_idle_and_inside_transaction_and_no_history() {
         vec![
             "SAVEPOINT fugue_export",
             "SET TRANSACTION READ ONLY",
+            "SET LOCAL bytea_output = 'hex'",
             "SELECT 1",
             "ROLLBACK TO SAVEPOINT fugue_export",
             "RELEASE SAVEPOINT fugue_export"

@@ -32,6 +32,10 @@ fn err_too_large_cell() -> Error {
     Error::new(Code::DatabaseExportTooLarge, "a cell is larger than 16 MiB")
 }
 
+fn err_too_large_row() -> Error {
+    Error::new(Code::DatabaseExportTooLarge, "a row is larger than 64 MiB")
+}
+
 struct StreamCtx<'a, 'b> {
     ctrl: &'a mut RunControl<'b>,
     target: &'a CancelTarget,
@@ -122,9 +126,9 @@ async fn stream_rows(actor: &mut SessionActor, ctx: &mut StreamCtx<'_, '_>, read
     if let Some(err) = reader.error.take() {
         return Err(stmt_to_error(err));
     }
-    if !reader.columns.is_empty() {
+    if reader.has_row_desc {
         ctx.formatter.header(&reader.columns)?;
-    } else if reader.done {
+    } else {
         return Err(Error::new(Code::DatabaseExportInvalid, "the export statement returned no columns"));
     }
     loop {
@@ -160,7 +164,8 @@ async fn stream_rows(actor: &mut SessionActor, ctx: &mut StreamCtx<'_, '_>, read
                     send_chunk_interruptible(actor, ctx, chunk).await?;
                 }
             }
-            NextExportRow::TooLarge => return Err(err_too_large_cell()),
+            NextExportRow::CellTooLarge => return Err(err_too_large_cell()),
+            NextExportRow::RowTooLarge => return Err(err_too_large_row()),
             NextExportRow::End => break,
         }
     }
@@ -213,13 +218,18 @@ pub(super) async fn run_export(actor: &mut SessionActor, db: &Arc<Database>, job
         }
     };
 
-    let writer = match BlockingExportWriter::start(job.target, tmp_id, job.overwrite).await {
+    let writer = match BlockingExportWriter::start(
+        job.target,
+        tmp_id,
+        job.overwrite,
+        #[cfg(test)]
+        db.fail_export_write.swap(false, std::sync::atomic::Ordering::AcqRel),
+    )
+    .await
+    {
         Ok(w) => w,
         Err(err) => {
-            exit_read_only(actor, &mut ctrl, &cancel_target, &pw, wrap).await;
-            if !ctrl.await_pending_cancel().await {
-                actor.closing = true;
-            }
+            exit_read_only(actor, &mut ctrl, &pw, wrap).await;
             let _ = reply.send(Err(err));
             return;
         }
@@ -237,10 +247,7 @@ pub(super) async fn run_export(actor: &mut SessionActor, db: &Arc<Database>, job
             Err(err)
         }
     };
-    exit_read_only(actor, &mut ctrl, &cancel_target, &pw, wrap).await;
-    if !ctrl.await_pending_cancel().await {
-        actor.closing = true;
-    }
+    exit_read_only(actor, &mut ctrl, &pw, wrap).await;
     let _ = reply.send(final_res);
 }
 

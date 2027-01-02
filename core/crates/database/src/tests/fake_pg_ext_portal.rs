@@ -60,6 +60,9 @@ pub(crate) enum ExtAction {
     WaitCancelThenOk,
     HangForever,
     DropSocket,
+    OversizedRowFrame {
+        total_bytes: usize,
+    },
     OversizedNotice,
 }
 
@@ -263,7 +266,7 @@ pub(super) async fn handle_tx_command<S: AsyncWrite + Unpin>(
         }
         return Ok(true);
     }
-    if upper == "SET TRANSACTION READ ONLY" {
+    if upper == "SET TRANSACTION READ ONLY" || upper == "SET LOCAL BYTEA_OUTPUT = 'HEX'" {
         if *tx_status == b'E' {
             send_error(s, "25P02", "current transaction is aborted", 0).await?;
         } else {

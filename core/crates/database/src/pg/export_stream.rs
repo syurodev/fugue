@@ -24,8 +24,15 @@ const BYTEA_OID: u32 = 17;
 /// Result of reading one row during an export.
 pub(crate) enum NextExportRow {
     Row(Vec<DbValue>),
-    TooLarge,
+    CellTooLarge,
+    RowTooLarge,
     End,
+}
+
+enum RowRead {
+    Row(Vec<DbValue>),
+    CellTooLarge,
+    RowTooLarge,
 }
 
 fn bad_proto() -> WireErr {
@@ -154,15 +161,11 @@ async fn read_export_bytea<S: AsyncRead + Unpin>(stream: &mut S, cell_len: usize
     }
 }
 
-async fn read_export_data_row<S: AsyncRead + Unpin>(
-    stream: &mut S,
-    body_len: usize,
-    col_oids: &[u32],
-) -> Result<Option<Vec<DbValue>>, WireErr> {
+async fn read_export_data_row<S: AsyncRead + Unpin>(stream: &mut S, body_len: usize, col_oids: &[u32]) -> Result<RowRead, WireErr> {
     let mut scratch = vec![0u8; STREAM_CHUNK_BYTES];
     if body_len > MAX_EXPORT_ROW_FRAME_BYTES {
         drain_bytes(stream, body_len, &mut scratch).await?;
-        return Ok(None);
+        return Ok(RowRead::RowTooLarge);
     }
     if body_len < 2 {
         return Err(bad_proto());
@@ -225,12 +228,12 @@ async fn read_export_data_row<S: AsyncRead + Unpin>(
     if remaining != 0 {
         return Err(bad_proto());
     }
-    Ok((!too_large).then_some(cells))
+    Ok(if too_large { RowRead::CellTooLarge } else { RowRead::Row(cells) })
 }
 
 enum ExportFrame {
     Message(Message, Vec<u8>),
-    DataRow(Option<Vec<DbValue>>),
+    DataRow(RowRead),
     CopyData,
     CopyBothResponse,
 }
@@ -289,8 +292,9 @@ impl PgRowReader {
                 DbStream::Tls(s) => read_export_frame_inner(s.as_mut(), &self.col_oids, &mut self.buf).await?,
             };
             match frame {
-                ExportFrame::DataRow(Some(cells)) => return Ok(NextExportRow::Row(cells)),
-                ExportFrame::DataRow(None) => return Ok(NextExportRow::TooLarge),
+                ExportFrame::DataRow(RowRead::Row(cells)) => return Ok(NextExportRow::Row(cells)),
+                ExportFrame::DataRow(RowRead::CellTooLarge) => return Ok(NextExportRow::CellTooLarge),
+                ExportFrame::DataRow(RowRead::RowTooLarge) => return Ok(NextExportRow::RowTooLarge),
                 ExportFrame::CopyData => {
                     if !self.copy_out_active && !self.copy_refused {
                         return Err(bad_proto());

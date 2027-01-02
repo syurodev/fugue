@@ -124,6 +124,8 @@ async fn handle_conn(mut s: tokio::net::TcpStream) {
                 } else if cur_sql == "ROLLBACK" {
                     tx = b'I';
                     write_frame(&mut s, b'C', b"ROLLBACK\0").await;
+                } else if cur_sql.starts_with("SET ") {
+                    write_frame(&mut s, b'C', b"SET\0").await;
                 } else {
                     write_row(&mut s, &[b"7", b"served"]).await;
                     write_frame(&mut s, b'C', b"SELECT 1\0").await;

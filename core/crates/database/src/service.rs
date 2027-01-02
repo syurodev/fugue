@@ -87,6 +87,9 @@ pub struct Database {
     /// Per-instance holds pausing a save between commit and session/pool close.
     #[cfg(test)]
     pub(crate) save_pool_close_holds: crate::save::SaveHoldMap,
+    /// Causes the next export writer's first chunk write to fail with an I/O error.
+    #[cfg(test)]
+    pub(crate) fail_export_write: std::sync::atomic::AtomicBool,
 }
 
 impl Database {
@@ -133,6 +136,8 @@ impl Database {
             pool_open_hook: tokio::sync::Mutex::default(),
             #[cfg(test)]
             save_pool_close_holds: std::sync::Mutex::default(),
+            #[cfg(test)]
+            fail_export_write: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
