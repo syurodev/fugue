@@ -1,5 +1,6 @@
 //! The check a module's test runs on its `AgentScreen` (FUG-515): two fills in a row, a draft that is not saved, a
-//! lock, and Save after the agent changed an endpoint. It drives the view as the frame does. For tests only.
+//! refusal, a lock, and Save after the agent changed an endpoint. It drives the view as the frame does. For tests
+//! only.
 //!
 //! Owner: the store crate. Callers: the tests of each module's screen.
 
@@ -23,6 +24,8 @@ pub struct ScreenCase {
     pub endpoint: (&'static str, &'static str),
     /// A field that decides nothing, with a value the item does not have.
     pub plain: (&'static str, &'static str),
+    /// A target the screen refuses, such as that of an item it does not have.
+    pub refused: BTreeMap<String, String>,
 }
 
 fn request(case: &ScreenCase, id: &str, draft: &[(&str, AgentFieldRole, &str)]) -> Rc<AgentRequest> {
@@ -70,6 +73,20 @@ impl<S: AgentScreen> Check<'_, S> {
         });
         self.cx.run_until_parked();
         assert_eq!(self.showing().as_deref(), Some(id), "show keeps the fill and `showing` gives it");
+    }
+
+    /// A draft for the refused target, which the screen must not take.
+    fn refuse(&mut self, draft: &[(&str, AgentFieldRole, &str)]) {
+        let mut request = request(self.case, "refused", draft);
+        Rc::make_mut(&mut request).target = self.case.refused.clone();
+        let view = self.view.clone();
+        self.cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                let fill = AgentFill::new(request.clone(), |field| view.saved(&request, field, cx));
+                view.show(fill, window, cx);
+            })
+        });
+        self.cx.run_until_parked();
     }
 
     fn showing(&mut self) -> Option<String> {
@@ -130,8 +147,14 @@ pub fn agent_screen_contract<S: AgentScreen>(
     assert!(unsaved, "a draft that is not saved is not written over without a yes");
     assert!(secrets.iter().any(|secret| secret.stored && !secret.typed), "the item of the case has a stored secret");
     check.show("second", &[(plain, text, renamed)]);
-    assert_eq!(check.holds(endpoint), Some(saved_endpoint), "the endpoint of an earlier draft is still in the form");
+    assert_eq!(check.holds(endpoint), Some(saved_endpoint.clone()), "the endpoint of an earlier draft is still in the form");
     assert_eq!(check.holds(plain), Some(renamed.into()));
+
+    // A refusal leaves the page as it was, and with it the fill its banner is drawn from.
+    check.refuse(&[(endpoint, aim, moved)]);
+    assert_eq!(check.showing().as_deref(), Some("second"), "a refused request took the place of the fill on the page");
+    assert_eq!(check.holds(plain), Some(renamed.into()), "a refused draft reached the form");
+    assert_eq!(check.holds(endpoint), Some(saved_endpoint), "a refused draft reached the form");
     assert!(!check.save(&save), "Save dropped the secret though the endpoint is the saved one");
 
     check.lock();

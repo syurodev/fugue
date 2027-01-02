@@ -150,6 +150,7 @@ fn the_form_keeps_the_contract_of_a_screen(cx: &mut TestAppContext) {
         item: [("id".to_owned(), ITEM.to_owned())].into(),
         endpoint: ("host", "db-replica.acme.test"),
         plain: ("name", "Acme staging"),
+        refused: [("id".to_owned(), "none".to_owned())].into(),
     };
     agent_screen_contract(&form, &case, |form, window, cx| form.save(window, cx), rig.cx);
 }
