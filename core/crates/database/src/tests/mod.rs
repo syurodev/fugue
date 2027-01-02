@@ -45,6 +45,7 @@ mod mysql_docker;
 mod mysql_security;
 mod mysql_security_more;
 mod parity;
+mod password_safety;
 mod pg_docker;
 mod pg_docker_agent;
 mod pg_docker_catalog;

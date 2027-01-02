@@ -27,6 +27,7 @@ pub(super) struct ProvideArgs {
     id: String,
     workspace_id: String,
     secrets: Secrets,
+    expected_updated_at: Option<(i64, i32)>,
 }
 
 pub(super) fn take_save(req: pb::SaveConnectionRequest) -> SaveArgs {
@@ -44,10 +45,12 @@ pub(super) fn take_url(req: pb::ParseConnectionURLRequest) -> Secret<String> {
 }
 
 pub(super) fn take_provided(req: pb::ProvidePasswordRequest) -> ProvideArgs {
+    let expected_updated_at = req.expected_updated_at.as_option().map(|ts| (ts.seconds, ts.nanos));
     ProvideArgs {
         id: req.id,
         workspace_id: req.workspace_id,
         secrets: Secrets { password: Secret::new(req.password), key_password: Secret::new(req.key_password) },
+        expected_updated_at,
     }
 }
 
@@ -99,8 +102,9 @@ pub(super) async fn parse_url(db: Arc<Database>, url: Secret<String>) -> RpcResu
 }
 
 pub(super) async fn provide_password(db: Arc<Database>, args: ProvideArgs) -> RpcResult<pb::ProvidePasswordResponse> {
-    let ProvideArgs { id, workspace_id, secrets } = args;
-    db.provide_secret(&id, &workspace_id, secrets).await.map_err(refused("provide database password"))?;
+    let ProvideArgs { id, workspace_id, secrets, expected_updated_at } = args;
+    let expected_updated_at = expected_updated_at.map(|(seconds, nanos)| wire::timestamp(seconds, nanos)).transpose()?;
+    db.provide_secret(&id, &workspace_id, secrets, expected_updated_at).await.map_err(refused("provide database password"))?;
     Ok(pb::ProvidePasswordResponse::default())
 }
 

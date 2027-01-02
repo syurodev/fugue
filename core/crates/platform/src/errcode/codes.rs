@@ -143,6 +143,8 @@ codes! {
     DatabaseInvalidURL = "database.invalid_url",
     DatabaseFileInvalid = "database.file_invalid",
     DatabasePasswordRequired = "database.password_required",
+    DatabasePasswordExpired = "database.password_expired",
+    DatabaseConnectionChanged = "database.connection_changed",
     DatabaseAuthFailed = "database.auth_failed",
     DatabaseDBNotFound = "database.db_not_found",
     DatabaseTLSFailed = "database.tls_failed",
