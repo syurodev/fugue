@@ -14,7 +14,7 @@ use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
     button, disclosure_button, in_sight, px, unfold, warning_line, Banner, BannerTone, ButtonKind, ChangeRow, ChangeTable, ControlSize,
-    Press, Tokens, CHANGE_GROUP_SPACE, GAP_TIGHT, TEXT_SM,
+    Press, Tokens, CHANGE_GROUP_SPACE, CHANGE_LIST_REACH, CHANGE_LIST_REACH_END, GAP_TIGHT, TEXT_SM,
 };
 
 use crate::agent_notices::Shown;
@@ -66,11 +66,17 @@ fn newer_line(shown: &Shown, cx: &App) -> Option<Stateful<gpui::Div>> {
 }
 
 /// The list, set down from the words over it as far as one of its groups stands from the next. `under_lines` where
-/// lines are said about the block; with none, the words of the block keep some room under themselves already. The ring
-/// of the list, drawn or not, takes a pixel.
+/// lines are said about the block; with none, the words of the block keep some room under themselves already. The list
+/// keeps its reach around its blocks.
 fn over_table(table: ChangeTable, under_lines: bool) -> gpui::Div {
-    let kept = if under_lines { 1.0 } else { WORDS_ROOM + 1.0 };
+    let kept = CHANGE_LIST_REACH + if under_lines { 0.0 } else { WORDS_ROOM };
     div().w_full().min_w_0().pt(px(CHANGE_GROUP_SPACE - kept)).child(table)
+}
+
+/// What holds the list, wider than its column by the list's reach at each side, so that the blocks are in line with the
+/// words and neither the ring nor the scrollbar is cut. Outside the box that rolls the list in and out, which clips.
+fn reaching_out(content: impl IntoElement) -> gpui::Div {
+    div().min_w_0().ml(px(-CHANGE_LIST_REACH)).mr(px(-CHANGE_LIST_REACH_END)).child(content)
 }
 
 /// What is said right under the words of a block: that a newer draft came, and what saving would cost.
@@ -113,7 +119,11 @@ pub(crate) fn question_frame(
         table.total(shown.total).stacked(stacked).live(live)
     });
     let under = lines.is_some();
-    let top = v_flex().w_full().min_w_0().children(lines).children(table.map(|table| over_table(table, under)));
+    let top = v_flex()
+        .w_full()
+        .min_w_0()
+        .children(lines)
+        .children(table.map(|table| reaching_out(over_table(table, under)).mb(px(-CHANGE_LIST_REACH))));
     let body = v_flex().w_full().min_w_0().gap_3().child(top).child(buttons);
     Banner::new(BannerTone::Warning, "").title(shown.words.clone()).quiet().body(body).inert(!live)
 }
@@ -164,5 +174,5 @@ pub(crate) fn banner_frame(
     if lines.is_none() && table.is_none() {
         return banner;
     }
-    banner.body(v_flex().w_full().min_w_0().children(lines).children(table))
+    banner.body(v_flex().w_full().min_w_0().children(lines).children(table.map(reaching_out)))
 }

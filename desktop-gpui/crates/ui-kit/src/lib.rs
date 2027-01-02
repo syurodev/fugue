@@ -62,6 +62,7 @@ mod fonts;
 mod form;
 mod glide;
 mod grammars;
+mod grouped_rows;
 mod grow;
 mod guess;
 mod h_scroll;
@@ -116,7 +117,7 @@ pub use attachment::{
 };
 pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
-pub use change_table::{ChangeRow, ChangeTable, CHANGE_GROUP_SPACE};
+pub use change_table::{ChangeRow, ChangeTable, CHANGE_GROUP_SPACE, CHANGE_LIST_REACH, CHANGE_LIST_REACH_END};
 pub use checklist::{CheckRow, CheckState};
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
@@ -153,6 +154,7 @@ pub use form::{field_error, field_row, form_column, FormField, FORM_MAX_W};
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
+pub use grouped_rows::grouped_rows;
 pub use grow::{given_up, grow, Grow};
 pub use h_scroll::{h_scroll, HScroll};
 pub use languages::{grammar_of_file, grammar_of_tag};

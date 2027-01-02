@@ -1,6 +1,7 @@
 //! A list of old and new values (FUG-515): one line a field, its label, what is saved, an arrow and what would take its
-//! place, in columns as wide as their longest entry. Rows of one group stand under its caption, said once. It has no
-//! fill, border or radius of its own, so that it lies on the surface it is put on (FUG-732). Every string it is given
+//! place, in columns as wide as their longest entry. The rows of one group are one block (`grouped_rows.rs`) under its
+//! caption, said once. The list has no fill of its own, so that it lies on the surface it is put on (FUG-732). Every
+//! string it is given
 //! is written as `one_line` writes it, a value in the monospaced face and a word of the app's own in the text face, so
 //! that a value that reads like a message of the app does not look like one. The rows scroll inside `max_h`; the area is
 //! a tab stop and the arrow, page, Home and End keys scroll it. It takes no focus by itself.
@@ -15,11 +16,12 @@ use gpui::{div, point, relative, App, Div, ElementId, FontWeight, Hsla, Pixels, 
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
+use crate::grouped_rows::grouped_rows;
 use crate::measure::{small_mono_advance, small_text_width};
 use crate::one_line::one_line;
 use crate::px;
 use crate::scroll::scrollbar_for;
-use crate::theme::{Tokens, GAP_TIGHT, H_SCROLL_BAR_H, RADIUS_SM, ROW_BUTTON, TEXT_CAPTION, TEXT_SM};
+use crate::theme::{Tokens, GAP_TIGHT, RADIUS_CARD, TEXT_CAPTION, TEXT_SM};
 use crate::widgets::{lucide, ICON_SM};
 
 /// The most characters a line of a value takes.
@@ -33,18 +35,22 @@ const EMPTY: &str = "empty";
 /// The most of the width that the labels and the old values take; the new values have the rest.
 const LABEL_SHARE: f32 = 0.3;
 const OLD_SHARE: f32 = 0.36;
-/// Above and under a stacked row.
-const STACKED_PAD: f32 = 4.0;
+/// Above and under the lines of a row, and at its sides. The scrollbar lies over the room at the trailing side.
+const ROW_PAD_Y: f32 = 6.0;
+const ROW_PAD_X: f32 = 12.0;
 /// A line of a row, which the arrow is centred on.
 const LINE: f32 = 18.0;
 /// The space between the columns.
 const COLUMN_GAP: f32 = 12.0;
-/// From the words of one group to the caption of the next: a step more than between two rows. What stands over the
-/// list keeps the same between its words and the first caption.
+/// From one block to the caption of the next. What stands over the list keeps the same between its words and the first
+/// caption.
 pub const CHANGE_GROUP_SPACE: f32 = 12.0;
-/// How far the ring of the list stands from the words in it. The list reaches that far out, so that the words stay in
-/// line with what is above and under it.
-const RING_ROOM: f32 = 6.0;
+/// How much wider the list's own box is than its blocks, before and after them: the ring of the list stands in that
+/// room, and after the blocks the scrollbar too, so that it lies over no block. The caller puts a negative margin of
+/// each on what holds the list, outside anything that clips it, so that the blocks stay in line with what is above and
+/// under them.
+pub const CHANGE_LIST_REACH: f32 = 4.0;
+pub const CHANGE_LIST_REACH_END: f32 = 12.0;
 /// How far an arrow key scrolls.
 const LINE_STEP: f32 = 24.0;
 
@@ -96,11 +102,9 @@ fn spoken(label: &str, old: &Written, new: &Written, group: Option<&SharedString
     format!("{label}: old {}, new {}{also}", said(old), said(new))
 }
 
-/// The caption that stands over the row at `at`: the first row of a group has one.
-fn caption_at(rows: &[ChangeRow], at: usize) -> Option<&SharedString> {
-    let group = rows.get(at)?.group.as_ref()?;
-    let before = at.checked_sub(1).and_then(|before| rows.get(before)?.group.as_ref());
-    (before != Some(group)).then_some(group)
+/// The rows as their blocks: the rows of one group that stand together, with its caption.
+fn blocks(rows: &[ChangeRow]) -> impl Iterator<Item = (Option<&SharedString>, usize)> {
+    rows.chunk_by(|a, b| a.group == b.group).map(|block| (block.first().and_then(|row| row.group.as_ref()), block.len()))
 }
 
 /// A row as it is written.
@@ -164,19 +168,13 @@ fn row(at: usize, line: Line, notes: &[SharedString], widths: Option<(f32, f32)>
             v_flex().w_full().min_w_0().child(name).child(values)
         }
     };
-    // A stacked row is several lines: it stands a little further from the next.
-    let pad = if widths.is_some() { (ROW_BUTTON - LINE) / 2.0 } else { STACKED_PAD };
     let note = |words: &SharedString| div().w_full().min_w_0().text_size(px(TEXT_CAPTION)).text_color(fg).child(words.clone());
     v_flex()
         .w_full()
         .min_w_0()
         .flex_shrink_0()
-        .justify_center()
-        // The small step of the kit's scale, which a table's rows take on a desktop.
-        .min_h(px(ROW_BUTTON))
-        .py(px(pad))
-        // The scrollbar lies over this room.
-        .pr(px(H_SCROLL_BAR_H))
+        .py(px(ROW_PAD_Y))
+        .px(px(ROW_PAD_X))
         .gap(px(GAP_TIGHT))
         .text_size(px(TEXT_SM))
         .line_height(px(LINE))
@@ -191,9 +189,8 @@ fn row(at: usize, line: Line, notes: &[SharedString], widths: Option<(f32, f32)>
 fn caption(words: &SharedString, first: bool, cx: &App) -> Div {
     let fg = Tokens::of(cx).fg;
     let words = div().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::MEDIUM).text_color(fg).child(words.clone());
-    // The row above keeps a part of the space under its words already.
-    let space = px(CHANGE_GROUP_SPACE - (ROW_BUTTON - LINE) / 2.0);
-    div().w_full().min_w_0().flex_shrink_0().pb(px(GAP_TIGHT)).when(!first, |el| el.pt(space)).child(words)
+    let space = px(CHANGE_GROUP_SPACE);
+    div().w_full().min_w_0().flex_shrink_0().pb(px(ROW_PAD_Y)).when(!first, |el| el.pt(space)).child(words)
 }
 
 /// What stands above the rows: how many fields change, and how many of them are below.
@@ -267,10 +264,13 @@ impl RenderOnce for ChangeTable {
         let count = (self.total > self.rows.len()).then(|| div().pb_1().text_size(px(TEXT_CAPTION)).text_color(muted).child(words.clone()));
         let lines: Vec<Line> = self.rows.iter().map(line).collect();
         let widths = (!self.stacked).then(|| columns(&lines, window, cx));
-        let mut rows = Vec::with_capacity(lines.len() + 4);
-        for (at, (line, change)) in lines.into_iter().zip(self.rows.iter()).enumerate() {
-            rows.extend(caption_at(&self.rows, at).map(|words| caption(words, at == 0, cx).into_any_element()));
-            rows.push(row(at, line, &change.notes, widths, cx).into_any_element());
+        let mut rows =
+            lines.into_iter().zip(self.rows.iter()).enumerate().map(|(at, (line, change))| row(at, line, &change.notes, widths, cx));
+        let mut parts = Vec::new();
+        for (at, (words, len)) in blocks(&self.rows).enumerate() {
+            parts.extend(words.map(|words| caption(words, at == 0, cx).into_any_element()));
+            let block: Vec<Stateful<Div>> = rows.by_ref().take(len).collect();
+            parts.push(div().w_full().flex_shrink_0().child(grouped_rows(("change-block", at), block, cx)).into_any_element());
         }
         let (keys, page) = (handle.clone(), f32::from(self.max_h));
         let line = f32::from(px(LINE_STEP));
@@ -282,8 +282,12 @@ impl RenderOnce for ChangeTable {
             .flex_col()
             .overflow_y_scroll()
             .track_scroll(&handle)
+            // The ring's border takes the first pixel of the room around the blocks.
+            .pl(px(CHANGE_LIST_REACH - 1.0))
+            .pr(px(CHANGE_LIST_REACH_END - 1.0))
+            .py(px(CHANGE_LIST_REACH - 1.0))
             .debug_selector(|| "change-rows".into())
-            .children(rows);
+            .children(parts);
         // The ring and the keys are on a box around the scroll: a border on the area that scrolls would keep its last
         // pixels out of reach.
         let area = div()
@@ -292,9 +296,8 @@ impl RenderOnce for ChangeTable {
             .aria_label(words)
             .focusable()
             .tab_stop(self.live)
-            .mx(px(-RING_ROOM))
-            .px(px(RING_ROOM - 1.0))
-            .rounded(px(RADIUS_SM))
+            // Concentric with the blocks inside it.
+            .rounded(px(RADIUS_CARD))
             .border_1()
             .border_color(gpui::transparent_black())
             .focus_visible(|s| s.border_color(ring))
@@ -316,7 +319,7 @@ impl RenderOnce for ChangeTable {
 
 #[cfg(test)]
 mod tests {
-    use super::{caption_at, clean, counted, scrolled, spoken, written, ChangeRow, Written};
+    use super::{blocks, clean, counted, scrolled, spoken, written, ChangeRow, Written};
 
     fn lines(all: &[&str]) -> Vec<String> {
         all.iter().map(|line| (*line).to_owned()).collect()
@@ -344,15 +347,15 @@ mod tests {
     }
 
     #[test]
-    fn a_group_is_captioned_once_over_its_rows_and_rows_of_none_have_no_caption() {
+    fn the_rows_of_a_group_are_one_block_under_one_caption_and_rows_of_none_have_no_caption() {
         let row = |group: Option<&'static str>| {
             let (label, group) = ("Host".into(), group.map(Into::into));
             ChangeRow { label, old: None, new: Vec::new(), group, notes: Vec::new() }
         };
-        let captions = |rows: &[ChangeRow]| (0..rows.len()).map(|at| caption_at(rows, at).map(ToString::to_string)).collect::<Vec<_>>();
-        let rows = [row(Some("a")), row(Some("a")), row(Some("b")), row(Some("b"))];
-        assert_eq!(captions(&rows), [Some("a".into()), None, Some("b".into()), None]);
-        assert_eq!(captions(&[row(None), row(None)]), [None, None]);
+        let of = |rows: &[ChangeRow]| blocks(rows).map(|(words, len)| (words.map(ToString::to_string), len)).collect::<Vec<_>>();
+        let rows = [row(Some("a")), row(Some("a")), row(Some("b"))];
+        assert_eq!(of(&rows), [(Some("a".into()), 2), (Some("b".into()), 1)]);
+        assert_eq!(of(&[row(None), row(None)]), [(None, 2)]);
     }
 
     #[test]

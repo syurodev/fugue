@@ -2440,9 +2440,14 @@ is read for a request reads no server.
 
 ### The look of the question and the banner (FUG-732)
 
-- **One surface** (`Banner::quiet`): the fill, hairline and radius of the app's cards. Nothing inside has a fill, border
-  or radius of its own, but for the ring of the list while it has the keyboard. The tone is on the icon alone; the words
-  carry the status.
+- **One surface** (`Banner::quiet`): the fill, hairline and radius of the app's cards. Nothing inside has a fill of its
+  own; only the blocks of the list and its ring, while it has the keyboard, have a border. The tone is on the icon alone;
+  the words carry the status.
+- **One block a group** (`ui_kit::grouped_rows`, the Kit's outlined `GroupBox`): the rows that belong together share one
+  hairline border with the four outer corners rounded, one step less than the card's, and one hairline divides two rows.
+  The caption stands over its block. The list is wider than its column by `CHANGE_LIST_REACH` before and
+  `CHANGE_LIST_REACH_END` after, where the ring and the scrollbar stand clear of the blocks; whoever holds it takes the
+  same as negative margins outside anything that clips.
 - **A change is one line** (`ChangeTable`): the label, the old value, an arrow and the new value, the new one the
   strongest. The label and old columns are as wide as their longest entry, at most 30 % and 36 % of the list, and longer
   ones wrap in their column. A caption ("What is trusted", "Where the secret is sent", "May change where the secret is
