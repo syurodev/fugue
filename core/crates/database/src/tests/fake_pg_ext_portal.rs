@@ -60,6 +60,9 @@ pub(crate) enum ExtAction {
     WaitCancelThenOk,
     HangForever,
     DropSocket,
+    OversizedRowFrame {
+        total_bytes: usize,
+    },
     OversizedNotice,
 }
 
@@ -238,6 +241,37 @@ pub(super) async fn handle_tx_command<S: AsyncWrite + Unpin>(
     if upper == "ROLLBACK" {
         *tx_status = b'I';
         write_frame(s, b'C', b"ROLLBACK\0").await?;
+        return Ok(true);
+    }
+    if upper.starts_with("SAVEPOINT ") {
+        if *tx_status == b'E' {
+            send_error(s, "25P02", "current transaction is aborted", 0).await?;
+        } else {
+            write_frame(s, b'C', b"SAVEPOINT\0").await?;
+        }
+        return Ok(true);
+    }
+    if upper.starts_with("ROLLBACK TO SAVEPOINT ") {
+        if *tx_status == b'E' {
+            *tx_status = b'T';
+        }
+        write_frame(s, b'C', b"ROLLBACK\0").await?;
+        return Ok(true);
+    }
+    if upper.starts_with("RELEASE SAVEPOINT ") {
+        if *tx_status == b'E' {
+            send_error(s, "25P02", "current transaction is aborted", 0).await?;
+        } else {
+            write_frame(s, b'C', b"RELEASE\0").await?;
+        }
+        return Ok(true);
+    }
+    if upper == "SET TRANSACTION READ ONLY" || upper == "SET LOCAL BYTEA_OUTPUT = 'HEX'" {
+        if *tx_status == b'E' {
+            send_error(s, "25P02", "current transaction is aborted", 0).await?;
+        } else {
+            write_frame(s, b'C', b"SET\0").await?;
+        }
         return Ok(true);
     }
     Ok(false)

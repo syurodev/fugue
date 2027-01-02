@@ -40,10 +40,13 @@ pub(super) enum CloseFor<'a> {
 fn cancel_held_runs(held: &VecDeque<SessionCmd>) -> bool {
     let mut any = false;
     for cmd in held {
-        if let SessionCmd::RunQuery { caller_cancel, .. } = cmd {
-            // The run polls this token before its first statement, so nothing is sent.
-            caller_cancel.cancel();
-            any = true;
+        match cmd {
+            SessionCmd::RunQuery { caller_cancel, .. } | SessionCmd::ExportResult { caller_cancel, .. } => {
+                // The run polls this token before its first statement, so nothing is sent.
+                caller_cancel.cancel();
+                any = true;
+            }
+            _ => {}
         }
     }
     any
@@ -96,6 +99,9 @@ pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut 
                         let _ = reply.send(Err(busy_err()));
                     }
                     Some(SessionCmd::FetchPage { reply, .. }) => {
+                        let _ = reply.send(Err(busy_err()));
+                    }
+                    Some(SessionCmd::ExportResult { reply, .. }) => {
                         let _ = reply.send(Err(busy_err()));
                     }
                     Some(SessionCmd::Commit { reply } | SessionCmd::Rollback { reply }) => {

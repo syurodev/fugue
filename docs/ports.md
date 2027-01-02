@@ -2290,6 +2290,24 @@ Table browse and row count (`BrowseTable`, `CountRows`, FUG-731):
   - `CountRows` runs `SELECT COUNT(*)` inside `BEGIN READ ONLY`, so a filter that calls a writing
     function cannot write. The Go host runs `SELECT COUNT(*)` without `BEGIN READ ONLY`.
 
+Result export (`RegisterExportGrant`, `ExportResult`, FUG-731):
+
+- Served to the app client only for PostgreSQL on the connection's own database; MySQL and other
+  databases answer `unimplemented`. Grant ownership is taken from `CallContext::conn_id()`, never
+  from a request field.
+- Differences from the Go host:
+  - The export statement always runs read-only so re-running it cannot write a second time: an idle
+    session wraps it in `BEGIN READ ONLY`, `SET LOCAL bytea_output = 'hex'`, and `ROLLBACK`, and an
+    active user transaction wraps it in `SAVEPOINT fugue_export`, `SET TRANSACTION READ ONLY`,
+    `SET LOCAL bytea_output = 'hex'`, and then `ROLLBACK TO SAVEPOINT fugue_export` and `RELEASE
+    SAVEPOINT fugue_export`, leaving the outer transaction and settings intact and usable on
+    success, error, or cancel. The Go host runs the export statement without a read-only wrapper.
+  - A single `DataRow` frame larger than 64 MiB is drained and refused with
+    `database.export_too_large` so memory stays bounded.
+  - JSON uses standard `serde_json` string escaping without Go's HTML escaping (`<`, `>`, `&`).
+  - SQL `INSERT` leaves a numeric cell unquoted only when it is a plain decimal number (`is_decimal`),
+    and quotes `NaN`, `Infinity`, `-Infinity`, and any other non-decimal text.
+
 Part 4a (PostgreSQL schema introspection: `ListSchemas`, `ListObjects`, `DescribeTable`, `RefreshSchema`):
 
 - Served to the app client only via caller-agnostic methods on `Database` (`list_schemas`,

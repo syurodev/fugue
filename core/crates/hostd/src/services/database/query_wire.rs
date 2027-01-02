@@ -1,8 +1,8 @@
 //! Wire conversions for query session RPCs (`OpenSession` through `CountRows`).
 
 use fugue_database::{
-    BrowseOutput, CellData, CountOutput, DbValue, DbValueKind, FkJump, QueryResult, ResultColumn, RunOutput, StatementError, StatementKind,
-    TxState, MAX_RUN_RESPONSE_BYTES,
+    BrowseOutput, CellData, CountOutput, DbValue, DbValueKind, ExportFormat, FkJump, QueryResult, ResultColumn, RunOutput, StatementError,
+    StatementKind, TxState, MAX_RUN_RESPONSE_BYTES,
 };
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::database::v1 as pb;
@@ -288,4 +288,15 @@ pub(super) fn count_output(out: CountOutput) -> pb::CountRowsResponse {
         *resp.error.get_or_insert_default() = statement_error(err);
     }
     resp
+}
+
+pub(super) fn export_format_from_pb(raw: Option<pb::DbExportFormat>) -> ExportFormat {
+    match raw {
+        Some(pb::DbExportFormat::DB_EXPORT_FORMAT_CSV) => ExportFormat::Csv,
+        Some(pb::DbExportFormat::DB_EXPORT_FORMAT_TSV) => ExportFormat::Tsv,
+        Some(pb::DbExportFormat::DB_EXPORT_FORMAT_JSON) => ExportFormat::Json,
+        Some(pb::DbExportFormat::DB_EXPORT_FORMAT_MARKDOWN) => ExportFormat::Markdown,
+        Some(pb::DbExportFormat::DB_EXPORT_FORMAT_SQL) => ExportFormat::Sql,
+        Some(pb::DbExportFormat::DB_EXPORT_FORMAT_UNSPECIFIED) | None => ExportFormat::Unspecified,
+    }
 }

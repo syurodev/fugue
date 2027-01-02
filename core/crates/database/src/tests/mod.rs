@@ -55,6 +55,7 @@ mod pg_docker_browse;
 mod pg_docker_catalog;
 mod pg_docker_ddl;
 mod pg_docker_ddl_extra;
+mod pg_docker_export;
 mod pg_docker_paging;
 mod pg_security;
 mod pool_bounds;
@@ -66,6 +67,11 @@ mod service;
 mod session_browse;
 mod session_cells_tx;
 mod session_count;
+mod session_export;
+mod session_export_format;
+mod session_export_path_grant;
+mod session_export_recovery;
+mod session_export_stop;
 mod session_fixes;
 mod session_idle_close;
 mod session_paging;
@@ -265,6 +271,7 @@ impl Fixture {
             secrets: secrets.clone(),
             clock: trap.clone(),
             ids: trap.clone(),
+            random: Arc::new(OsRandom),
             ssh,
             host: host.clone(),
             home: PathBuf::new(),

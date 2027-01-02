@@ -99,6 +99,9 @@ impl<'a> RunControl<'a> {
                 SessionCmd::FetchPage { reply, .. } => {
                     let _ = reply.send(Err(busy_err()));
                 }
+                SessionCmd::ExportResult { reply, .. } => {
+                    let _ = reply.send(Err(busy_err()));
+                }
                 SessionCmd::Commit { reply } | SessionCmd::Rollback { reply } => {
                     let _ = reply.send(Err(busy_err()));
                 }
@@ -143,6 +146,10 @@ fn handle_running_cmd(
             false
         }
         Some(SessionCmd::FetchPage { reply, .. }) => {
+            let _ = reply.send(Err(busy_err()));
+            false
+        }
+        Some(SessionCmd::ExportResult { reply, .. }) => {
             let _ = reply.send(Err(busy_err()));
             false
         }

@@ -99,6 +99,8 @@ pub(crate) struct PgRowReader {
     pub(crate) rows_affected: i64,
     pub(crate) has_rows_affected: bool,
     pub(crate) error: Option<StatementError>,
+    /// True once `RowDescription` has been received (even with zero columns).
+    pub(crate) has_row_desc: bool,
     /// True once `ReadyForQuery` has been read (or a transport failure ended the stream).
     pub(crate) done: bool,
     /// True once `CommandComplete` or `ErrorResponse` ended portal row emission.
@@ -120,6 +122,7 @@ impl PgRowReader {
             rows_affected: 0,
             has_rows_affected: false,
             error: None,
+            has_row_desc: false,
             done: false,
             portal_exhausted: false,
             sync_sent: false,
@@ -274,6 +277,7 @@ impl PgRowReader {
             Message::NoticeResponse(_) => self.push_notice(raw, password),
             Message::RowDescription(_) => {
                 let descs = parse_row_description(raw)?;
+                self.has_row_desc = true;
                 self.col_oids = descs.iter().map(|d| d.type_oid).collect();
                 self.field_sources = descs.iter().map(|d| (d.table_oid, d.attr_num)).collect();
                 self.columns = descs.into_iter().map(|d| ResultColumn::basic(d.name, type_name(d.type_oid).into_owned())).collect();

@@ -13,6 +13,7 @@ mod agent;
 mod catalog;
 mod connect;
 mod databases;
+mod export;
 mod history;
 mod history_agent;
 mod memory;
@@ -52,6 +53,10 @@ pub use catalog::{
     WARN_SKIPPED_NAME, WARN_TRUNCATED,
 };
 pub use databases::{MAX_DATABASE_NAMES, MAX_DATABASE_NAME_BYTES};
+pub use export::{
+    ExportFormat, ExportGrant, ExportGrantInput, ExportInput, ExportOutput, EXPORT_GRANT_TTL, MAX_EXPORT_BYTES, MAX_EXPORT_CELL_BYTES,
+    MAX_EXPORT_GRANTS, MAX_EXPORT_ROW_FRAME_BYTES,
+};
 pub use fugue_sqlclassify::Kind as StatementKind;
 pub use history::{HistoryEntry, Run, HISTORY_MAX_AGE, HISTORY_MAX_ENTRIES, HISTORY_PRUNE_EVERY, MAX_HISTORY_LIST, MAX_HISTORY_SQL_BYTES};
 pub use history_agent::AgentHistoryReq;

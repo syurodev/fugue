@@ -35,6 +35,7 @@ pub struct Parts {
     pub secrets: SecretStore,
     pub clock: Arc<dyn Clock>,
     pub ids: Arc<dyn IdGenerator>,
+    pub random: Arc<dyn fugue_platform::ids::Random>,
     /// `None` while the host serves no SSH configuration: a connection that names one is refused.
     pub ssh: Option<Arc<dyn SshConfigs>>,
     pub host: Arc<dyn Host>,
@@ -73,6 +74,7 @@ pub struct Database {
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) counts: Arc<crate::session::Counts>,
     pub(crate) catalog: Arc<CatalogCache>,
+    pub(crate) grants: Arc<crate::export::ExportGrants>,
     pub(crate) agent_slots: Arc<tokio::sync::Semaphore>,
     pub(crate) purger: Purger,
     guard: LockGuardId,
@@ -85,21 +87,32 @@ pub struct Database {
     /// Per-instance holds pausing a save between commit and session/pool close.
     #[cfg(test)]
     pub(crate) save_pool_close_holds: crate::save::SaveHoldMap,
+    /// Causes the next export writer's first chunk write to fail with an I/O error.
+    #[cfg(test)]
+    pub(crate) fail_export_write: std::sync::atomic::AtomicBool,
 }
 
 impl Database {
     /// Registers the vault lock guard, which drops the secrets held in memory.
     pub fn new(parts: Parts) -> Arc<Self> {
         let (memory, running_tests, pools) = (Arc::new(Memory::default()), Arc::new(RunningTests::default()), Pools::new());
-        let (sessions, catalog) = (Sessions::new(), Arc::new(CatalogCache::default()));
-        let (guarded, cancelling, closing_pools, closing_sessions, closing_catalog) =
-            (Arc::clone(&memory), Arc::clone(&running_tests), Arc::clone(&pools), Arc::clone(&sessions), Arc::clone(&catalog));
+        let (sessions, catalog, grants) =
+            (Sessions::new(), Arc::new(CatalogCache::default()), Arc::new(crate::export::ExportGrants::default()));
+        let (guarded, cancelling, closing_pools, closing_sessions, closing_catalog, closing_grants) = (
+            Arc::clone(&memory),
+            Arc::clone(&running_tests),
+            Arc::clone(&pools),
+            Arc::clone(&sessions),
+            Arc::clone(&catalog),
+            Arc::clone(&grants),
+        );
         let guard = parts.vault.register_lock_guard(move |snapshot| {
             if snapshot.state != State::Unlocked {
                 guarded.clear();
                 cancelling.cancel_all();
                 closing_sessions.on_vault_lock();
                 closing_catalog.clear();
+                closing_grants.clear();
                 closing_pools.on_vault_lock();
             }
         });
@@ -113,6 +126,7 @@ impl Database {
             sessions,
             counts: Arc::new(crate::session::Counts::default()),
             catalog,
+            grants,
             agent_slots: Arc::new(tokio::sync::Semaphore::new(crate::agent::AGENT_MAX_CONCURRENT)),
             purger: Purger::default(),
             guard,
@@ -122,6 +136,8 @@ impl Database {
             pool_open_hook: tokio::sync::Mutex::default(),
             #[cfg(test)]
             save_pool_close_holds: std::sync::Mutex::default(),
+            #[cfg(test)]
+            fail_export_write: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -131,6 +147,7 @@ impl Database {
         self.running_tests.cancel_all();
         self.sessions.stop().await;
         self.catalog.clear();
+        self.grants.clear();
         self.pools.stop().await;
         self.tasks.close();
         self.tasks.wait().await;

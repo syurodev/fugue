@@ -11,6 +11,8 @@ mod control;
 pub(crate) mod count;
 mod cursor;
 mod cursor_batch;
+mod export;
+mod export_ro;
 mod run;
 mod run_stmt;
 mod tx;
@@ -96,6 +98,16 @@ pub(crate) enum SessionCmd {
         page_rows: usize,
         caller_cancel: CancellationToken,
         reply: oneshot::Sender<Result<QueryResult, Error>>,
+    },
+    ExportResult {
+        format: crate::export::ExportFormat,
+        omit_header: bool,
+        sql: String,
+        table: Vec<String>,
+        target: crate::export::ExportTarget,
+        overwrite: bool,
+        caller_cancel: CancellationToken,
+        reply: oneshot::Sender<Result<crate::export::ExportOutput, Error>>,
     },
     Commit {
         reply: oneshot::Sender<Result<TxState, Error>>,

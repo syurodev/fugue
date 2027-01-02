@@ -147,6 +147,23 @@ pub(super) async fn run_action<S: AsyncRead + AsyncWrite + Unpin>(
             s.flush().await?;
             write_frame(s, b'C', b"SELECT 1\0").await?;
         }
+        ExtAction::OversizedRowFrame { total_bytes } => {
+            send_row_desc(s, &[ExtCol { name: "wide".to_owned(), oid: 25 }]).await?;
+            let frame_len = u32::try_from(4 + total_bytes).unwrap();
+            let mut hdr = [0u8; 5];
+            hdr[0] = b'D';
+            hdr[1..].copy_from_slice(&frame_len.to_be_bytes());
+            s.write_all(&hdr).await?;
+            let chunk = vec![b'x'; 64 * 1024];
+            let mut rem = total_bytes;
+            while rem > 0 {
+                let n = rem.min(chunk.len());
+                s.write_all(&chunk[..n]).await?;
+                rem -= n;
+            }
+            s.flush().await?;
+            write_frame(s, b'C', b"SELECT 1\0").await?;
+        }
         ExtAction::SetParam { name, value } => {
             if maybe_nodata(skip_nodata).is_some() {
                 write_frame(s, b'n', &[]).await?;
