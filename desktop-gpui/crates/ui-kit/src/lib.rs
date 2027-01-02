@@ -150,7 +150,7 @@ pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, show
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use field_note::{agent_marker, secret_note, warning_line};
 pub use fonts::{load_fonts, FONT_FILES};
-pub use form::{field_error, field_row, form_column, FormField, FORM_MAX_W};
+pub use form::{field_error, field_row, form_column, form_width, FormField};
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};

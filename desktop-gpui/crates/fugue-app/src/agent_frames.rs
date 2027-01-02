@@ -174,5 +174,7 @@ pub(crate) fn banner_frame(
     if lines.is_none() && table.is_none() {
         return banner;
     }
-    banner.body(v_flex().w_full().min_w_0().children(lines).children(table.map(reaching_out)))
+    // Under the last block as far as from its sides: the card keeps more than the list's reach under it.
+    let table = table.map(|table| reaching_out(table).when(open, |el| el.mb(px(-(CHANGE_LIST_REACH - 1.0)))));
+    banner.body(v_flex().w_full().min_w_0().children(lines).children(table))
 }

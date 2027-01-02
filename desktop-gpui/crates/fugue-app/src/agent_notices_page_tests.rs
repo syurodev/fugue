@@ -1,8 +1,8 @@
 //! What the two frames say of a page as its form is now, that a question asked twice is answered twice, and what a
 //! leaving or a replaced one takes.
 
-use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentRequest, AgentValue, AskReason, SlotKind, MOVE_GUARD};
-use fugue_store::{AgentScreen, ALSO_SENT_NOTE, ENDPOINT_MARK, OTHER_MARK, SECRETS_DROPPED, SECRET_DROPPED, TRUST_ANCHOR_MARK};
+use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentRequest, AgentScreen, AgentValue, AskReason, SlotKind, MOVE_GUARD};
+use fugue_store::{ALSO_SENT_NOTE, ENDPOINT_MARK, MAY_MOVE_MARK, OTHER_MARK, SECRETS_DROPPED, SECRET_DROPPED, TRUST_ANCHOR_MARK};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, TestAppContext};
 
 use super::tests::*;
@@ -366,7 +366,9 @@ fn a_row_stands_under_the_caption_of_what_it_decides_and_says_the_rest_under_its
     let trusted = [attribute(AgentFieldRole::Endpoint), attribute(AgentFieldRole::TrustAnchor)];
     ssl.value = AgentValue::List(vec![trusted.into()]);
     let (note, ca) = (field("note", AgentFieldRole::None, "x"), field("ca", AgentFieldRole::TrustAnchor, "/tmp/ca"));
-    request.draft = vec![note, field("host", AgentFieldRole::Endpoint, "evil.test"), ca, ssl];
+    let mut hops = field("hops", AgentFieldRole::None, "");
+    hops.value = AgentValue::List(vec![vec![attribute(AgentFieldRole::None)]]); // nobody gave it a role: it may move the secret
+    request.draft = vec![note, hops, field("host", AgentFieldRole::Endpoint, "evil.test"), ca, ssl];
     rig.arrive(request);
     settle(&mut rig);
     click(&mut rig, "agent-changes");
@@ -378,6 +380,7 @@ fn a_row_stands_under_the_caption_of_what_it_decides_and_says_the_rest_under_its
         at("CA", TRUST_ANCHOR_MARK, &[]),
         at("SSL", TRUST_ANCHOR_MARK, &[ALSO_SENT_NOTE]),
         at("HOST", ENDPOINT_MARK, &[]),
+        at("HOPS", MAY_MOVE_MARK, &[]),
         at("NOTE", OTHER_MARK, &[]),
     ];
     assert_eq!(captions(&mut rig), expected);

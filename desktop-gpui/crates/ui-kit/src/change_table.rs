@@ -12,13 +12,13 @@ use std::rc::Rc;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{div, point, relative, App, Div, ElementId, FontWeight, Hsla, Pixels, ScrollHandle, SharedString, Stateful, Window};
+use gpui::{canvas, div, point, relative, App, Div, ElementId, FontWeight, Hsla, Pixels, ScrollHandle, SharedString, Stateful, Window};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::grouped_rows::grouped_rows;
 use crate::measure::{small_mono_advance, small_text_width};
-use crate::one_line::one_line;
+use crate::one_line::one_line_coded;
 use crate::px;
 use crate::scroll::scrollbar_for;
 use crate::theme::{Tokens, GAP_TIGHT, RADIUS_CARD, TEXT_CAPTION, TEXT_SM};
@@ -32,9 +32,12 @@ const LABEL_MAX: usize = 80;
 const UNKNOWN: &str = "not known";
 /// In the place of a value with nothing in it.
 const EMPTY: &str = "empty";
-/// The most of the width that the labels and the old values take; the new values have the rest.
-const LABEL_SHARE: f32 = 0.3;
-const OLD_SHARE: f32 = 0.36;
+/// The most of a row that the labels and the old values take: the new values have the rest, which is no less than the
+/// old ones' at any width a row stands on one line.
+const LABEL_SHARE: f32 = 0.25;
+const OLD_SHARE: f32 = 0.3;
+/// A value is written over these too: a tab is written as an arrow elsewhere, and either would read as "old, arrow, new".
+const ARROWS: [char; 2] = ['\t', '\u{2192}'];
 /// Above and under the lines of a row, and at its sides. The scrollbar lies over the room at the trailing side.
 const ROW_PAD_Y: f32 = 6.0;
 const ROW_PAD_X: f32 = 12.0;
@@ -84,7 +87,7 @@ fn written(value: Option<&[String]>) -> Written {
 }
 
 fn clean(text: &str, max: usize) -> String {
-    let (written, cut) = one_line(text, max);
+    let (written, cut) = one_line_coded(text, max, &ARROWS);
     if cut {
         format!("{written}\u{2026} (cut)")
     } else {
@@ -158,7 +161,8 @@ fn row(at: usize, line: Line, notes: &[SharedString], widths: Option<(f32, f32)>
         Some((label_w, old_w)) => {
             let name = name.w(px(label_w)).max_w(relative(LABEL_SHARE)).flex_shrink_0();
             let old = div().w(px(old_w)).max_w(relative(OLD_SHARE)).flex_shrink_0().min_w_0().child(old);
-            let new = div().flex_1().min_w_0().child(new);
+            let old = old.debug_selector(move || format!("change-old-{at}"));
+            let new = div().flex_1().min_w_0().child(new).debug_selector(move || format!("change-new-{at}"));
             h_flex().w_full().min_w_0().items_start().gap(px(COLUMN_GAP)).child(name).child(old).child(arrow).child(new)
         }
         None => {
@@ -217,6 +221,11 @@ fn scrolled(key: &str, at: f32, page: f32, line: f32, end: f32) -> Option<f32> {
     Some(to.clamp(-end, 0.0))
 }
 
+/// Whether the rows go past the box they scroll in, as last laid out.
+fn overflows(handle: &ScrollHandle) -> bool {
+    f32::from(handle.max_offset().y) > 0.5
+}
+
 /// The list of the changes, one line a field or, `stacked`, the label over the values for a narrow place.
 #[derive(IntoElement)]
 pub struct ChangeTable {
@@ -260,8 +269,12 @@ impl RenderOnce for ChangeTable {
         let t = Tokens::of(cx);
         let (muted, ring) = (t.fg_muted, t.row_cursor());
         let words = counted(self.total, self.rows.len());
-        // How many there are is said on screen only where some of them are left out.
-        let count = (self.total > self.rows.len()).then(|| div().pb_1().text_size(px(TEXT_CAPTION)).text_color(muted).child(words.clone()));
+        // How many there are is said on screen where some of them are left out, or out of sight.
+        let overflows = overflows(&handle);
+        let count = (self.total > self.rows.len() || overflows).then(|| {
+            let count = div().pt(px(CHANGE_LIST_REACH)).pb_1().pl(px(CHANGE_LIST_REACH));
+            count.text_size(px(TEXT_CAPTION)).text_color(muted).debug_selector(|| "change-count".into()).child(words.clone())
+        });
         let lines: Vec<Line> = self.rows.iter().map(line).collect();
         let widths = (!self.stacked).then(|| columns(&lines, window, cx));
         let mut rows =
@@ -288,6 +301,14 @@ impl RenderOnce for ChangeTable {
             .py(px(CHANGE_LIST_REACH - 1.0))
             .debug_selector(|| "change-rows".into())
             .children(parts);
+        // The layout says whether the rows go past the box, after the count was built: one more frame where that changed.
+        // The count stands outside the box that scrolls, so that it cannot change the answer.
+        let seen = handle.clone();
+        let watch = move |_, window: &mut Window, _: &mut App| {
+            if self::overflows(&seen) != overflows {
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        };
         // The ring and the keys are on a box around the scroll: a border on the area that scrolls would keep its last
         // pixels out of reach.
         let area = div()
@@ -312,64 +333,13 @@ impl RenderOnce for ChangeTable {
                     }
                 })
             })
-            .child(scrollbar_for(scroller, &handle));
+            .child(scrollbar_for(scroller, &handle))
+            // After the scroll in the tree, so that it is laid out when this asks.
+            .child(canvas(watch, |_, _, _, _| {}).absolute().size_0());
         v_flex().w_full().min_w_0().debug_selector(|| "change-table".into()).children(count).child(area)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{blocks, clean, counted, scrolled, spoken, written, ChangeRow, Written};
-
-    fn lines(all: &[&str]) -> Vec<String> {
-        all.iter().map(|line| (*line).to_owned()).collect()
-    }
-
-    #[test]
-    fn a_value_that_is_not_there_is_said_in_words_and_never_left_blank() {
-        assert_eq!(written(None), Written::Word("not known"));
-        assert_eq!(written(Some(&[])), Written::Word("empty"));
-        assert_eq!(written(Some(&lines(&[""]))), Written::Word("empty"));
-        // A value that reads like the word stays a value.
-        assert_eq!(written(Some(&lines(&["not known"]))), Written::Lines(lines(&["not known"])));
-    }
-
-    #[test]
-    fn a_hostile_value_is_one_line_and_cut_with_the_cut_shown() {
-        let got = written(Some(&lines(&["a\u{202E}b\nc\u{200B}d", &"x".repeat(10_000)])));
-        let Written::Lines(got) = got else { unreachable!("two lines were given") };
-        assert_eq!(got[0], "a<U+202E>b\u{21B5}c<U+200B>d");
-        assert_eq!(got[1], format!("{}\u{2026} (cut)", "x".repeat(300)));
-        assert_eq!(clean("Host\u{2067}", 80), "Host<U+2067>");
-        let (group, notes) = ("What is trusted".into(), ["Contains a letter".into()]);
-        let said = spoken("Host", &Written::Word("empty"), &Written::Lines(lines(&["evil.test"])), Some(&group), &notes);
-        assert_eq!(said, "Host: old empty, new evil.test. What is trusted. Contains a letter");
-    }
-
-    #[test]
-    fn the_rows_of_a_group_are_one_block_under_one_caption_and_rows_of_none_have_no_caption() {
-        let row = |group: Option<&'static str>| {
-            let (label, group) = ("Host".into(), group.map(Into::into));
-            ChangeRow { label, old: None, new: Vec::new(), group, notes: Vec::new() }
-        };
-        let of = |rows: &[ChangeRow]| blocks(rows).map(|(words, len)| (words.map(ToString::to_string), len)).collect::<Vec<_>>();
-        let rows = [row(Some("a")), row(Some("a")), row(Some("b"))];
-        assert_eq!(of(&rows), [(Some("a".into()), 2), (Some("b".into()), 1)]);
-        assert_eq!(of(&[row(None), row(None)]), [(None, 2)]);
-    }
-
-    #[test]
-    fn the_count_says_how_many_change_and_how_many_are_shown() {
-        assert_eq!(counted(1, 1), "1 change");
-        assert_eq!(counted(3, 3), "3 changes");
-        assert_eq!(counted(80, 64), "80 changes, the first 64 shown");
-    }
-
-    #[test]
-    fn keys_scroll_within_the_rows_and_others_are_left_alone() {
-        let to = |key, at| scrolled(key, at, 100.0, 24.0, 300.0);
-        assert_eq!((to("down", 0.0), to("up", 0.0), to("pagedown", 0.0)), (Some(-24.0), Some(0.0), Some(-90.0)));
-        assert_eq!((to("end", 0.0), to("home", -200.0), to("down", -290.0)), (Some(-300.0), Some(0.0), Some(-300.0)));
-        assert_eq!(to("a", 0.0), None);
-    }
-}
+#[path = "change_table_tests.rs"]
+mod tests;

@@ -62,8 +62,8 @@ pub fn secret_note(id: impl Into<ElementId>, name: &str, place: &str, cx: &App) 
     Some(line(id.into(), words, Lucide::KeyRound, colour, cx).debug_selector(|| "secret-note".into()))
 }
 
-/// A consequence the user should see before going on, for a block whose own mark already warns: words alone, in the
-/// colour of the text, which carry it. `id` names it among its siblings.
+/// A consequence the user should see before going on, said in a block under its words, which a question and the banner
+/// of a filled form both are: words alone, in the colour of the text, which carry it. `id` names it among its siblings.
 pub fn warning_line(id: impl Into<ElementId>, words: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
     let (id, words, colour): (ElementId, SharedString, _) = (id.into(), words.into(), Tokens::of(cx).fg);
     let line = div().id(id).role(Role::Label).aria_label(words.clone()).w_full().min_w_0();
