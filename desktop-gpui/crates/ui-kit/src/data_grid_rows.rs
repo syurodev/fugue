@@ -4,14 +4,14 @@
 use std::ops::Range;
 
 use gpui::prelude::*;
-use gpui::{div, AnyElement, App, Div, Role, SharedString, Stateful, WeakEntity};
+use gpui::{div, AnyElement, App, Div, MouseButton, Role, SharedString, Stateful, WeakEntity};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::data_grid::DataGrid;
 use crate::data_grid_layout::Geometry;
 use crate::data_grid_select::Selection;
 use crate::data_grid_source::SelectionKind;
-use crate::data_grid_source::{CellTone, GridRect, GridSource};
+use crate::data_grid_source::{CellTone, GridEvent, GridRect, GridSource};
 use crate::data_grid_text::{shown, spoken, word};
 use crate::data_grid_widths::{CELL_PAD, PILL_PAD};
 use crate::rows::tabular_figures;
@@ -171,6 +171,29 @@ impl<S: GridSource> Frame<'_, S> {
             .when(cell.tone == CellTone::Error, |el| el.child(lucide(Lucide::CircleAlert, 12.0, self.cx).text_color(color).flex_shrink_0()))
             .child(words)
             .when(cut, |el| el.child(lucide(Lucide::Scissors, 12.0, self.cx).text_color(t.fg_subtle).flex_shrink_0()))
+            .when(cell.jump, |el| {
+                let grid = self.grid.clone();
+                let btn = div()
+                    .id(("fk-jump", row.wrapping_mul(1024).wrapping_add(col)))
+                    .role(Role::Button)
+                    .aria_label("Open referenced row")
+                    .cursor_pointer()
+                    .flex_shrink_0()
+                    .w(px(18.0))
+                    .h(px(18.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(RADIUS_SM))
+                    .text_color(t.fg_muted)
+                    .hover(|s| s.bg(t.selected_wash).text_color(t.status_info))
+                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                        cx.stop_propagation();
+                        grid.update(cx, |_, cx| cx.emit(GridEvent::Jump { row, col })).ok();
+                    })
+                    .child(lucide(Lucide::ArrowUpRight, 12.0, self.cx));
+                el.child(btn)
+            })
             .when(cursor, |el| el.child(self.ring()))
             .into_any_element()
     }

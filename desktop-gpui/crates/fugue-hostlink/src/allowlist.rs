@@ -119,7 +119,14 @@ pub const PROVIDE_PASSWORD: &str = "/fugue.database.v1.DatabaseService/ProvidePa
 pub const LIST_DATABASES: &str = "/fugue.database.v1.DatabaseService/ListDatabases";
 pub const LIST_SCHEMAS: &str = "/fugue.database.v1.DatabaseService/ListSchemas";
 pub const LIST_OBJECTS: &str = "/fugue.database.v1.DatabaseService/ListObjects";
+pub const DESCRIBE_TABLE: &str = "/fugue.database.v1.DatabaseService/DescribeTable";
 pub const REFRESH_SCHEMA: &str = "/fugue.database.v1.DatabaseService/RefreshSchema";
+pub const OPEN_SESSION: &str = "/fugue.database.v1.DatabaseService/OpenSession";
+pub const DB_CLOSE_SESSION: &str = "/fugue.database.v1.DatabaseService/CloseSession";
+pub const BROWSE_TABLE: &str = "/fugue.database.v1.DatabaseService/BrowseTable";
+pub const FETCH_PAGE: &str = "/fugue.database.v1.DatabaseService/FetchPage";
+pub const COUNT_ROWS: &str = "/fugue.database.v1.DatabaseService/CountRows";
+pub const CANCEL_QUERY: &str = "/fugue.database.v1.DatabaseService/CancelQuery";
 pub const LIST_SSH_CONFIGS: &str = "/fugue.ssh.v1.SshConfigService/List";
 
 /// A method the app may call: its exact path, how it is called and the request size it may carry.
@@ -290,6 +297,16 @@ pub const ROWS: &[Row] = &[
     row(LIST_SCHEMAS, CallKind::Unary, 2048),
     row(LIST_OBJECTS, CallKind::Unary, 2048),
     row(REFRESH_SCHEMA, CallKind::Unary, 2048),
+    // The table workbench (FUG-531). DescribeTable carries ids, database, schema and table names (4 KiB); OpenSession
+    // adds an optional database (1 KiB); BrowseTable and CountRows carry a WHERE filter of up to 64 KiB plus ids,
+    // identifiers and (for BrowseTable) FK jump values.
+    row(DESCRIBE_TABLE, CallKind::Unary, 4 * 1024),
+    row(OPEN_SESSION, CallKind::Unary, 1024),
+    row(DB_CLOSE_SESSION, CallKind::Unary, 512),
+    row(BROWSE_TABLE, CallKind::Unary, 96 * 1024),
+    row(FETCH_PAGE, CallKind::Unary, 1024),
+    row(COUNT_ROWS, CallKind::Unary, 72 * 1024),
+    row(CANCEL_QUERY, CallKind::Unary, 512),
     // The SSH configurations a connection may tunnel through (FUG-530), read only: a workspace id.
     row(LIST_SSH_CONFIGS, CallKind::Unary, 256),
 ];

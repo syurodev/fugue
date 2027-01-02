@@ -247,7 +247,8 @@ impl Measure {
             }
             let cell = source.cell(row, col);
             let (written, cut) = shown(&cell.text, cell.tone);
-            let mut marks = f32::from(u8::from(cut || cell.cut)) + f32::from(u8::from(cell.tone == CellTone::Error));
+            let mut marks =
+                f32::from(u8::from(cut || cell.cut)) + f32::from(u8::from(cell.tone == CellTone::Error)) + f32::from(u8::from(cell.jump));
             marks *= MARK_W;
             let pill = cell.text.is_empty() && word(cell.tone).is_some();
             let (size, style) = if pill {

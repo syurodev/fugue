@@ -1,6 +1,6 @@
 //! The session store hands the link's and the vault's news to the Database store.
 
-use fugue_hostlink::{DbListing, LinkState, Update, VaultStatus, VaultUpdate};
+use fugue_hostlink::{DatabaseCommand, DbListing, LinkState, Update, VaultStatus, VaultUpdate};
 use gpui::{AppContext as _, Entity, TestAppContext};
 
 use super::*;
@@ -98,4 +98,47 @@ fn a_view_is_not_redrawn_for_what_changes_nothing(cx: &mut TestAppContext) {
     store.update(cx, |d, cx| d.apply(DatabaseUpdate::Refreshed { ticket: 7, result: Ok(()) }, cx));
     store.update(cx, |d, cx| d.cancel_test(7, cx));
     assert_eq!(redraws(cx), 0);
+}
+
+#[gpui::test]
+fn abandoned_open_flushes_close_session_through_apply(cx: &mut TestAppContext) {
+    let (handle, mut sent) = Handle::watched();
+    let store = cx.new(|_| DatabaseStore::new(Some(handle)));
+    let mut pg = conn("pg1");
+    pg.database = "shop".to_owned();
+    store.update(cx, |d, cx| d.read_list(W1, cx));
+    let Some(Command::Database(DatabaseCommand::List { ticket: list_ticket, .. })) = sent.try_recv().ok() else {
+        panic!("expected List");
+    };
+    let listing = DbListing { connections: vec![pg], details_withheld: false };
+    store.update(cx, |d, cx| d.apply(DatabaseUpdate::Listed { ticket: list_ticket, result: Ok(listing) }, cx));
+
+    let key = crate::database_table::DbTableKey {
+        owner: 1,
+        workspace_id: W1.to_owned(),
+        connection_id: "pg1".to_owned(),
+        database: "shop".to_owned(),
+        schema: "public".to_owned(),
+        object: "orders".to_owned(),
+    };
+    store.update(cx, |d, cx| d.open_table(key.clone(), None, cx));
+    let Some(Command::Database(DatabaseCommand::OpenSession { ticket: open_ticket, .. })) = sent.try_recv().ok() else {
+        panic!("expected OpenSession");
+    };
+
+    store.update(cx, |d, cx| d.close_table(&key, cx));
+    assert!(sent.try_recv().is_err(), "no session id yet to close");
+
+    store.update(cx, |d, cx| {
+        d.apply(DatabaseUpdate::SessionOpened { ticket: open_ticket, result: Ok("sess-abandoned".to_owned()) }, cx);
+    });
+    match sent.try_recv() {
+        Ok(Command::Database(DatabaseCommand::CloseSession { session_id, .. })) => {
+            assert_eq!(session_id, "sess-abandoned");
+        }
+        Ok(Command::Database(_)) => panic!("expected CloseSession for abandoned open"),
+        Ok(_) => panic!("expected Database CloseSession command"),
+        Err(err) => panic!("expected CloseSession for abandoned open, got {err}"),
+    }
+    assert!(store.read_with(cx, |d, _| d.state().commands.is_empty()));
 }

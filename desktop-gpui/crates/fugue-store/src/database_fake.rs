@@ -113,4 +113,44 @@ impl DatabaseStore {
         let result = result.map(|record| record.map(Box::new)).map_err(|code| RpcFailure { code: code.to_owned() });
         self.run(cx, |state| state.apply(DatabaseUpdate::Written { ticket, result }))
     }
+
+    /// Feeds any `DatabaseUpdate` into the store (used by table workbench tests and shots).
+    pub fn fake_update(&mut self, update: DatabaseUpdate, cx: &mut Context<Self>) -> bool {
+        self.run(cx, |state| state.apply(update))
+    }
+
+    /// Seeds a table tab with a description, columns and rows for shots and view tests.
+    pub fn fake_table_ready(
+        &mut self,
+        key: crate::database_table::DbTableKey,
+        session_id: &str,
+        desc: fugue_hostlink::DbTableDescription,
+        response: fugue_hostlink::DbBrowseResponse,
+        cx: &mut Context<Self>,
+    ) {
+        self.run(cx, |state| {
+            state.open_table(key.clone(), None);
+            let open_t = state.commands.pop().and_then(|cmd| match cmd {
+                DatabaseCommand::OpenSession { ticket, .. } => Some(ticket),
+                _ => None,
+            });
+            if let Some(ticket) = open_t {
+                state.apply(DatabaseUpdate::SessionOpened { ticket, result: Ok(session_id.to_owned()) });
+            }
+            let (mut desc_t, mut browse_t) = (None, None);
+            for cmd in std::mem::take(&mut state.commands) {
+                match cmd {
+                    DatabaseCommand::DescribeTable { ticket, .. } => desc_t = Some(ticket),
+                    DatabaseCommand::BrowseTable { ticket, .. } => browse_t = Some(ticket),
+                    _ => {}
+                }
+            }
+            if let Some(ticket) = desc_t {
+                state.apply(DatabaseUpdate::TableDescribed { ticket, result: Ok(Box::new(desc)) });
+            }
+            if let Some(ticket) = browse_t {
+                state.apply(DatabaseUpdate::TableBrowsed { ticket, result: Ok(Box::new(response)) });
+            }
+        });
+    }
 }

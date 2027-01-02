@@ -95,6 +95,13 @@ mod database_form;
 mod database_lists;
 mod database_model;
 mod database_read;
+mod database_table;
+mod database_table_ops;
+#[cfg(test)]
+mod database_table_r2_tests;
+#[cfg(test)]
+mod database_table_tests;
+mod database_table_types;
 #[cfg(test)]
 mod database_test_support;
 mod database_tree;
@@ -133,9 +140,12 @@ pub use database_actions::{DbTestRun, DbWrite};
 pub use database_errors::{database_step_failure, database_warning_text, DbFailure, DbOp};
 pub use database_model::{DatabaseState, DbWithheld};
 pub use database_read::{DbNodeKey, DbRead, DbStatus};
+pub use database_table::{DbCountState, DbSort, DbTableKey, DbTableSession, DbTableStatus, PendingBrowse, TABLE_PAGE_ROWS, TABLE_ROW_CAP};
 pub use fugue_hostlink::{
-    DbAuth, DbConnection, DbEngine, DbIdent, DbNodeContent, DbObject, DbObjectKind, DbParsedUrl, DbSave, DbSaveMode, DbSchema, DbScope,
-    DbSecrets, DbSshChoice, DbSslMode, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,
+    DbAuth, DbBrowseRequest, DbBrowseResponse, DbColumn, DbConnection, DbCountResult, DbEngine, DbFkJump, DbForeignKey, DbIdent, DbIndex,
+    DbKey, DbNodeContent, DbObject, DbObjectKind, DbParsedUrl, DbResult, DbResultColumn, DbRow, DbSave, DbSaveMode, DbSchema, DbScope,
+    DbSecrets, DbSshChoice, DbSslMode, DbStatementError, DbStep, DbStepStatus, DbTableDescription, DbTestResult, DbTestStep, DbValue,
+    DbValueKind, DbWarning, DbWarningCode,
 };
 pub use hold::{near, AppMove};
 pub use row_motion::Top;
@@ -183,6 +193,8 @@ mod shimmer;
 mod shimmer_store_tests;
 #[cfg(feature = "shots")]
 mod shots;
+#[cfg(feature = "shots")]
+mod shots_database_table;
 #[cfg(feature = "shots")]
 mod shots_detail;
 #[cfg(feature = "shots")]
@@ -275,7 +287,7 @@ pub use env::{
 };
 pub use failure::{classify_host_error, classify_link_error, Failure, FailureAction, FailureCode, Tone};
 #[cfg(feature = "test-support")]
-pub use fugue_hostlink::DatabaseCommand;
+pub use fugue_hostlink::{DatabaseCommand, DatabaseUpdate};
 // What an agent asks to be shown, typed and checked by the link (FUG-514).
 pub use fugue_hostlink::{AgentAction, AgentEffect, AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
 pub use fugue_hostlink::{ChangeKind, CodeCommand, CodeUpdate, FileAt, FileBody, FileRead, LinkVerdict, MarksAsk, RpcFailure};
@@ -318,6 +330,8 @@ pub use session_tree_rows::{Nav, Row, RowKind, LOADING_NOTE};
 pub use shimmer::{Lit, Shimmer};
 #[cfg(feature = "shots")]
 pub use shots::{settings_scene, SettingsScene};
+#[cfg(feature = "shots")]
+pub use shots_database_table::{database_table_answer, database_table_scene, database_table_store};
 #[cfg(feature = "shots")]
 pub use shots_detail::{detail_transcript, DetailScene};
 #[cfg(feature = "shots")]

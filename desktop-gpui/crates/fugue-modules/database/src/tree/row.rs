@@ -53,6 +53,8 @@ pub(crate) struct Node {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Object {
     pub id: String,
+    pub database: fugue_store::DbIdent,
+    pub schema: fugue_store::DbIdent,
     pub kind: DbObjectKind,
     pub name: Name,
     pub note: Option<SharedString>,

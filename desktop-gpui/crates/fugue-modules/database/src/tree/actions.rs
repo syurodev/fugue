@@ -1,6 +1,6 @@
 //! What a gesture on a row does: fold and unfold, put right a read that failed, the row's menu and what it picks.
 
-use fugue_store::DbNodeKey;
+use fugue_store::{DbIdent, DbNodeKey, DbObjectKind};
 use gpui::{Context, Pixels, Point, SharedString, Window};
 use ui_kit::copy_text;
 
@@ -8,6 +8,7 @@ use super::row::{Fix, Kind, Row};
 use super::target::node_key;
 use super::{menu, password, DatabaseTree, TreeEvent};
 use crate::delete::ask_delete;
+use crate::table::TableTarget;
 
 impl DatabaseTree {
     fn row(&self, key: &str) -> Option<Row> {
@@ -23,8 +24,8 @@ impl DatabaseTree {
         });
     }
 
-    /// Enter or a press: a row that unfolds does, one that failed is put right. An object is only selected: nothing
-    /// opens it yet.
+    /// Enter or a press: a row that unfolds does, one that failed is put right, and a table, view or materialized
+    /// view opens its data tab.
     pub(super) fn activate(&mut self, key: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.row(key) else { return };
         if let Some(open) = row.open {
@@ -32,6 +33,17 @@ impl DatabaseTree {
             self.fold(key, !open, cx);
         } else if matches!(row.kind, Kind::Failed(_)) {
             self.fix(key, window, cx);
+        } else if let Kind::Object(obj) = row.kind {
+            if matches!(obj.kind, DbObjectKind::Table | DbObjectKind::View | DbObjectKind::MaterializedView) {
+                let target = TableTarget {
+                    connection_id: obj.id,
+                    database: obj.database,
+                    schema: obj.schema,
+                    object: DbIdent { name: obj.name.exact, display: obj.name.shown.to_string() },
+                    kind: obj.kind,
+                };
+                cx.emit(TreeEvent::OpenTable(target));
+            }
         }
     }
 
@@ -56,7 +68,7 @@ impl DatabaseTree {
     fn ask_password(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.store.read(cx).state();
         let Some(record) = state.detailed(&self.workspace.0, id).cloned() else { return };
-        password::ask(cx.weak_entity(), self.workspace.0.clone(), record, window, cx);
+        password::ask(self.store.clone(), cx.weak_entity(), self.workspace.0.clone(), record, window, cx);
     }
 
     pub(super) fn open_menu(&mut self, key: &str, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {

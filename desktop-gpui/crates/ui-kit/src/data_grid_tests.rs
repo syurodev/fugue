@@ -26,12 +26,23 @@ struct Page {
     numeric: Option<usize>,
     /// The rows past the tenth hold longer values.
     wide: bool,
+    /// The cells of this column carry a jump arrow.
+    jumps: Option<usize>,
     asked: Rc<RefCell<Vec<(usize, usize)>>>,
 }
 
 impl Default for Page {
     fn default() -> Self {
-        Self { generation: 0, rows: 50_000, cols: 100, status: GridStatus::Ready, numeric: None, wide: false, asked: Rc::default() }
+        Self {
+            generation: 0,
+            rows: 50_000,
+            cols: 100,
+            status: GridStatus::Ready,
+            numeric: None,
+            wide: false,
+            jumps: None,
+            asked: Rc::default(),
+        }
     }
 }
 
@@ -55,13 +66,15 @@ impl GridSource for Page {
 
     fn cell(&self, row: usize, col: usize) -> GridCell<'_> {
         self.asked.borrow_mut().push((row, col));
-        match (row, col) {
+        let mut cell = match (row, col) {
             (0, 1) => GridCell::new("", CellTone::Null),
             (0, 2) => GridCell::new("a\nb", CellTone::Normal),
             (0, 3) => GridCell::new("NULL", CellTone::Normal),
             _ if self.wide && row >= 10 => GridCell::new(format!("a longer value {row}:{col}"), CellTone::Normal),
             _ => GridCell::new(format!("{row}:{col}"), CellTone::Normal),
-        }
+        };
+        cell.jump = self.jumps == Some(col);
+        cell
     }
 
     fn status(&self) -> GridStatus {

@@ -33,7 +33,10 @@ mod database;
 mod database_calls;
 mod database_catalog;
 mod database_link;
+mod database_schema;
 mod database_settings;
+mod database_table;
+mod database_table_calls;
 mod detail;
 mod detail_map;
 mod discovery;
@@ -67,6 +70,8 @@ mod subagents_link;
 mod subscriptions;
 pub mod topics;
 mod transport;
+#[cfg(test)]
+mod transport_untimed_tests;
 mod trust;
 mod vault;
 mod vault_link;
@@ -113,7 +118,11 @@ pub use database_catalog::{
     DbIdent, DbNodeContent, DbObject, DbObjectKind, DbSchema, DbStep, DbStepStatus, DbTestResult, DbTestStep, DbWarning, DbWarningCode,
 };
 pub use database_link::{DatabaseCommand, DatabaseUpdate};
+pub use database_schema::{DbColumn, DbForeignKey, DbIndex, DbKey, DbTableDescription};
 pub use database_settings::{DbAuth, DbEngine, DbSaveMode, DbScope, DbSslMode};
+pub use database_table::{
+    DbBrowseRequest, DbBrowseResponse, DbCountResult, DbFkJump, DbResult, DbResultColumn, DbRow, DbStatementError, DbValue, DbValueKind,
+};
 pub use detail::{
     DetailBody, DetailCut, DetailEntry, DetailLabels, DetailText, DiffBody, DiffFile, DiffHunk, DiffLine, DiffLineKind, EntriesBody,
     FetchedBody, ItemDetail, JiraBody, McpErrorBody, TableBody, TableCell, TableCellKind, TerminalBody, TerminalSpan, CODE_ITEM_NOT_FOUND,

@@ -162,7 +162,7 @@ impl DatabaseSlot {
     pub(crate) fn form_shown(&self) -> Option<&gpui::Entity<crate::form::Form>> {
         match &self.page {
             Page::Form(form) => Some(form),
-            Page::Start => None,
+            Page::Start | Page::Tables(_) => None,
         }
     }
 

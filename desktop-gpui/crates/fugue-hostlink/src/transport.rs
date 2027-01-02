@@ -75,23 +75,34 @@ impl Link {
         send.send_request(request).await.map_err(|_| LinkError::Unavailable)
     }
 
-    pub async fn unary<Req: Message, Res: Message + Default>(&self, method: &Unary<Req, Res>, message: &Req) -> Result<Res, LinkError> {
+    async fn unary_raw<Req: Message, Res: Message + Default>(&self, method: &Unary<Req, Res>, message: &Req) -> Result<Res, LinkError> {
         let body = message.encode_to_vec();
         // The gate runs before anything is built: an unlisted method or an oversize request never leaves.
         allowlist::check(method.path, CallKind::Unary, body.len())?;
         let request = self.request(method.path, "application/proto", Bytes::from(body))?;
-        tokio::time::timeout(UNARY_TIMEOUT, async {
-            let response = self.send(request).await?;
-            let status = response.status();
-            let body =
-                Limited::new(response.into_body(), MAX_MESSAGE_BYTES).collect().await.map_err(|_| LinkError::Unavailable)?.to_bytes();
-            if status != StatusCode::OK {
-                return Err(wire::unary_error(&body));
-            }
-            Res::decode(body).map_err(|_| LinkError::Protocol("a response did not decode"))
-        })
-        .await
-        .map_err(|_| LinkError::Unavailable)?
+        let response = self.send(request).await?;
+        let status = response.status();
+        let body = Limited::new(response.into_body(), MAX_MESSAGE_BYTES).collect().await.map_err(|_| LinkError::Unavailable)?.to_bytes();
+        if status != StatusCode::OK {
+            return Err(wire::unary_error(&body));
+        }
+        Res::decode(body).map_err(|_| LinkError::Protocol("a response did not decode"))
+    }
+
+    pub async fn unary<Req: Message, Res: Message + Default>(&self, method: &Unary<Req, Res>, message: &Req) -> Result<Res, LinkError> {
+        tokio::time::timeout(UNARY_TIMEOUT, self.unary_raw(method, message)).await.map_err(|_| LinkError::Unavailable)?
+    }
+
+    /// A unary call with no client deadline (user database queries): ends on answer, cancellation, or lost connection.
+    pub async fn unary_untimed<Req: Message, Res: Message + Default>(
+        &self,
+        method: &Unary<Req, Res>,
+        message: &Req,
+    ) -> Result<Res, LinkError> {
+        tokio::select! {
+            result = self.unary_raw(method, message) => result,
+            () = self.closed() => Err(LinkError::Unavailable),
+        }
     }
 
     /// Opens a server stream. Dropping the returned stream cancels it on the wire.

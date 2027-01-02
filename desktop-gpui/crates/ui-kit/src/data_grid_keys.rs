@@ -66,6 +66,7 @@ impl<S: GridSource> DataGrid<S> {
                 return self.change(None, cx);
             }
             ("enter", false) => return self.enter(cx),
+            ("enter", true) if !extend => return self.follow(cx),
             // The spreadsheet keys that take the whole column or row.
             ("space", _) if mods.control && !extend => return self.whole(SelectionKind::Columns, cx),
             ("space", false) if extend => return self.whole(SelectionKind::Rows, cx),
@@ -125,6 +126,15 @@ impl<S: GridSource> DataGrid<S> {
             SelectionKind::Columns => cx.emit(GridEvent::Sort { col }),
             _ if self.model.rect().is_some() => cx.emit(GridEvent::Activate { row, col }),
             _ => {}
+        }
+    }
+
+    /// The jump arrow of the cell the keyboard stands on. A cell without one leaves the key to the module and the app.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        let Some(Selection { mode: SelectionKind::Cells, focus: Pos { row, col }, .. }) = self.model.selection() else { return };
+        if self.model.rect().is_some() && self.source.read(cx).cell(row, col).jump {
+            cx.stop_propagation();
+            cx.emit(GridEvent::Jump { row, col });
         }
     }
 

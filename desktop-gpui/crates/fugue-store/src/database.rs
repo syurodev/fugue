@@ -18,12 +18,13 @@
 
 #[cfg(feature = "test-support")]
 use fugue_hostlink::DatabaseCommand;
-use fugue_hostlink::{Command, DatabaseUpdate, DbConnection, DbParsedUrl, DbSave, DbSecrets, Handle, SecretText};
+use fugue_hostlink::{Command, DatabaseUpdate, DbConnection, DbFkJump, DbParsedUrl, DbSave, DbSecrets, Handle, SecretText};
 use gpui::{Context, EventEmitter};
 
 use crate::database_errors::{DbFailure, DbOp};
 use crate::database_model::DatabaseState;
 use crate::database_read::DbNodeKey;
+use crate::database_table::DbTableKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DatabaseEvent {
@@ -67,7 +68,8 @@ impl DatabaseStore {
         &self.state
     }
 
-    fn flush(&mut self, cx: &mut Context<Self>) {
+    fn flush_commands(&mut self) -> bool {
+        let mut disconnected = false;
         for command in std::mem::take(&mut self.state.commands) {
             #[cfg(feature = "test-support")]
             if self.held {
@@ -75,9 +77,14 @@ impl DatabaseStore {
                 continue;
             }
             if !self.host.as_ref().is_some_and(|host| host.send(Command::Database(command))) {
-                self.state.disconnected();
+                disconnected |= self.state.disconnected();
             }
         }
+        disconnected
+    }
+
+    fn flush(&mut self, cx: &mut Context<Self>) {
+        self.flush_commands();
         for event in std::mem::take(&mut self.state.events) {
             cx.emit(event);
         }
@@ -94,6 +101,11 @@ impl DatabaseStore {
     fn run_if_changed(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut DatabaseState) -> bool) {
         if change(&mut self.state) {
             self.flush(cx);
+        } else if !self.state.commands.is_empty() && self.flush_commands() {
+            for event in std::mem::take(&mut self.state.events) {
+                cx.emit(event);
+            }
+            cx.notify();
         }
     }
 
@@ -174,6 +186,50 @@ impl DatabaseStore {
     /// Reads every schema of a saved connection's server, hidden ones too.
     pub fn read_all_schemas(&mut self, workspace_id: &str, id: &str, database: &str, cx: &mut Context<Self>) {
         self.run_if_changed(cx, |s| s.read_all_schemas(workspace_id, id, database));
+    }
+
+    pub fn open_table(&mut self, key: DbTableKey, fk_jump: Option<DbFkJump>, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.open_table(key, fk_jump));
+    }
+
+    pub fn close_table(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.close_table(key));
+    }
+
+    pub fn reload_table(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.reload_table(key));
+    }
+
+    pub fn browse_table(&mut self, key: &DbTableKey, filter: String, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.browse_table(key, filter));
+    }
+
+    pub fn sort_table(&mut self, key: &DbTableKey, column_index: u32, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.sort_table(key, column_index));
+    }
+
+    pub fn fetch_next_page(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.fetch_next_page(key));
+    }
+
+    pub fn acknowledge_warning(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.acknowledge_warning(key));
+    }
+
+    pub fn dismiss_warning(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.dismiss_warning(key));
+    }
+
+    pub fn count_rows(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.count_rows(key));
+    }
+
+    pub fn cancel_count(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.cancel_count(key));
+    }
+
+    pub fn cancel_query(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.cancel_query(key));
     }
 
     /// Folds in what the link reported.

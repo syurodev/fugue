@@ -59,11 +59,13 @@ pub struct GridCell<'a> {
     pub tone: CellTone,
     /// The source holds only a part of the value.
     pub cut: bool,
+    /// Outgoing foreign-key cell whose value is present and uncut: draws a jump arrow.
+    pub jump: bool,
 }
 
 impl<'a> GridCell<'a> {
     pub fn new(text: impl Into<Cow<'a, str>>, tone: CellTone) -> Self {
-        Self { text: text.into(), tone, cut: false }
+        Self { text: text.into(), tone, cut: false, jump: false }
     }
 }
 
@@ -119,6 +121,8 @@ pub enum GridEvent {
     NearEnd,
     /// The sort mark of a column was pressed (or Enter while columns are selected).
     Sort { col: usize },
+    /// The foreign-key jump arrow of a cell was pressed, or Ctrl/Cmd+Enter on that cell.
+    Jump { row: usize, col: usize },
     /// The selected cells changed.
     Selected(Option<GridRect>),
 }

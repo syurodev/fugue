@@ -135,6 +135,7 @@ impl DatabaseState {
     fn drop_details(&mut self) {
         self.workspaces.values_mut().for_each(DbWorkspace::drop_details);
         self.refreshes.clear();
+        self.drop_tables();
         self.test = None;
         self.end_parsing("locked");
     }

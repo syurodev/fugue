@@ -13,7 +13,7 @@ mod draw;
 mod follow;
 mod menu;
 mod neighbour;
-mod password;
+pub(crate) mod password;
 mod row;
 mod target;
 mod view;
@@ -40,6 +40,7 @@ pub enum TreeEvent {
     New,
     Edit(String),
     Duplicate(String),
+    OpenTable(crate::table::TableTarget),
 }
 
 /// What the rows are drawn from.
@@ -307,11 +308,11 @@ fn list_row(row: &Row) -> ListRow {
         None => listed,
     };
     let listed = listed.spoken(row.spoken());
-    // A press folds a row that has a fold and puts a failure right; anything else it only chooses.
-    let listed = match row.open.is_none() && !matches!(row.kind, Kind::Failed(_)) {
-        true => listed.selects_only(),
-        false => listed,
-    };
+    // A press folds a row that has a fold, puts a failure right, and opens a table, view or materialized view.
+    let opens = row.open.is_some()
+        || matches!(row.kind, Kind::Failed(_))
+        || matches!(&row.kind, Kind::Object(obj) if matches!(obj.kind, fugue_store::DbObjectKind::Table | fugue_store::DbObjectKind::View | fugue_store::DbObjectKind::MaterializedView));
+    let listed = if opens { listed } else { listed.selects_only() };
     match row.selectable() {
         true => listed,
         false => listed.unselectable(),

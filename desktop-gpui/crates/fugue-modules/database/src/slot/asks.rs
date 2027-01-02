@@ -27,6 +27,7 @@ impl DatabaseSlot {
         match ask {
             Ask::New => false,
             Ask::Edit(id) | Ask::Duplicate(id) => self.store.read(cx).state().detailed(&self.workspace.0, id).is_none(),
+            Ask::OpenTable(target) => self.store.read(cx).state().detailed(&self.workspace.0, &target.connection_id).is_none(),
         }
     }
 
@@ -51,6 +52,7 @@ impl DatabaseSlot {
             Ask::New => here && read.is_fresh(cx),
             Ask::Edit(id) => here && read.connection_id() == id,
             Ask::Duplicate(_) => false,
+            Ask::OpenTable(_) => false,
         };
         let held = read.is_held();
         let (slot, asked) = (cx.weak_entity(), self.workspace.0.clone());
@@ -88,6 +90,9 @@ impl DatabaseSlot {
             Ask::Duplicate(id) => {
                 self.back_to_start(true, window, cx);
                 self.copy(id, window, cx);
+            }
+            Ask::OpenTable(target) => {
+                self.show_table(target, window, cx);
             }
         }
     }

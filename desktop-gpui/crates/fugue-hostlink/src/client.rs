@@ -84,6 +84,15 @@ impl HostClient {
         self.link.unary(method, request).await
     }
 
+    /// A unary call with no client deadline (ends on answer, cancellation, or lost connection).
+    pub async fn unary_untimed<Req: prost::Message, Res: prost::Message + Default>(
+        &self,
+        method: &Unary<Req, Res>,
+        request: &Req,
+    ) -> Result<Res, LinkError> {
+        self.link.unary_untimed(method, request).await
+    }
+
     /// A server stream. Dropping the stream cancels it on the wire.
     pub async fn stream<Req: prost::Message, Res: prost::Message + Default>(
         &self,

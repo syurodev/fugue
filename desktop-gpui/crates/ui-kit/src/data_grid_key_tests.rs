@@ -130,3 +130,21 @@ fn with_no_rows_the_arrows_move_the_headers(cx: &mut TestAppContext) {
     bench.keys("left");
     assert_eq!(bench.scroll().0, 64.0);
 }
+
+#[gpui::test]
+fn the_jump_arrow_is_followed_by_ctrl_or_cmd_enter(cx: &mut TestAppContext) {
+    let mut bench = open(cx, Page { jumps: Some(1), ..Page::default() });
+    let at = bench.cell(2, 0);
+    bench.click(at, Modifiers::default());
+    bench.took();
+    // A cell without an arrow has nothing to follow.
+    bench.keys(&format!("{CMD}-enter"));
+    assert_eq!(bench.took(), []);
+    bench.keys("right");
+    bench.took();
+    bench.keys(&format!("{CMD}-enter"));
+    assert_eq!(bench.took(), [GridEvent::Jump { row: 2, col: 1 }]);
+    // Enter alone stays what it was.
+    bench.keys("enter");
+    assert_eq!(bench.took(), [GridEvent::Activate { row: 2, col: 1 }]);
+}

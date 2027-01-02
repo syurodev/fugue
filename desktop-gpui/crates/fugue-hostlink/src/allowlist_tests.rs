@@ -295,8 +295,21 @@ fn the_database_caps_are_pinned_and_its_other_methods_are_refused() {
         let path = format!("/fugue.ssh.v1.SshConfigService/{method}");
         assert!(matches!(check(&path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
     }
-    // Sessions, queries, cells and exports come with their own tickets.
-    for method in ["DescribeTable", "TableDdl", "CompletionSnapshot", "OpenSession", "RunQuery", "BrowseTable", "ExportResult"] {
+    // The table workbench rows (FUG-531).
+    assert_eq!(cap(DESCRIBE_TABLE), Some(4 * 1024));
+    assert_eq!(cap(OPEN_SESSION), Some(1024));
+    assert_eq!(cap(DB_CLOSE_SESSION), Some(512));
+    assert_eq!(cap(BROWSE_TABLE), Some(96 * 1024));
+    assert_eq!(cap(FETCH_PAGE), Some(1024));
+    assert_eq!(cap(COUNT_ROWS), Some(72 * 1024));
+    assert_eq!(cap(CANCEL_QUERY), Some(512));
+    // A 64 KiB WHERE filter fits BrowseTable and CountRows; anything over their caps is refused.
+    assert!(check(BROWSE_TABLE, CallKind::Unary, 64 * 1024 + 4096).is_ok());
+    assert!(check(BROWSE_TABLE, CallKind::Unary, 96 * 1024 + 1).is_err());
+    assert!(check(COUNT_ROWS, CallKind::Unary, 64 * 1024 + 4096).is_ok());
+    assert!(check(COUNT_ROWS, CallKind::Unary, 72 * 1024 + 1).is_err());
+    // Queries, DDL, completions, cell viewer and exports stay refused here.
+    for method in ["TableDdl", "CompletionSnapshot", "RunQuery", "FetchCell", "ExportResult"] {
         let path = format!("/fugue.database.v1.DatabaseService/{method}");
         assert!(matches!(check(&path, CallKind::Unary, 0), Err(LinkError::NotAllowed(_))), "{path}");
     }
