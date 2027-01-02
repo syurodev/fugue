@@ -260,14 +260,24 @@ fn a_test_of_an_unmoved_connection_runs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn each_stored_secret_goes_on_its_own(cx: &mut TestAppContext) {
+fn a_typed_key_password_does_not_keep_the_stored_password(cx: &mut TestAppContext) {
+    assert_eq!(cleared_with_one_typed(1, cx), (true, false));
+}
+
+#[gpui::test]
+fn a_typed_password_does_not_keep_the_stored_key_password(cx: &mut TestAppContext) {
+    assert_eq!(cleared_with_one_typed(0, cx), (false, true));
+}
+
+/// Which stored secrets a save of a moved connection takes away when the one at `at` is typed anew.
+fn cleared_with_one_typed(at: usize, cx: &mut TestAppContext) -> (bool, bool) {
     let mut rig = rig(record(), cx);
     rig.hand(request(Some("c1"), &[("host", "other.acme.test")]));
     rig.edit(Edit::EnvLabel("prod".into()));
     let form = rig.form();
-    rig.cx.update(|window, cx| type_into(&form, 1, window, cx));
+    rig.cx.update(|window, cx| type_into(&form, at, window, cx));
     let save = rig.save().unwrap();
-    assert!(save.clear_password && !save.clear_key_password);
+    (save.clear_password, save.clear_key_password)
 }
 
 #[gpui::test]
