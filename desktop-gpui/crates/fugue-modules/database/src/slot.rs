@@ -2,11 +2,12 @@
 //! the other. The connections themselves are in the sidebar (`tree`), which asks this slot to open forms. The list
 //! is read when the slot is open and the app is not locked.
 
+mod agent;
 mod asks;
 
 use std::time::Instant;
 
-use fugue_store::{DatabaseStore, DbStatus};
+use fugue_store::{DatabaseStore, DbConnection, DbStatus};
 use gpui::prelude::*;
 use gpui::{div, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Render, SharedString, Subscription, Window};
 use ui_kit::{screen_px, Leaves, Swap};
@@ -63,7 +64,9 @@ pub struct DatabaseSlot {
     /// When the slot was last opened, while it is.
     opened_at: Option<Instant>,
     focus: FocusHandle,
-    form_events: Option<Subscription>,
+    form_events: Vec<Subscription>,
+    /// A fill of an agent that has no form (`slot/agent.rs`).
+    waiting: Option<agent::Waiting>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -84,7 +87,8 @@ impl DatabaseSlot {
             failure: None,
             opened_at: None,
             focus: cx.focus_handle(),
-            form_events: None,
+            form_events: Vec::new(),
+            waiting: None,
             _subscriptions: vec![observe],
         }
     }
@@ -120,7 +124,8 @@ impl DatabaseSlot {
             cx.notify();
         }
         if moved {
-            self.failure = None;
+            // A fill that waits is of the workspace that was left.
+            (self.failure, self.waiting) = (None, None);
             self.drop_untouched_form(cx);
         }
         // Closed, or given to another module: the form waits as it was, without its secrets.
@@ -147,7 +152,8 @@ impl DatabaseSlot {
     fn drop_untouched_form(&mut self, cx: &mut Context<Self>) {
         let Page::Form(form) = &self.page else { return };
         if form.read(cx).workspace().0 != self.workspace.0 && form.clone().update(cx, |form, cx| form.discard_if_untouched(cx)) {
-            (self.page, self.form_events, self.leaving) = (Page::Start, None, None);
+            (self.page, self.leaving) = (Page::Start, None);
+            self.form_events.clear();
         }
     }
 
@@ -204,14 +210,33 @@ impl DatabaseSlot {
             },
             None => None,
         };
-        let store = self.store.clone();
-        let form = cx.new(|cx| Form::new(store, workspace, record, window, cx));
-        self.form_events = Some(cx.subscribe_in(&form, window, Self::form_told));
-        self.show(Page::Form(form.clone()), true, window, cx);
+        let form = self.mount(workspace, record, window, cx);
         if take_focus {
             form.update(cx, |form, cx| form.focus(window, cx));
         }
         true
+    }
+
+    /// A new form over `record`, or an empty one, in place of the page.
+    fn mount(
+        &mut self,
+        workspace: (String, SharedString),
+        record: Option<DbConnection>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Form> {
+        let store = self.store.clone();
+        let form = cx.new(|cx| Form::new(store, workspace, record, window, cx));
+        let told = cx.subscribe_in(&form, window, Self::form_told);
+        // The window asks the slot what an agent's form holds, so it hears of every change of that form.
+        let changed = cx.observe(&form, |_, form, cx| {
+            if form.read(cx).held_a_fill() {
+                cx.notify();
+            }
+        });
+        self.form_events = vec![told, changed];
+        self.show(Page::Form(form.clone()), true, window, cx);
+        form
     }
 
     fn form_told(&mut self, form: &Entity<Form>, event: &FormEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -246,8 +271,10 @@ impl DatabaseSlot {
     }
 
     fn show(&mut self, page: Page, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // What the page shows next is not the fill that waits.
+        self.waiting = None;
         if matches!(page, Page::Start) {
-            self.form_events = None;
+            self.form_events.clear();
         }
         // The start page over itself is not a change.
         if self.page.is(&page) {

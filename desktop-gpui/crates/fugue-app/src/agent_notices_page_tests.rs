@@ -9,8 +9,8 @@ use super::tests::*;
 use crate::agent_screens::rig::*;
 use SlotKind::Accounts;
 
-const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
-const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true };
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
+const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true, elsewhere: false };
 
 pub(super) fn field(name: &str, role: AgentFieldRole, value: &str) -> AgentField {
     let (name, label, value) = (name.into(), name.to_uppercase(), AgentValue::Text(value.into()));

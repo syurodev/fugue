@@ -6,30 +6,33 @@
 
 use std::rc::Rc;
 
-use fugue_hostlink::AgentRequest;
+use fugue_hostlink::{AgentRequest, VaultEpoch};
 
 /// More than a workspace's sessions can ask for within the life of one request.
 const MAX_HELD: usize = 32;
 /// How long a request the user said yes to has to reach its screen.
 const ANSWERED_MS: i64 = 30_000;
 
-/// Why a request waits for a yes of the user. Both may hold, and one question then names both.
+/// Why a request waits for a yes of the user. More than one may hold, and one question then names them all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AskReason {
     /// The screen holds edits that are not saved.
     pub unsaved: bool,
     /// It fills a saved item that the session did not open itself.
     pub saved_item: bool,
+    /// Showing it takes the view, and what follows it, to another workspace than the one shown.
+    pub elsewhere: bool,
 }
 
 impl AskReason {
     /// True while there is something to ask.
     pub fn any(self) -> bool {
-        self.unsaved || self.saved_item
+        self.unsaved || self.saved_item || self.elsewhere
     }
 
     fn with(self, other: Self) -> Self {
-        Self { unsaved: self.unsaved || other.unsaved, saved_item: self.saved_item || other.saved_item }
+        let (unsaved, saved_item) = (self.unsaved || other.unsaved, self.saved_item || other.saved_item);
+        Self { unsaved, saved_item, elsewhere: self.elsewhere || other.elsewhere }
     }
 }
 
@@ -234,10 +237,12 @@ impl AgentRequests {
         self.retain(|request| !session_ids.contains(&request.session_id))
     }
 
-    /// The vault changed: nothing of any request is kept. True when there was something.
-    pub(crate) fn forget_all(&mut self) -> bool {
+    /// The vault changed: nothing of any request is kept, but one the host stamped with the state the vault has
+    /// `since` then, which was made after the change. True when something went.
+    pub(crate) fn forget_all(&mut self, since: Option<&VaultEpoch>) -> bool {
         let shown = !std::mem::take(&mut self.shown).is_empty();
-        self.clear() || shown
+        let made_since = |request: &AgentRequest| since.is_some_and(|since| !since.0.is_empty() && request.vault == *since);
+        self.retain(made_since) || shown
     }
 }
 

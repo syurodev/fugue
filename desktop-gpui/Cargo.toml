@@ -50,6 +50,8 @@ unicode-script = "=0.5.9"
 # Whether the entries of an agent's list stand in another order than the saved ones (FUG-515). Already in the tree
 # through the Kit.
 similar = "=2.7.0"
+# NFC, as the host normalises the name of an SSH configuration an agent gives (FUG-520). Already in the tree through url.
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 # The tree-sitter grammars colour code in the transcript and the Code slot. Every grammar is a C library
 # added to the build: one more needs the owner's yes, and a row in `ui-kit/src/languages.rs`.
 # Bash and YAML are not taken from the Kit: its releases of the two can stop the process on some texts.

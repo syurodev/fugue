@@ -64,20 +64,40 @@ pub fn refused_words(who: &str, filled: bool) -> String {
     }
 }
 
-/// The question asked for `reason`, before a draft (`filled`) or an open is shown.
-pub fn question_words(who: &str, reason: AskReason, filled: bool) -> String {
+/// The question asked for `reason`, before a draft (`filled`) or an open is shown. `workspace` is the name, as one
+/// short line, of the workspace the request is for, where the app knows it.
+pub fn question_words(who: &str, reason: AskReason, filled: bool, workspace: Option<&str>) -> String {
     let who = named(who);
-    match (filled, reason.unsaved, reason.saved_item) {
+    let workspace = workspace.filter(|name| !name.trim().is_empty());
+    if only_elsewhere(reason) {
+        return match (workspace, filled) {
+            (Some(name), true) => format!("Switch to {name} to show {who}'s draft?"),
+            (Some(name), false) => format!("Switch to {name} to open what {who} asked for?"),
+            (None, true) => format!("Switch to {who}'s workspace to show its draft?"),
+            (None, false) => format!("Switch to {who}'s workspace to open what it asked for?"),
+        };
+    }
+    let asked = match (filled, reason.unsaved, reason.saved_item) {
         (false, ..) => format!("Open what {who} asked for in place of your unsaved changes?"),
         (true, true, true) => format!("Replace your unsaved changes and let {who} change this saved item?"),
         (true, false, true) => format!("Let {who} change this saved item?"),
         (true, ..) => format!("Replace your unsaved changes with {who}'s draft?"),
+    };
+    match reason.elsewhere {
+        true => format!("{asked} This switches to {}.", workspace.unwrap_or("its workspace")),
+        false => asked,
     }
 }
 
+fn only_elsewhere(reason: AskReason) -> bool {
+    reason.elsewhere && !reason.unsaved && !reason.saved_item
+}
+
 /// What the button that says yes is called.
-pub fn yes_label(filled: bool) -> &'static str {
-    if filled {
+pub fn yes_label(reason: AskReason, filled: bool) -> &'static str {
+    if only_elsewhere(reason) {
+        "Switch"
+    } else if filled {
         "Replace"
     } else {
         "Open"
@@ -90,7 +110,8 @@ mod tests {
 
     #[test]
     fn each_case_has_its_own_words() {
-        let reason = |unsaved, saved_item| AskReason { unsaved, saved_item };
+        let reason = |unsaved, saved_item| AskReason { unsaved, saved_item, elsewhere: false };
+        let away = |unsaved| AskReason { unsaved, saved_item: false, elsewhere: true };
         assert_eq!(banner_words("Claude 2", false, false), "Claude 2 opened this.");
         assert_eq!(banner_words("Claude 2", true, false), "Claude 2 filled this form. Check it before you save.");
         assert_eq!(banner_words("Claude 2", true, true), "Claude 2 filled this in. Check it before you run it.");
@@ -99,16 +120,26 @@ mod tests {
         assert_eq!(refused_words("Claude 2", true), "Claude 2's draft could not be filled in.");
         assert_eq!(refused_words("Claude 2", false), "What Claude 2 asked for could not be shown.");
         let asked = [
-            question_words("Claude 2", reason(true, false), true),
-            question_words("Claude 2", reason(false, true), true),
-            question_words("Claude 2", reason(true, true), true),
-            question_words("Claude 2", reason(true, false), false),
+            question_words("Claude 2", reason(true, false), true, None),
+            question_words("Claude 2", reason(false, true), true, None),
+            question_words("Claude 2", reason(true, true), true, None),
+            question_words("Claude 2", reason(true, false), false, None),
         ];
         assert_eq!(asked[0], "Replace your unsaved changes with Claude 2's draft?");
         assert_eq!(asked[1], "Let Claude 2 change this saved item?");
         assert_eq!(asked[2], "Replace your unsaved changes and let Claude 2 change this saved item?");
         assert_eq!(asked[3], "Open what Claude 2 asked for in place of your unsaved changes?");
-        assert_eq!((yes_label(true), yes_label(false)), ("Replace", "Open"));
+        let labels = |asked| (yes_label(asked, true), yes_label(asked, false));
+        assert_eq!(labels(reason(true, false)), ("Replace", "Open"));
+        assert_eq!((labels(away(false)), labels(away(true))), (("Switch", "Switch"), ("Replace", "Open")));
+        let words = |unsaved, filled, name| question_words("Claude 2", away(unsaved), filled, name);
+        assert_eq!(words(false, true, Some("acme-web")), "Switch to acme-web to show Claude 2's draft?");
+        assert_eq!(words(false, false, Some("acme-web")), "Switch to acme-web to open what Claude 2 asked for?");
+        assert_eq!(words(false, true, None), "Switch to Claude 2's workspace to show its draft?");
+        assert_eq!(words(false, false, Some(" ")), "Switch to Claude 2's workspace to open what it asked for?");
+        let both = "Replace your unsaved changes with Claude 2's draft? This switches to";
+        assert_eq!(words(true, true, Some("acme-web")), format!("{both} acme-web."));
+        assert_eq!(words(true, true, None), format!("{both} its workspace."));
         let changed = ["Host".to_owned(), "Port".to_owned()];
         assert_eq!(secret_words(0, &changed), None);
         assert_eq!(secret_words(1, &[]).as_deref(), Some(SECRET_DROPPED));

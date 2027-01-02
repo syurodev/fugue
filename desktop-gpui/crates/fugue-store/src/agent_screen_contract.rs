@@ -84,6 +84,7 @@ impl<S: AgentScreen> Check<'_, S> {
             draft: draft.iter().map(field).collect(),
             action: None,
             result_id: None,
+            vault: Default::default(),
         })
     }
 

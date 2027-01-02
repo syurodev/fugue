@@ -294,6 +294,8 @@ impl SessionStore {
                     // Not read yet, unreadable or not set up: nothing says that anything opened.
                     _ => {}
                 }
+                // Before the frame hears of it, so that what waited for this state is held when the frame looks.
+                self.live_agents().iter().for_each(|agent| agent.update(cx, |agent, cx| agent.status_read(cx)));
                 // A lock keeps nothing of a request; a vault that is merely not read yet holds none either, and leaves
                 // what screens were given for the frame to judge.
                 if self.is_live() && self.vault_blocks(cx) {

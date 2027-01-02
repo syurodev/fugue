@@ -138,6 +138,25 @@ pub enum Edit {
 }
 
 impl Edit {
+    /// The setting a person's change is of, as an agent names it.
+    pub(crate) fn field(&self) -> Option<Field> {
+        Some(match self {
+            Self::Name(_) => Field::Name,
+            Self::Engine(_) => Field::Engine,
+            Self::Host(_) => Field::Host,
+            Self::Port(_) => Field::Port,
+            Self::User(_) => Field::User,
+            Self::Database(_) => Field::Database,
+            Self::SshConfig(_) => Field::SshConfig,
+            Self::SslMode(_) => Field::SslMode,
+            Self::CaPath(_) => Field::CaPath,
+            Self::CertPath(_) => Field::CertPath,
+            Self::KeyPath(_) => Field::KeyPath,
+            Self::Comment(_) => Field::Comment,
+            _ => return None,
+        })
+    }
+
     /// What the app tells the form, as opposed to what a person (or an agent) fills in: these also apply while a
     /// save or a copy is on its way.
     pub(crate) fn is_of_the_app(&self) -> bool {

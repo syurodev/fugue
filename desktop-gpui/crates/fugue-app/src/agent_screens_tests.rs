@@ -13,8 +13,8 @@ use crate::sample_data;
 
 use SlotKind::{Accounts, Empty, Session};
 
-const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
-const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true };
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
+const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true, elsewhere: false };
 
 #[gpui::test]
 fn the_watch_follows_the_workspace_of_the_session_the_person_is_on(cx: &mut TestAppContext) {
@@ -143,7 +143,7 @@ fn the_first_of_two_that_wait_for_one_screen_is_filled_before_the_second_is_deci
     assert_eq!((rig.held(), rig.shown()), (2, Vec::new()));
     rig.change(|frame, cx| frame.toggle_maximize(frame.grid.active(), cx));
     assert_eq!(rig.shown(), ["one"]);
-    let both = AskReason { unsaved: true, saved_item: true };
+    let both = AskReason { unsaved: true, saved_item: true, elsewhere: false };
     assert_eq!(rig.asking(), [("two".to_owned(), both)], "the draft of the first is not saved");
 }
 
@@ -349,4 +349,28 @@ fn a_vault_lock_drops_what_was_asked_and_watches_nothing(cx: &mut TestAppContext
     rig.store.update(rig.cx, |store, cx| store.report_vault("unlocked", cx));
     rig.cx.run_until_parked();
     assert_eq!(rig.watched().as_deref(), Some("ws-hostd"));
+}
+
+/// The host made it in a state of the vault the app has not read: the screens are locked for the change first, and
+/// only then is the request handed over, or the lock would empty what it filled.
+#[gpui::test]
+fn a_request_made_after_a_change_of_the_vault_is_shown_after_the_screens_are_locked(cx: &mut TestAppContext) {
+    let store = demo(cx);
+    let mut rig = open_window(&store, "main", cx);
+    rig.on_session("sess-claude-host");
+    // A link that takes the read of the status: with none, what waits for it is dropped.
+    let _reads = rig.store.update(rig.cx, |store, cx| {
+        let reads = store.gate_demo_counting(cx);
+        store.report_vault_of("unlocked", "one", 1, cx);
+        reads
+    });
+    rig.cx.run_until_parked();
+    let mut stamped = request("a", "ws-hostd");
+    stamped.vault = ("one".to_owned(), 2);
+    rig.arrive(stamped);
+    assert!(rig.shown().is_empty() && rig.held() == 0, "nothing until the status is read");
+    rig.store.update(rig.cx, |store, cx| store.report_vault_of("unlocked", "one", 2, cx));
+    rig.cx.run_until_parked();
+    let locked = rig.editor.read_with(rig.cx, |editor, _| editor.locked);
+    assert_eq!((locked, rig.shown()), (1, vec!["a".to_owned()]));
 }

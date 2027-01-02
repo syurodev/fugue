@@ -78,6 +78,12 @@ pub trait AgentScreen: 'static + Sized {
     /// as the user's own edits do. A typed secret counts as unsaved, also when nothing else was changed.
     fn holds_unsaved(&self, request: &AgentRequest, cx: &App) -> bool;
 
+    /// True while showing `request` would take this view, and what follows it, to another workspace than the one
+    /// shown. A request the user did not press then waits for a yes.
+    fn elsewhere(&self, _request: &AgentRequest, _cx: &App) -> bool {
+        false
+    }
+
     /// The fill of the page the view still holds. The banner that says who asked is for its request, and what no view
     /// says here is forgotten, so give it from `show` on, also while the slot is closed if the view keeps the page for
     /// when it opens again. A filled form: until a save has succeeded, or it is discarded or replaced; a save that

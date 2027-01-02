@@ -51,9 +51,10 @@ impl AppFrame {
 
     /// The user pressed for it: the slot opens and takes the keyboard as for any press, replacing the active one when
     /// the grid is full.
-    pub(crate) fn press_for_agent(&mut self, kind: SlotKind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn press_for_agent(&mut self, kind: SlotKind, aim: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.travel_press(window, cx, |this, cx| {
             if this.grid.open_beside_active(kind) != Opened::Refused {
+                this.aim_for_agent(kind, aim, cx);
                 this.focus_request = true;
                 this.grid_changed(cx);
             }
@@ -76,7 +77,7 @@ impl AppFrame {
 
     /// Opens the slot of `kind` when it is not there. The active slot stays the active one and keeps the keyboard.
     /// Nothing is replaced or closed, and a maximized slot stays as it is.
-    pub(crate) fn open_for_agent(&mut self, kind: SlotKind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open_for_agent(&mut self, kind: SlotKind, aim: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         // A kind the grid refuses would leave the slot made for it empty.
         if kind == SlotKind::Empty || kind.needs_payload() || self.grid.is_open(kind) || self.grid.maximized().is_some() {
             return;
@@ -92,9 +93,18 @@ impl AppFrame {
             if let Some(target) = target {
                 this.grid.open_kind(target, kind);
                 this.grid.focus(active);
+                this.aim_for_agent(kind, aim, cx);
                 this.grid_changed(cx);
             }
         });
+    }
+
+    /// The name of a workspace from the window's own tree, as one line of at most `max` characters; `None` when it is
+    /// not listed.
+    pub(crate) fn workspace_name(&self, id: &str, max: usize, cx: &Context<Self>) -> Option<String> {
+        let listed = self.store.read(cx).tree().workspaces().iter().find(|ws| ws.id == id)?;
+        let (name, cut) = ui_kit::one_line(&listed.name, max);
+        Some(format!("{name}{}", if cut { "\u{2026}" } else { "" }))
     }
 
     /// What the user can do for a request of `kind` that has no slot on screen. Restoring is enough when its slot is

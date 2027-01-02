@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use super::agent_link::VaultEpoch;
 use super::redacted::redacted_debug;
 
 /// Whether the screen may read its data as soon as it opens.
@@ -105,6 +106,8 @@ pub struct AgentRequest {
     pub action: Option<AgentAction>,
     /// A result the host keeps for the session, to be shown on the screen.
     pub result_id: Option<String>,
+    /// The state of the vault the host made the request in; an empty incarnation from a host that says none.
+    pub vault: VaultEpoch,
 }
 
 redacted_debug!(AgentRequest, "AgentRequest", request_id, load, opened_by_session);

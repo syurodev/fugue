@@ -28,10 +28,10 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_store::{
-    refused_words, AgentEvent, AgentFill, AgentLoad, AgentRequest, AgentScreen, AskReason, FieldValue, SecretState, SlotKind,
-};
-use gpui::{App, Context, Entity, Subscription, Window};
+#[cfg(test)]
+use fugue_store::FieldValue;
+use fugue_store::{refused_words, AgentEvent, AgentFill, AgentLoad, AgentRequest, AskReason, SlotKind};
+use gpui::{App, Context, Entity, Window};
 
 use crate::agent_demo::DemoForm;
 use crate::agent_notices::{who, SlotNotices};
@@ -39,72 +39,13 @@ use crate::agent_slot::RoomNotice;
 use crate::file_find::in_own_window;
 use crate::frame::AppFrame;
 use crate::modules::has_view;
+#[path = "agent_screen_table.rs"]
+mod screen_table;
+pub(crate) use screen_table::{screen, table, Screen};
 
 const GONE: &str = "This request is no longer waiting.";
 const UNREAD: &str = "The request could not be read.";
 const UNKNOWN: &str = "This version cannot show what the agent asked for.";
-
-type Show = Box<dyn Fn(AgentFill, &mut Window, &mut App)>;
-type Unsaved = Box<dyn Fn(&AgentRequest, &App) -> bool>;
-type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<FieldValue>>;
-type Holds = Box<dyn Fn(&str, &App) -> Option<FieldValue>>;
-type Secrets = Box<dyn Fn(&AgentRequest, &App) -> Vec<SecretState>>;
-type Place = Box<dyn Fn(&AgentRequest, &App) -> bool>;
-/// Hands the fill of the page the view holds, if it holds one, to the caller.
-type Showing = Box<dyn Fn(&App, &mut dyn FnMut(&AgentFill))>;
-type Follow = Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>;
-type Lock = Box<dyn Fn(&mut Window, &mut App)>;
-
-/// A registered view, and what it draws.
-pub(crate) struct Screen {
-    ids: &'static [&'static str],
-    pub(crate) kind: SlotKind,
-    show: Show,
-    holds_unsaved: Unsaved,
-    pub(crate) saved: Saved,
-    pub(crate) holds: Holds,
-    pub(crate) secrets: Secrets,
-    pub(crate) place: Place,
-    pub(crate) showing: Showing,
-    lock: Lock,
-    /// Calls `forget_unshown` when the view notifies.
-    follow: Follow,
-}
-
-pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
-    let (shown, held, asked, locked) = (view.clone(), view.clone(), view.clone(), view.clone());
-    let (showing, followed) = (view.clone(), view.clone());
-    let (holding, secret, placed) = (view.clone(), view.clone(), view.clone());
-    Rc::new(Screen {
-        ids: S::IDS,
-        kind: S::SLOT,
-        show: Box::new(move |fill, window, cx| shown.update(cx, |view, cx| view.show(fill, window, cx))),
-        holds_unsaved: Box::new(move |request, cx| held.read(cx).holds_unsaved(request, cx)),
-        saved: Box::new(move |request, field, cx| asked.read(cx).saved(request, field, cx)),
-        holds: Box::new(move |field, cx| holding.read(cx).holds(field, cx)),
-        secrets: Box::new(move |request, cx| secret.read(cx).secrets(request, cx)),
-        place: Box::new(move |request, cx| placed.read(cx).target_is_place(request, cx)),
-        showing: Box::new(move |cx, take| {
-            if let Some(fill) = showing.read(cx).showing(cx) {
-                take(fill)
-            }
-        }),
-        lock: Box::new(move |window, cx| locked.update(cx, |view, cx| view.lock(window, cx))),
-        follow: Box::new(move |cx| {
-            cx.observe(&followed, |frame, _, cx| {
-                // What is said of its page may have changed with it.
-                frame.agent.changed += 1;
-                frame.forget_unshown(cx);
-            })
-        }),
-    })
-}
-
-/// The views an agent can open screens of: one line per view. No module has one yet, so a watch names no screen, and
-/// the host tells an agent that this app cannot show it (rather than that no window is open).
-fn table(_frame: &AppFrame) -> Vec<Rc<Screen>> {
-    Vec::new()
-}
 
 /// An id that two lines of the table, or one view twice, registered: only the first would ever be shown.
 #[cfg(test)]
@@ -119,6 +60,8 @@ pub(crate) struct AgentScreens {
     pub(crate) screens: Vec<Rc<Screen>>,
     /// The vault's state as last looked at (its incarnation and revision).
     epoch: Option<(String, u64)>,
+    /// The screens are about to be locked: nothing is handed to one until then, or the lock would empty it.
+    locking: bool,
     pub(crate) room: RoomNotice,
     /// What stands above the body of each slot that draws it (`agent_notices.rs`).
     pub(crate) notices: HashMap<SlotKind, SlotNotices>,
@@ -169,16 +112,8 @@ impl AppFrame {
     /// After a change of the grid, the store, the saved layout or the vault: the watch follows the workspace the window
     /// shows, and a request that waits for its slot looks again.
     pub(crate) fn sync_agent(&mut self, cx: &mut Context<Self>) {
+        self.follow_vault(cx);
         let requests = self.window_state.read(cx).agent().clone();
-        let epoch = self.store.read(cx).vault().read(cx).state().epoch();
-        // A lock, also one that was opened again before any frame: nothing was handed out before the first status.
-        if self.agent.epoch.replace(epoch.clone()).is_some_and(|before| before != epoch && before != Default::default()) {
-            let screens = self.agent.screens.clone();
-            in_own_window(cx, move |window, cx| screens.iter().for_each(|screen| (screen.lock)(window, cx)));
-            requests.update(cx, |requests, cx| requests.vault_changed(cx));
-            // Nothing of a request stays drawn, also nothing that was folding away.
-            self.agent.notices.clear();
-        }
         // Behind the gate nothing can be shown, and before the first answer about the stored layout the restore may
         // still replace what a request filled. Neither watches: the agent is told that no window is open. A read that
         // failed does not hold the watch back.
@@ -193,6 +128,29 @@ impl AppFrame {
             }
         });
         self.forget_unshown(cx);
+    }
+
+    /// Locks the screens after a change of the vault's state, and drops what was asked before it. A lock, also one that
+    /// was opened again before any frame: nothing was handed out before the first status.
+    fn follow_vault(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.store.read(cx).vault().read(cx).state().epoch();
+        if !self.agent.epoch.replace(epoch.clone()).is_some_and(|before| before != epoch && before != Default::default()) {
+            return;
+        }
+        let (screens, frame) = (self.agent.screens.clone(), cx.weak_entity());
+        self.agent.locking = true;
+        in_own_window(cx, move |window, cx| {
+            screens.iter().for_each(|screen| (screen.lock)(window, cx));
+            // What the host made since the change goes to its screen only now.
+            let _ = frame.update(cx, |frame, cx| {
+                frame.agent.locking = false;
+                frame.take_requests(window, cx);
+            });
+        });
+        let requests = self.window_state.read(cx).agent().clone();
+        requests.update(cx, |requests, cx| requests.vault_changed(cx));
+        // Nothing of a request stays drawn, also nothing that was folding away.
+        self.agent.notices.clear();
     }
 
     /// The workspace the window shows: that of the active slot's draft, else of the session the person is on or left
@@ -265,23 +223,42 @@ impl AppFrame {
             self.say_room(None, cx);
             return;
         }
+        self.follow_vault(cx);
+        if self.agent.locking {
+            return;
+        }
         let requests = self.window_state.read(cx).agent().clone();
+        // A module that reads its list for a request does not read again what the user had unfolded.
+        let quiet = requests.read(cx).unplaced().next().is_some() || requests.read(cx).waiting().next().is_some();
+        self.quiet_modules(quiet, cx);
         // Opening a slot changes the grid, which gives up a stored layout that is still to be restored: only the user
         // does that.
         let layout = self.layout.read(cx);
         let (settled, answered) = (layout.restore_settled(), layout.read_answered());
-        let unplaced: Vec<(Rc<AgentRequest>, bool)> =
-            requests.read(cx).unplaced().map(|(request, pressed)| (request.clone(), pressed)).collect();
+        // A slot made for a request starts on its workspace, unless the module is on screen with another one or holds
+        // work that this would hide: then it opens where it was, and is asked about. Judged before any slot is made.
+        let unplaced: Vec<(Rc<AgentRequest>, bool, bool)> = requests
+            .read(cx)
+            .unplaced()
+            .map(|(request, pressed)| {
+                let free = self
+                    .agent
+                    .of(&request.screen)
+                    .is_some_and(|screen| (pressed || !(screen.elsewhere)(request, cx)) && !(screen.holds_unsaved)(request, cx));
+                (request.clone(), pressed, free)
+            })
+            .collect();
         // Slots made here, whose module has not had its opening step.
         let mut made = Vec::new();
-        for (request, pressed) in unplaced {
+        for (request, pressed, free) in unplaced {
             // One of a screen this app does not have is said below.
             let Some(kind) = self.agent.of(&request.screen).map(|screen| screen.kind) else { continue };
             let was_open = self.grid.is_open(kind);
+            let aim = (free && !was_open).then_some(request.workspace_id.as_str());
             if pressed {
-                self.press_for_agent(kind, window, cx);
+                self.press_for_agent(kind, aim, window, cx);
             } else if settled {
-                self.open_for_agent(kind, window, cx);
+                self.open_for_agent(kind, aim, window, cx);
             }
             // Without a slot it is tried again at each later change of the grid, until it runs out.
             if self.grid.is_open(kind) {
@@ -315,6 +292,8 @@ impl AppFrame {
             let ask = AskReason {
                 unsaved: !agreed.unsaved && (screen.holds_unsaved)(&request, cx),
                 saved_item: !agreed.saved_item && saved_item,
+                // A card the user pressed is their yes to where it is.
+                elsewhere: !pressed && !agreed.elsewhere && (screen.elsewhere)(&request, cx),
             };
             if ask.any() {
                 // The slot does not move for a question, so that a no leaves it where it was. One made for this request
@@ -344,6 +323,7 @@ impl AppFrame {
             }
         }
         self.forget_unshown(cx);
+        self.quiet_modules(false, cx);
         // Until the first answer about the stored layout nothing is said: the restore may still bring the slot.
         if settled || answered || without_room.is_none() {
             self.say_room(without_room, cx);

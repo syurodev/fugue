@@ -67,6 +67,15 @@ impl AppFrame {
         }
     }
 
+    /// The workspace a slot made for a request starts on, set before the module first looks, so that it reads no
+    /// other one's list.
+    pub(crate) fn aim_for_agent(&mut self, kind: SlotKind, workspace_id: Option<&str>, cx: &Context<Self>) {
+        let listed = |id: &&str| self.store.read(cx).tree().workspaces().iter().any(|ws| ws.id == *id);
+        if let (SlotKind::Database, Some(id)) = (kind, workspace_id.filter(listed)) {
+            self.grid.set_database_workspace(id);
+        }
+    }
+
     /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
     pub(crate) fn tree_asked(&mut self, event: &TreeEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The slot that opens for it moves in as it does from the rail.
@@ -180,8 +189,14 @@ impl AppFrame {
         self.session_workspace(self.person_session()?, cx)
     }
 
+    /// While `on`, what a module reads is for a request, not for the user: the list that is read then folds the open
+    /// nodes of a changed connection instead of asking its server again.
+    pub(crate) fn quiet_modules(&mut self, on: bool, cx: &mut Context<Self>) {
+        let database = self.store.read(cx).database().clone();
+        database.update(cx, |store, _| store.set_quiet(on));
+    }
+
     /// Opened, `from` a workspace when one says which: the list is read again.
-    // A changed record in that list reads open tree nodes again from the server: settle it before agents open Database.
     pub(crate) fn database_opened(&mut self, from: Option<String>, read: bool, cx: &mut Context<Self>) {
         if let Some(workspace) = from {
             self.grid.set_database_workspace(&workspace);
@@ -208,3 +223,7 @@ mod review_tests;
 #[cfg(test)]
 #[path = "database_deferred_tests.rs"]
 mod deferred_tests;
+
+#[cfg(test)]
+#[path = "database_agent_tests.rs"]
+mod agent_tests;

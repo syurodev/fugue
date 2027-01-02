@@ -37,6 +37,9 @@ pub(super) type Choices = SelectState<Vec<Choice>>;
 /// The environment drop-down's row for a label of one's own.
 pub(super) const CUSTOM: &str = "custom";
 
+/// Each path field's error and mark, and whether all are disabled.
+pub(super) type PathsTold = ([(Option<&'static str>, bool); 3], bool);
+
 pub(super) struct Inputs {
     pub name: Entity<InputState>,
     pub url: Entity<InputState>,
@@ -58,8 +61,8 @@ pub(super) struct Inputs {
     pub ca: Entity<PathField>,
     pub cert: Entity<PathField>,
     pub key: Entity<PathField>,
-    /// The errors and the disabled state the path fields were last given.
-    pub paths_told: Option<([Option<&'static str>; 3], bool)>,
+    /// The errors, the marks and the disabled state the path fields were last given.
+    pub paths_told: Option<PathsTold>,
 }
 
 /// The text fields whose value is a setting, with the setting each is.

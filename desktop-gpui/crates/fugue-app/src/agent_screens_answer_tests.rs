@@ -9,7 +9,7 @@ use super::*;
 
 use SlotKind::{Accounts, Session};
 
-const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
 
 #[gpui::test]
 fn one_view_draws_two_screens_and_no_id_is_registered_twice(cx: &mut TestAppContext) {
@@ -139,7 +139,10 @@ fn one_question_names_both_reasons_and_one_yes_answers_both(cx: &mut TestAppCont
     rig.on_session("sess-claude-host");
     rig.unsaved(true);
     rig.arrive(draft("a", "ws-hostd", Some("7"), false));
-    assert_eq!((rig.shown(), rig.asking()), (Vec::new(), vec![("a".to_owned(), AskReason { unsaved: true, saved_item: true })]));
+    assert_eq!(
+        (rig.shown(), rig.asking()),
+        (Vec::new(), vec![("a".to_owned(), AskReason { unsaved: true, saved_item: true, elsewhere: false })])
+    );
     rig.answer("a", true);
     assert_eq!((rig.shown(), rig.asking()), (vec!["a".to_owned()], Vec::new()));
 }

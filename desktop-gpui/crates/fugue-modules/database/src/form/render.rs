@@ -55,6 +55,8 @@ impl Form {
             let item = TabItem::new(tab, id, label);
             if wrong.contains(&tab) {
                 item.icon(Lucide::CircleAlert).tooltip("This tab has a setting to correct")
+            } else if self.marked_tab(tab) {
+                item.icon(Lucide::Bot).tooltip("This tab has a setting the agent filled")
             } else {
                 item
             }

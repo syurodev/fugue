@@ -23,6 +23,7 @@ fn request(id: &str, screen: &str, item: &str, expires_at_ms: i64) -> AgentReque
         draft: Vec::new(),
         action: None,
         result_id: None,
+        vault: Default::default(),
     }
 }
 
@@ -75,7 +76,10 @@ fn a_request_is_handed_out_once_and_the_count_is_bounded() {
 
 #[test]
 fn one_that_asks_keeps_its_reason_until_it_is_answered() {
-    let (unsaved, saved_item) = (AskReason { unsaved: true, saved_item: false }, AskReason { unsaved: false, saved_item: true });
+    let (unsaved, saved_item) = (
+        AskReason { unsaved: true, saved_item: false, elsewhere: false },
+        AskReason { unsaved: false, saved_item: true, elsewhere: false },
+    );
     let mut held = AgentRequests::default();
     assert!(held.add(request("a", "one", "1", 100), false, 0));
     held.placed("a");
@@ -93,13 +97,13 @@ fn one_that_asks_keeps_its_reason_until_it_is_answered() {
     assert!(held.ask("a", unsaved));
     assert!(held.accept("a", 0));
     let agreed: Vec<AskReason> = held.waiting().map(|(_, agreed, _)| agreed).collect();
-    assert_eq!(agreed, [AskReason { unsaved: true, saved_item: true }]);
+    assert_eq!(agreed, [AskReason { unsaved: true, saved_item: true, elsewhere: false }]);
     assert!(held.ask("a", unsaved));
     // The first yes gave it the time to reach its screen.
     assert!(!held.accept("a", ANSWERED_MS), "a yes that comes too late shows nothing");
 }
 
-const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
 
 #[test]
 fn a_question_on_screen_waits_for_its_answer_and_one_off_screen_runs_out() {
@@ -185,9 +189,9 @@ fn what_a_screen_was_given_is_kept_whole_one_for_each_until_it_is_forgotten() {
     assert!(held.keep_shown(&["f".to_owned()]));
     assert!(!held.keep_shown(&["f".to_owned()]));
     assert_eq!((has(&held, "d"), has(&held, "f").is_some()), (None, true));
-    assert!(held.forget_all());
+    assert!(held.forget_all(None));
     assert_eq!(has(&held, "f"), None);
-    assert!(!held.forget_all());
+    assert!(!held.forget_all(None));
 }
 
 #[test]
@@ -211,7 +215,7 @@ fn a_draft_that_takes_the_place_of_one_on_screen_is_newer() {
         value: AgentValue::Text("x".into()),
     };
     let draft = |id: &str, item: &str| AgentRequest { draft: vec![field.clone()], ..request(id, "one", item, 100) };
-    let asked = AskReason { unsaved: false, saved_item: true };
+    let asked = AskReason { unsaved: false, saved_item: true, elsewhere: false };
     let mut held = AgentRequests::default();
     // One nobody saw is replaced in silence.
     assert!(held.add(draft("a", "1"), false, 0) && held.add(draft("b", "1"), false, 0));

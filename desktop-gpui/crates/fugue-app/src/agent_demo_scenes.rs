@@ -84,7 +84,7 @@ impl AppFrame {
             let target = self.grid.slots().into_iter().map(|slot| slot.id).find(|id| Some(*id) != first);
             match target {
                 Some(id) => self.open_kind_in(id, SlotKind::Database, cx),
-                None => self.press_for_agent(SlotKind::Database, window, cx),
+                None => self.press_for_agent(SlotKind::Database, None, window, cx),
             }
         }
         if scene == "low" {
@@ -141,6 +141,7 @@ impl AppFrame {
             draft,
             action: None,
             result_id: None,
+            vault: Default::default(),
         };
         requests.update(cx, |requests, cx| requests.demo_request(request, cx));
     }

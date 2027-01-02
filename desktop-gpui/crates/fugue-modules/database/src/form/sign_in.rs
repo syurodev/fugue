@@ -33,7 +33,7 @@ impl Form {
         if open {
             return column.child(user).into_any_element();
         }
-        let words = self.draft.password_words(&self.base);
+        let words = self.words_of(SecretKind::Password);
         // Enabled also while the stored one is to be removed: typing takes that tick away.
         let input = text_input(&self.inputs.password, ControlSize::Default).aria_label("Password").disabled(busy);
         let password = FormField::new("Password", input).error(words.error.or_else(|| self.error(Field::Password)));
@@ -42,8 +42,10 @@ impl Form {
             None => password,
         };
         let password = self.dismissable(password, words.dismiss, SecretKind::Password, cx);
-        let password = self.at(Field::Password, password);
-        let remove = (self.draft.saved() && self.draft.has_password).then(|| {
+        let password = v_flex().w_full().gap_1().child(self.at(Field::Password, password));
+        let password = password.children(self.secret_note("database-secret-note", "password", cx)).into_any_element();
+        // Where the fill takes the stored one away there is nothing to choose: saving removes it.
+        let remove = (self.draft.saved() && self.draft.has_password && !self.agent.moved.0).then(|| {
             let form = cx.entity().downgrade();
             let change = move |on: bool, window: &mut gpui::Window, cx: &mut gpui::App| {
                 form.update(cx, |form, cx| {
@@ -66,6 +68,12 @@ impl Form {
             .into_any_element()
     }
 
+    /// Where the secret will be sent by what the form holds, while a fill is on the page.
+    pub(super) fn secret_note(&self, id: &'static str, name: &str, cx: &gpui::App) -> Option<AnyElement> {
+        let place = self.secret_place(cx)?;
+        ui_kit::secret_note(id, name, &place, cx).map(IntoElement::into_any_element)
+    }
+
     /// Gives the field of a lost secret its way to be closed.
     pub(super) fn dismissable(&self, field: FormField, dismiss: bool, which: SecretKind, cx: &mut Context<Self>) -> FormField {
         if !dismiss {
@@ -79,7 +87,8 @@ impl Form {
 
     pub(super) fn comment_field(&self) -> AnyElement {
         let area = form_textarea(&self.inputs.comment, ControlSize::Default).aria_label("Comment").disabled(self.draft.saving);
-        self.at(Field::Comment, FormField::new("Comment", area).error(self.error(Field::Comment)))
+        let field = FormField::new("Comment", area).error(self.error(Field::Comment));
+        self.at(Field::Comment, field.filled_by_agent(self.marked(Field::Comment)))
     }
 
     /// The label, the warning that goes with a production one, and where the connection is seen.

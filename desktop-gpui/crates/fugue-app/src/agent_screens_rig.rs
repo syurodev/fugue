@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use fugue_store::{
-    AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentStore, AgentValue, FieldValue, SecretState, SessionStore,
-    SlotId, Split,
+    AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentScreen, AgentStore, AgentValue, FieldValue, SecretState,
+    SessionStore, SlotId, Split,
 };
 use gpui::prelude::*;
 use gpui::{TestAppContext, VisualTestContext};
@@ -217,6 +217,7 @@ pub(crate) fn request(id: &str, workspace: &str) -> AgentRequest {
         draft: Vec::new(),
         action: None,
         result_id: None,
+        vault: Default::default(),
     }
 }
 

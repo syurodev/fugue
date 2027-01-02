@@ -30,6 +30,7 @@ fn request(item: Option<&str>, draft: Vec<AgentField>) -> Rc<AgentRequest> {
         draft,
         action: None,
         result_id: None,
+        vault: Default::default(),
     })
 }
 

@@ -133,7 +133,14 @@ fn secret_line_words(fill: &AgentFill, moved: &[&str], stored: usize) -> Option<
 
 /// The question about `request`: nothing of it is in the form yet, so the values are the agent's as sent, and what the
 /// user has typed does not count for a secret.
-fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newer: bool, cx: &Context<AppFrame>) -> Shown {
+fn question(
+    screen: &Screen,
+    request: &Rc<AgentRequest>,
+    reason: AskReason,
+    newer: bool,
+    workspace: Option<&str>,
+    cx: &Context<AppFrame>,
+) -> Shown {
     let fill = AgentFill::new(request.clone(), (screen.place)(request, cx));
     let sent = |_: &str| None::<FieldValue>;
     let saved = |field: &str| (screen.saved)(request, field, cx);
@@ -143,12 +150,12 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
     Shown {
         request_id: request.request_id.clone(),
         reason,
-        words: question_words(&who(request), reason, fill.filled()).into(),
+        words: question_words(&who(request), reason, fill.filled(), workspace).into(),
         newer: newer.then(|| newer_words(&who(request)).into()),
         total: changes.total,
         rows: change_rows(changes.rows),
         secret,
-        yes: Some(yes_label(fill.filled())),
+        yes: Some(yes_label(reason, fill.filled())),
     }
 }
 
@@ -223,7 +230,8 @@ impl AppFrame {
         if let Some((request, reason)) = asked {
             if let Some(screen) = self.agent.of(&request.screen) {
                 let newer = requests.newer(&request.request_id);
-                parts.push((Part::Question, question(&screen, &request, reason, newer, cx)));
+                let workspace = self.workspace_name(&request.workspace_id, NAME_MAX, cx);
+                parts.push((Part::Question, question(&screen, &request, reason, newer, workspace.as_deref(), cx)));
             }
         }
         if key.banner.is_some() {

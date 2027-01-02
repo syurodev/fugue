@@ -114,6 +114,7 @@ fn request(id: &str, workspace: &str, expires_at_ms: i64) -> Box<AgentRequest> {
         draft: Vec::new(),
         action: None,
         result_id: None,
+        vault: Default::default(),
     })
 }
 
@@ -185,7 +186,7 @@ fn one_the_user_said_yes_to_still_runs_out_on_its_own(cx: &mut TestAppContext) {
     let window = window(&rig, 0, cx);
     watch(&window, Some("ws-a"), cx);
     arrive(&rig, &window, request("a", "ws-a", 3_000), cx);
-    let reason = AskReason { unsaved: true, saved_item: false };
+    let reason = AskReason { unsaved: true, saved_item: false, elsewhere: false };
     window.agent.update(cx, |agent, cx| {
         agent.ask("a", reason, cx);
         agent.on_screen(&["a".to_owned()], cx);
@@ -380,3 +381,6 @@ fn a_move_with_no_connection_drops_what_was_for_the_workspace_left(cx: &mut Test
     watch(&window, Some("ws-b"), cx);
     assert!(held(&window, cx).is_empty());
 }
+
+#[path = "agent_stamp_tests.rs"]
+mod stamps;

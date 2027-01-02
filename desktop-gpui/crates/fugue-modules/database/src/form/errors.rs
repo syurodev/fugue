@@ -11,6 +11,9 @@ use crate::validate::{error_of, errors, said, said_at_once, secret_errors, test_
 impl Form {
     /// What is drawn from the draft and the store, worked out once for each change and not for each frame.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.tell_raised();
+        self.agent.dropped = self.drops_now(cx);
+        self.agent.moved = self.drops(false, false, cx);
         let state = self.store.read(cx).state();
         let choices = state.ssh_choices(&self.workspace.0).and_then(|read| read.value()).map_or(&[][..], Vec::as_slice);
         self.found = errors(&self.draft, choices);
@@ -19,6 +22,10 @@ impl Form {
         self.long = secret_errors(&self.draft, password.read(cx).text().len(), key_password.read(cx).text().len());
         self.found.extend(self.long.iter().copied());
         self.stopping.extend(self.long.iter().copied());
+        // Only a save waits for the label: a test sends none.
+        if self.needs_label(cx) {
+            self.found.push((Field::EnvLabel, super::agent::CONFIRM_LABEL));
+        }
         self.sync_paths(cx);
         self.refresh_schemas(cx);
     }
@@ -36,14 +43,16 @@ impl Form {
     pub(super) fn sync_paths(&mut self, cx: &mut Context<Self>) {
         let busy = self.draft.saving;
         let paths = [(&self.inputs.ca, Field::CaPath), (&self.inputs.cert, Field::CertPath), (&self.inputs.key, Field::KeyPath)];
-        let wanted = paths.map(|(path, field)| (path.clone(), self.error(field)));
-        if self.inputs.paths_told == Some((wanted.each_ref().map(|(_, error)| *error), busy)) {
+        let wanted = paths.map(|(path, field)| (path.clone(), self.error(field), self.marked(field)));
+        let told = (wanted.each_ref().map(|(_, error, filled)| (*error, *filled)), busy);
+        if self.inputs.paths_told == Some(told) {
             return;
         }
-        self.inputs.paths_told = Some((wanted.each_ref().map(|(_, error)| *error), busy));
-        for (path, error) in wanted {
+        self.inputs.paths_told = Some(told);
+        for (path, error, filled) in wanted {
             path.update(cx, |path, cx| {
                 path.set_error(error.map(Into::into), cx);
+                path.set_filled(filled, cx);
                 path.set_disabled(busy, cx);
             });
         }
@@ -57,7 +66,7 @@ impl Form {
         self.reveal.set(true);
     }
 
-    fn focus_field(&self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_field(&self, field: Field, window: &mut Window, cx: &mut Context<Self>) {
         let inputs = &self.inputs;
         let line = match field {
             Field::Name => &inputs.name,

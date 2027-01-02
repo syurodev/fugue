@@ -1886,6 +1886,7 @@ dependencies = [
  "gpui",
  "gpui-component",
  "gpui-kit-assets",
+ "icu_normalizer",
  "ui-kit",
 ]
 

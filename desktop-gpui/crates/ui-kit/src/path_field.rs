@@ -15,6 +15,7 @@ use gpui_kit_assets::IconName as Lucide;
 
 use crate::controls::{button, text_input, ButtonKind, ControlSize};
 use crate::dialogs::{pick_paths, Dialog, PickKind, PickOptions};
+use crate::field_note::agent_marker;
 use crate::form::field_error;
 use crate::px;
 use crate::theme::Tokens;
@@ -61,6 +62,8 @@ pub struct PathField {
     warning: Option<SharedString>,
     notice: Option<&'static str>,
     disabled: bool,
+    /// The value is still the one an agent put there.
+    filled: bool,
     /// A dialog of this field is open: no second one.
     choosing: bool,
     /// Counts `set_value`, so an answer for an earlier value of the form is dropped.
@@ -91,6 +94,7 @@ impl PathField {
             warning: None,
             notice: None,
             disabled: false,
+            filled: false,
             choosing: false,
             generation: 0,
             _typed: typed,
@@ -129,6 +133,12 @@ impl PathField {
     /// when the value changes.
     pub fn set_warning(&mut self, warning: Option<SharedString>, cx: &mut Context<Self>) {
         self.warning = warning;
+        cx.notify();
+    }
+
+    /// Puts the agent's mark beside the label while `filled`, as `FormField::filled_by_agent` does.
+    pub fn set_filled(&mut self, filled: bool, cx: &mut Context<Self>) {
+        self.filled = filled;
         cx.notify();
     }
 
@@ -209,7 +219,14 @@ impl Render for PathField {
         v_flex()
             .w_full()
             .gap_1()
-            .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(self.label.clone()))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_x_2()
+                    .items_center()
+                    .child(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(fg).child(self.label.clone()))
+                    .children(self.filled.then(|| agent_marker(("path-field-mark", cx.entity_id()), cx))),
+            )
             .child(
                 h_flex()
                     .w_full()

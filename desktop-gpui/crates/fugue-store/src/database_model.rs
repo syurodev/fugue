@@ -40,6 +40,8 @@ pub(crate) struct DbWorkspace {
     /// The records are names only: from a lock, or a list the host gave while locked, until a list with the
     /// details comes. Only `listed` clears it.
     pub(crate) withheld: bool,
+    /// The list that is being read was asked for by no person (FUG-520): what it changed is not read again.
+    pub(crate) quiet: bool,
     /// When a view last asked about this workspace, in the order of the tickets.
     asked: u64,
 }
@@ -73,6 +75,10 @@ pub struct DatabaseState {
     ticket: u64,
     pub(crate) commands: Vec<DatabaseCommand>,
     pub(crate) events: Vec<DatabaseEvent>,
+    /// Lists asked for now are for a request, not for a person.
+    pub(crate) quiet: bool,
+    /// A quiet list is being taken in.
+    pub(crate) collapsing: bool,
 }
 
 /// Why only the names of a workspace's connections are known.
@@ -210,6 +216,11 @@ impl DatabaseState {
         let workspace = self.workspace(workspace_id);
         workspace.nodes.retain(|key, _| key.id() != id);
         workspace.drop_form_of(id);
+        // No person asked for the list that says so: what was open folds, and no server is read.
+        if self.collapsing {
+            self.workspace(workspace_id).open.retain(|key| key.id() != id);
+        }
+        let workspace = self.workspace(workspace_id);
         let open: Vec<DbNodeKey> = workspace.open.iter().filter(|key| key.id() == id).cloned().collect();
         for key in open {
             self.read_node(workspace_id, &key);
@@ -284,6 +295,7 @@ impl DatabaseState {
         }
         let lost = failure("unavailable", DbOp::Read);
         for workspace in self.workspaces.values_mut() {
+            workspace.quiet = false;
             if workspace.list.is_loading() {
                 workspace.list.fail(lost.clone());
             }

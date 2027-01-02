@@ -54,7 +54,7 @@ fn a_slot_with_unsaved_work_stays_in_its_workspace_until_a_yes(cx: &mut TestAppC
     rig.arrive(AgentRequest { screen: "example.database".into(), ..request("a", "ws-hostd") });
     assert_eq!(
         (database_of(&mut rig), rig.asking()),
-        ("ws-desktop".to_owned(), vec![("a".to_owned(), AskReason { unsaved: true, saved_item: false })])
+        ("ws-desktop".to_owned(), vec![("a".to_owned(), AskReason { unsaved: true, saved_item: false, elsewhere: false })])
     );
     rig.answer("a", true);
     assert_eq!(database_of(&mut rig), "ws-hostd");

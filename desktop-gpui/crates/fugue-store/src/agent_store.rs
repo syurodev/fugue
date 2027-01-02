@@ -20,6 +20,9 @@ use crate::agent_requests::{AgentRequests, AskReason};
 use crate::shown_union::WindowKey;
 use crate::vault::VaultStore;
 
+#[path = "agent_stamp.rs"]
+mod stamp;
+
 /// What the window tells its frame beside the change of what it holds.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AgentEvent {
@@ -42,6 +45,10 @@ pub struct AgentStore {
     /// False while there is no connection. A watch lives as long as its connection, so none is asked for then.
     online: bool,
     requests: AgentRequests,
+    /// Made in a state of the vault that is not read yet (`agent_stamp.rs`).
+    ahead: Vec<stamp::Ahead>,
+    /// A read of the status is out for them, and whether one of them came after it was sent.
+    reading: Option<bool>,
     /// Runs while something is held, and only then.
     timer: Option<Task<()>>,
     /// The time the host's expiry is read against, in milliseconds since the epoch.
@@ -53,7 +60,19 @@ impl EventEmitter<AgentEvent> for AgentStore {}
 impl AgentStore {
     pub(crate) fn new(key: WindowKey, host: Option<Handle>, vault: Entity<VaultStore>) -> Self {
         let now = Rc::new(|_: &App| chrono::Utc::now().timestamp_millis());
-        Self { key, vault, host, asked: None, in_view: None, online: true, requests: AgentRequests::default(), timer: None, now }
+        Self {
+            key,
+            vault,
+            host,
+            asked: None,
+            in_view: None,
+            online: true,
+            requests: AgentRequests::default(),
+            ahead: Vec::new(),
+            reading: None,
+            timer: None,
+            now,
+        }
     }
 
     pub(crate) fn key(&self) -> WindowKey {
@@ -78,10 +97,12 @@ impl AgentStore {
         let dropped = match workspace {
             Some(id) if self.in_view.as_deref() != Some(id) => {
                 self.in_view = Some(id.to_owned());
+                self.ahead.retain(|ahead| ahead.asked.is_some() || ahead.request.workspace_id == id);
                 self.requests.keep_workspace(id)
             }
             None if self.asked.is_some() => {
                 self.in_view = None;
+                self.ahead.clear();
                 self.requests.clear()
             }
             _ => false,
@@ -108,7 +129,8 @@ impl AgentStore {
             return;
         }
         if !online {
-            self.asked = None;
+            // An answer to a read that was out does not come.
+            (self.asked, self.reading) = (None, None);
         }
         self.online = online;
     }
@@ -123,24 +145,9 @@ impl AgentStore {
         self.in_view.as_deref()
     }
 
-    /// The vault stands in front of the app: every request held here is dropped.
-    pub(crate) fn drop_held(&mut self, cx: &mut Context<Self>) {
-        if self.requests.clear() {
-            self.timer = None;
-            cx.notify();
-        }
-    }
-
-    /// The vault locked, or changed without a frame that showed it: requests and what screens were given are dropped.
-    pub fn vault_changed(&mut self, cx: &mut Context<Self>) {
-        if self.requests.forget_all() {
-            self.timer = None;
-            cx.notify();
-        }
-    }
-
     /// These sessions are gone from the host.
     pub(crate) fn forget_sessions(&mut self, session_ids: &[String], cx: &mut Context<Self>) {
+        self.ahead.retain(|ahead| !session_ids.contains(&ahead.request.session_id));
         if self.requests.forget_sessions(session_ids) {
             self.arm(cx);
             cx.notify();
@@ -152,18 +159,14 @@ impl AgentStore {
             // One that was on its way when the window moved on is of no use.
             AgentUpdate::Request { request, .. } => {
                 if self.watched() == Some(request.workspace_id.as_str()) {
-                    self.hold(*request, false, cx);
+                    self.admit(*request, None, cx);
                 }
             }
             // The user asked for it, whatever the window shows.
             // One read before a lock may be answered after the unlock: the lock dropped it.
             AgentUpdate::Got { asked_in, .. } if asked_in != self.epoch(cx) => {}
             AgentUpdate::Got { request_id, result, .. } => match result {
-                Ok(request) => {
-                    if !self.hold(*request, true, cx) {
-                        cx.emit(AgentEvent::Gone { request_id });
-                    }
-                }
+                Ok(request) => self.admit(*request, Some(request_id), cx),
                 Err(failure) if failure.code == "not_found" => cx.emit(AgentEvent::Gone { request_id }),
                 Err(_) => cx.emit(AgentEvent::Unread { request_id }),
             },
@@ -182,7 +185,7 @@ impl AgentStore {
 
     /// Waits for the next request to run out.
     fn arm(&mut self, cx: &mut Context<Self>) {
-        let Some(at) = self.requests.next_expiry() else {
+        let Some(at) = self.requests.next_expiry().into_iter().chain(self.next_ahead_expiry()).min() else {
             self.timer = None;
             return;
         };
@@ -194,6 +197,7 @@ impl AgentStore {
                 if this.requests.expire(now) {
                     cx.notify();
                 }
+                this.expire_ahead(now, cx);
                 this.arm(cx);
             })
             .ok();

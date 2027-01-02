@@ -81,6 +81,11 @@ pub struct Draft {
     pub saving: bool,
     /// The SSL mode was chosen, so a change of host or tunnel no longer moves it.
     pub(crate) ssl_chosen: bool,
+    /// The chosen mode is an agent's: it does not follow the connection to another machine unencrypted. Holds the
+    /// saved mode, or a new form's, that the agent's went over.
+    pub(crate) agent_ssl: Option<DbSslMode>,
+    /// The form raised that mode, and the fill has not been told yet.
+    pub(crate) ssl_raised: bool,
 }
 
 /// `localhost` or a loopback address, as the host reads it: the only hosts where an open connection stays on the
@@ -166,6 +171,8 @@ impl Draft {
             name_refused: None,
             saving: false,
             ssl_chosen: true,
+            agent_ssl: None,
+            ssl_raised: false,
         }
     }
 
@@ -224,7 +231,7 @@ impl Draft {
             }
             Edit::Scope(_) => {}
             Edit::SshConfig(id) => (self.ssh_config_id, moved_server) = (id, true),
-            Edit::SslMode(mode) => (self.ssl_mode, self.ssl_chosen, chose_ssl) = (mode, true, true),
+            Edit::SslMode(mode) => (self.ssl_mode, self.ssl_chosen, self.agent_ssl, chose_ssl) = (mode, true, None, true),
             Edit::CaPath(path) => self.ca_path = path,
             Edit::CertPath(path) => self.cert_path = path,
             Edit::KeyPath(path) => self.key_path = path,
@@ -260,6 +267,7 @@ impl Draft {
         if moved_server && !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, !self.ssh_config_id.is_empty());
         }
+        self.keep_floor();
         // The host holds the URL's password for one server and does not check the user: another host, port, CA file,
         // tunnel or user, or a weaker mode, loses it.
         let elsewhere = before != self.route();
@@ -267,6 +275,16 @@ impl Draft {
         if held_before.is_some_and(|held| elsewhere || !held.is_of(&self.user) || weaker(&held)) {
             self.lose_held();
         }
+    }
+
+    /// SSL off that an agent set holds only where a connection starts without it. Elsewhere the mode is the stronger
+    /// of that place's default and the one the agent's went over; a saved connection keeps it, a new one follows.
+    pub(crate) fn keep_floor(&mut self) {
+        let off = self.ssl_mode == DbSslMode::Disable && engine(self.engine).ssl;
+        let default = default_ssl(&self.host, !self.ssh_config_id.is_empty());
+        let Some(base) = self.agent_ssl.filter(|_| off && default != DbSslMode::Disable) else { return };
+        let mode = if rank(base) > rank(default) { base } else { default };
+        (self.ssl_mode, self.ssl_chosen, self.agent_ssl, self.ssl_raised) = (mode, self.saved(), None, true);
     }
 
     /// The secret fields were emptied by something other than the user: what was in them is said to be gone.
@@ -294,6 +312,7 @@ impl Draft {
             self.name_refused = was.name_refused.filter(|_| was.name == self.name);
         } else {
             (self.has_password, self.has_key_password) = (record.has_password, record.has_key_password);
+            self.agent_ssl = self.agent_ssl.map(|_| Self::of(record).ssl_mode);
         }
         // A secret the record does not have is not there to be removed.
         self.clear_password &= self.has_password;
@@ -312,6 +331,15 @@ impl Draft {
         let untouched = self.settings() == saved.settings();
         let changed = !untouched && next.settings() != saved.settings() && next.settings() != self.settings();
         self.apply(Edit::Record { record: Box::new(record), untouched });
+        *saved = next;
+        changed
+    }
+
+    /// `follow` for a form whose settings stay whatever the record says.
+    pub(crate) fn follow_keeping(&mut self, saved: &mut Draft, record: DbConnection) -> bool {
+        let next = Self::of(&record);
+        let changed = next.settings() != saved.settings() && next.settings() != self.settings();
+        self.apply(Edit::Record { record: Box::new(record), untouched: false });
         *saved = next;
         changed
     }
