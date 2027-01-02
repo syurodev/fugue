@@ -98,6 +98,8 @@ mod database_read;
 mod database_table;
 mod database_table_ops;
 #[cfg(test)]
+mod database_table_r2_tests;
+#[cfg(test)]
 mod database_table_tests;
 mod database_table_types;
 #[cfg(test)]

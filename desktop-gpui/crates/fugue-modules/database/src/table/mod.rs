@@ -29,8 +29,9 @@ pub struct TableTarget {
 }
 
 impl TableTarget {
-    pub fn key(&self, workspace_id: &str) -> DbTableKey {
+    pub fn key(&self, owner: u64, workspace_id: &str) -> DbTableKey {
         DbTableKey {
+            owner,
             workspace_id: workspace_id.to_owned(),
             connection_id: self.connection_id.clone(),
             database: self.database.name.clone(),

@@ -190,6 +190,11 @@ impl DatabaseSlot {
         matches!(self.page, Page::Tables(_))
     }
 
+    /// True while the slot shows a connection form.
+    pub fn shows_form(&self) -> bool {
+        matches!(self.page, Page::Form(_))
+    }
+
     /// True while an input method holds uncommitted text in the form.
     pub fn is_composing(&self, cx: &App) -> bool {
         match &self.page {
@@ -211,7 +216,7 @@ impl DatabaseSlot {
                 let (store, ws) = (self.store.clone(), self.workspace.0.clone());
                 let entity = cx.new(|cx| TableTabs::new(store, ws, cx));
                 let sub = cx.subscribe_in(&entity, window, |this, _, event: &TableTabsEvent, window, cx| {
-                    if matches!(event, TableTabsEvent::Empty) {
+                    if matches!(event, TableTabsEvent::Empty) && matches!(this.page, Page::Tables(_)) {
                         this.back_to_start(true, window, cx);
                     }
                 });

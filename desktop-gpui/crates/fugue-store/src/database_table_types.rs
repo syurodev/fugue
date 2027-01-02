@@ -12,9 +12,10 @@ use crate::database_errors::DbFailure;
 pub const TABLE_PAGE_ROWS: usize = 500;
 pub const TABLE_ROW_CAP: usize = 50_000;
 
-/// Unique key of one open table tab: exact `DbIdent.name` values.
+/// Unique key of one open table tab: owning `TableTabs` id and exact `DbIdent.name` values.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DbTableKey {
+    pub owner: u64,
     pub workspace_id: String,
     pub connection_id: String,
     pub database: String,

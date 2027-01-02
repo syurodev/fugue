@@ -1,6 +1,9 @@
 //! Closable, deduplicated, non-persisted tabs of open tables in the Database slot (FUG-531).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_OWNER: AtomicU64 = AtomicU64::new(1);
 
 use fugue_store::{DatabaseEvent, DatabaseStore, DbFkJump, DbObjectKind, DbTableKey};
 use gpui::prelude::*;
@@ -24,6 +27,7 @@ struct OpenTab {
 }
 
 pub struct TableTabs {
+    owner: u64,
     store: Entity<DatabaseStore>,
     workspace_id: String,
     order: Vec<SharedString>,
@@ -52,6 +56,7 @@ impl TableTabs {
             }
         });
         Self {
+            owner: NEXT_OWNER.fetch_add(1, Ordering::Relaxed),
             store,
             workspace_id,
             order: Vec::new(),
@@ -61,6 +66,11 @@ impl TableTabs {
             pending_passwords: HashMap::new(),
             _subscriptions: vec![sub, obs, release],
         }
+    }
+
+    /// Unique owner id scoping this strip's sessions inside the shared `DatabaseStore`.
+    pub fn owner(&self) -> u64 {
+        self.owner
     }
 
     /// Drops any tab whose session was removed from the store (e.g. on vault lock), clearing all view data.
@@ -120,11 +130,11 @@ impl TableTabs {
     /// Opens or focuses a table tab. Deduplicates by `(connection, database, schema, object)`.
     pub fn open(&mut self, target: TableTarget, fk_jump: Option<DbFkJump>, window: &mut Window, cx: &mut Context<Self>) {
         let tab_key = target.tab_key();
-        let db_key = target.key(&self.workspace_id);
+        let db_key = target.key(self.owner, &self.workspace_id);
         let already = self.tabs.contains_key(&tab_key);
         if !already {
-            let (store, ws) = (self.store.clone(), self.workspace_id.clone());
-            let view = cx.new(|cx| TableWorkbench::new(store, ws, target.clone(), window, cx));
+            let (owner, store, ws) = (self.owner, self.store.clone(), self.workspace_id.clone());
+            let view = cx.new(|cx| TableWorkbench::new(owner, store, ws, target.clone(), window, cx));
             let sub = cx.subscribe_in(&view, window, Self::workbench_event);
             self.tabs.insert(tab_key.clone(), OpenTab { view, _events: sub });
             self.order.push(tab_key.clone());
@@ -227,7 +237,7 @@ impl Render for TableTabs {
         let t = Tokens::of(cx);
         let items = self.tab_items(cx);
         let weak = cx.weak_entity();
-        let strip = closable_tabs("db-table-tabs", items, self.active.clone(), move |event, _, cx| {
+        let strip = closable_tabs(("db-table-tabs", self.owner), items, self.active.clone(), move |event, _, cx| {
             weak.update(cx, |this, cx| match event {
                 TabEvent::Select(key) => {
                     this.active = Some(key.clone());

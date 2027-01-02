@@ -257,7 +257,8 @@ impl<'a> Catalog<'a> {
             .and_then(|r| r.value())
         {
             Some(DbNodeContent::Schemas { database_name, .. }) if database.is_empty() && !database_name.name.is_empty() => {
-                database_name.clone()
+                // Keep `name` empty so the fallback node routes through the connection's default database.
+                DbIdent { name: String::new(), display: database_name.display.clone() }
             }
             _ => DbIdent::of(database.clone()),
         };

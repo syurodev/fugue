@@ -68,7 +68,8 @@ impl DatabaseStore {
         &self.state
     }
 
-    fn flush(&mut self, cx: &mut Context<Self>) {
+    fn flush_commands(&mut self) -> bool {
+        let mut disconnected = false;
         for command in std::mem::take(&mut self.state.commands) {
             #[cfg(feature = "test-support")]
             if self.held {
@@ -76,9 +77,14 @@ impl DatabaseStore {
                 continue;
             }
             if !self.host.as_ref().is_some_and(|host| host.send(Command::Database(command))) {
-                self.state.disconnected();
+                disconnected |= self.state.disconnected();
             }
         }
+        disconnected
+    }
+
+    fn flush(&mut self, cx: &mut Context<Self>) {
+        self.flush_commands();
         for event in std::mem::take(&mut self.state.events) {
             cx.emit(event);
         }
@@ -95,6 +101,11 @@ impl DatabaseStore {
     fn run_if_changed(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut DatabaseState) -> bool) {
         if change(&mut self.state) {
             self.flush(cx);
+        } else if !self.state.commands.is_empty() && self.flush_commands() {
+            for event in std::mem::take(&mut self.state.events) {
+                cx.emit(event);
+            }
+            cx.notify();
         }
     }
 

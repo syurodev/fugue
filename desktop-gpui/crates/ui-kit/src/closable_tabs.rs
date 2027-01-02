@@ -24,7 +24,7 @@ use crate::reveal::{content_alpha, shape_at, Retained};
 use crate::tab_bar::{title_bar, AllTabs, MenuBuilder, TabWash, FADE_W, TAB_LEAST};
 use crate::tab_face::{may_be_cut, one_tab, tab_width, title_chars, Face, TITLE_MAX};
 use crate::tab_model::{clear_of_fades, rove, scroll_to_show, shift_to, ClosableTab};
-use crate::theme::{Tokens, H_SCROLL_BAR_H, RADIUS_MD};
+use crate::theme::{Tokens, RADIUS_MD};
 use crate::{is_menu_key, px};
 
 /// The gap between two tabs and the track's inset.
@@ -98,8 +98,8 @@ pub fn closable_tabs(
 }
 
 impl ClosableTabs {
-    /// The strip in a title bar (`tab_bar.rs`): as wide as its tabs, with no track and no scrollbar. Where they do not
-    /// fit, their ends fade and a button after them, named `label`, opens the menu that `all` builds.
+    /// The strip in a title bar (`tab_bar.rs`): as wide as its tabs, with no track. Where they do not fit, their ends
+    /// fade and a button after them, named `label`, opens the menu that `all` builds.
     pub fn in_title_bar(mut self, label: impl Into<SharedString>, all: MenuBuilder) -> Self {
         let active = self.active.as_deref().unwrap_or_default();
         let listed = self.tabs.iter().fold(active.to_owned(), |listed, tab| {
@@ -268,8 +268,8 @@ impl RenderOnce for ClosableTabs {
             return title_bar(self.id, tabs, (total, front), strip, all, window, cx).into_any_element();
         }
         let t = Tokens::of(cx);
-        // The room under the tabs is the scrollbar's, so the bar never lies over one.
-        let track = h_flex().flex_none().gap(px(TAB_GAP)).p(px(TRACK_PAD)).pb(px(H_SCROLL_BAR_H)).children(items);
+        // Even padding on every side and no horizontal scrollbar: sideways scroll works by trackpad, shift+wheel, or keys.
+        let track = h_flex().flex_none().gap(px(TAB_GAP)).p(px(TRACK_PAD)).children(items);
         div()
             .id((self.id.clone(), "strip"))
             .role(gpui::accesskit::Role::TabList)
@@ -279,7 +279,7 @@ impl RenderOnce for ClosableTabs {
             .bg(t.fill_soft)
             .track_focus(&focus)
             .on_key_down(on_key)
-            .child(h_scroll(self.id, track).handle(scroll))
+            .child(h_scroll(self.id, track).handle(scroll).bare())
             .into_any_element()
     }
 }

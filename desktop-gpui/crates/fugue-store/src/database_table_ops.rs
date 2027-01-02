@@ -154,6 +154,7 @@ impl DatabaseState {
                 if err.code != "database.warning_required" {
                     tab.pending_warning = None;
                     tab.pending_sort = None;
+                    tab.has_more = false;
                 }
                 if err.code == "database.session_not_found" {
                     tab.session_id = None;
@@ -168,6 +169,7 @@ impl DatabaseState {
         tab.pending_warning = None;
         if let Some(err) = response.result.error {
             tab.pending_sort = None;
+            tab.has_more = false;
             tab.status = DbTableStatus::StatementError(err);
             return true;
         }
@@ -226,18 +228,19 @@ impl DatabaseState {
         let page = match result {
             Ok(page) => *page,
             Err(err) => {
+                tab.has_more = false;
                 if err.code == "database.session_not_found" {
                     tab.session_id = None;
                     tab.session_closed = true;
                 } else if err.code == "database.cursor_expired" {
                     tab.cursor_expired = true;
-                    tab.has_more = false;
                 }
                 tab.status = DbTableStatus::Failed(table_failure(&err.code, DbOp::Page));
                 return true;
             }
         };
         if let Some(err) = page.error {
+            tab.has_more = false;
             tab.status = DbTableStatus::StatementError(err);
             return true;
         }

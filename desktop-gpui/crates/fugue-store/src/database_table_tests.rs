@@ -15,6 +15,7 @@ fn conn(id: &str, engine: DbEngine, database: &str) -> DbConnection {
 
 fn table_key(conn_id: &str, database: &str, schema: &str, object: &str) -> DbTableKey {
     DbTableKey {
+        owner: 1,
         workspace_id: "ws-1".to_owned(),
         connection_id: conn_id.to_owned(),
         database: database.to_owned(),

@@ -76,7 +76,8 @@ impl DatabaseState {
                 }
                 return;
             }
-            if conn.engine == DbEngine::Postgres && conn.database.is_empty() {
+            // TODO(FUG-731): stopgap until the Rust host opens sessions on another database (DB-22).
+            if conn.engine == DbEngine::Postgres && conn.database.is_empty() && !key.database.is_empty() {
                 if let Some(tab) = self.tables.get_mut(key) {
                     tab.session_id = None;
                     tab.open_ticket = 0;
@@ -86,11 +87,6 @@ impl DatabaseState {
                 return;
             }
         }
-        // Set `database` only when the tree shows another database of a connection saved without one.
-        let database = match &record {
-            Some(conn) if conn.database.is_empty() && !key.database.is_empty() => key.database.clone(),
-            _ => String::new(),
-        };
         let ticket = self.next_ticket();
         if let Some(tab) = self.tables.get_mut(key) {
             if tab.open_ticket != 0 {
@@ -113,7 +109,7 @@ impl DatabaseState {
             ticket,
             workspace_id: key.workspace_id.clone(),
             connection_id: key.connection_id.clone(),
-            database,
+            database: String::new(),
         });
     }
 

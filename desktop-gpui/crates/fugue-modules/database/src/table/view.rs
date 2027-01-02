@@ -38,13 +38,14 @@ impl EventEmitter<WorkbenchEvent> for TableWorkbench {}
 
 impl TableWorkbench {
     pub fn new(
+        owner: u64,
         store: Entity<DatabaseStore>,
         workspace_id: String,
         target: TableTarget,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let key = target.key(&workspace_id);
+        let key = target.key(owner, &workspace_id);
         let source = cx.new(|_| TableGridSource::default());
         let label = format!("{} rows", target.qualified_display());
         let (store_for_retry, key_for_retry) = (store.clone(), key.clone());

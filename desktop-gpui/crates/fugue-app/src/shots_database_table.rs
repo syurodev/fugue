@@ -20,18 +20,36 @@ fn target(name: &str) -> TableTarget {
 
 pub(crate) fn run(cx: &mut VisualTestAppContext, dir: &Path, suffix: &str) {
     let path = dir.join(format!("database-table-data-{suffix}.png"));
+    let overflow = suffix == "light";
     let opened = cx.open_offscreen_window(size(px(1160.0), px(520.0)), |window, cx| {
         let store = cx.new(|_| database_table_store());
         let ws = "ws-shot".to_owned();
         let orders = target("orders");
-        let customers = target("customers");
-        let orders_key = orders.key(&ws);
         store.update(cx, |s, cx| {
             database_table_scene(s, &ws, cx);
         });
         let tabs = cx.new(|cx| TableTabs::new(store.clone(), ws.clone(), cx));
+        let owner = tabs.read(cx).owner();
+        let orders_key = orders.key(owner, &ws);
+        let others: &[&str] = if overflow {
+            &[
+                "customers",
+                "invoices",
+                "line_items",
+                "payments",
+                "shipments",
+                "warehouses",
+                "inventory_levels",
+                "audit_events",
+                "webhook_deliveries",
+            ]
+        } else {
+            &["customers"]
+        };
         tabs.update(cx, |tabs, cx| {
-            tabs.open(customers, None, window, cx);
+            for name in others {
+                tabs.open(target(name), None, window, cx);
+            }
             tabs.open(orders, None, window, cx);
         });
         store.update(cx, |s, cx| {
