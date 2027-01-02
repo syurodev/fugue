@@ -79,6 +79,31 @@ fn a_saved_remote_pointed_here_with_ssl_off_and_corrected_is_encrypted_again(cx:
 }
 
 #[gpui::test]
+fn ssl_off_of_an_agent_does_not_end_weaker_than_the_saved_mode(cx: &mut TestAppContext) {
+    let mut rig = rig(record(), cx);
+    let saved = Some("verify-full".to_owned());
+    rig.hand(request(Some("c1"), &OPEN_HERE));
+    assert_eq!(rig.held("ssl_mode"), off());
+    rig.edit(Edit::Host("db.acme.test".into()));
+    assert_eq!(ssl(&mut rig), (saved.clone(), true));
+    rig.edit(Edit::Host("localhost".into()));
+    assert_eq!(rig.held("ssl_mode"), saved, "a saved connection's mode does not follow the host");
+}
+
+#[gpui::test]
+fn the_box_to_remove_a_stored_secret_stays_away_while_the_place_is_moved(cx: &mut TestAppContext) {
+    let mut rig = rig(record(), cx);
+    let moved = |rig: &mut Rig| rig.form().read_with(rig.cx, |form, _| form.agent.moved);
+    rig.hand(request(Some("c1"), &[("host", "other.acme.test")]));
+    let form = rig.form();
+    rig.cx.update(|window, cx| type_into(&form, 0, window, cx));
+    rig.cx.update(|window, cx| type_into(&form, 1, window, cx));
+    assert_eq!(moved(&mut rig), (true, true), "typed or not");
+    rig.edit(Edit::Host("db.acme.test".into()));
+    assert_eq!(moved(&mut rig), (false, false));
+}
+
+#[gpui::test]
 fn ssl_off_the_user_chose_stays_theirs(cx: &mut TestAppContext) {
     let mut rig = rig(record(), cx);
     rig.hand(request(None, &OPEN_HERE));
@@ -173,6 +198,10 @@ impl Rig<'_> {
         self.slot.read_with(self.cx, |slot, cx| slot.form_shown().map(|form| form.read(cx).draft.comment.clone()))
     }
 
+    fn shows_a_fill(&mut self) -> bool {
+        self.slot.read_with(self.cx, |slot, cx| slot.showing(cx).is_some())
+    }
+
     fn holds_unsaved(&mut self) -> bool {
         let probe = request(Some("c1"), &[]);
         self.slot.read_with(self.cx, |slot, cx| slot.holds_unsaved(&probe, cx))
@@ -186,6 +215,7 @@ fn a_lock_keeps_what_the_user_changed_in_a_form_an_agent_only_opened(cx: &mut Te
     rig.edit(Edit::Comment("mine".into()));
     rig.lock();
     assert_eq!(rig.comment().as_deref(), Some("mine"));
+    assert!(!rig.shows_a_fill(), "nothing of the request stays with it");
 }
 
 #[gpui::test]
@@ -202,6 +232,7 @@ fn a_lock_keeps_what_the_user_changed_after_a_save_that_worked(cx: &mut TestAppC
     rig.edit(Edit::Comment("mine".into()));
     rig.lock();
     assert_eq!(rig.comment().as_deref(), Some("mine"));
+    assert!(!rig.shows_a_fill(), "nothing of the request stays with it");
 }
 
 #[gpui::test]

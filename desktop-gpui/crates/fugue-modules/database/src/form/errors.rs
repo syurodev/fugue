@@ -13,6 +13,7 @@ impl Form {
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
         self.tell_raised();
         self.agent.dropped = self.drops_now(cx);
+        self.agent.moved = self.drops(false, false, cx);
         let state = self.store.read(cx).state();
         let choices = state.ssh_choices(&self.workspace.0).and_then(|read| read.value()).map_or(&[][..], Vec::as_slice);
         self.found = errors(&self.draft, choices);

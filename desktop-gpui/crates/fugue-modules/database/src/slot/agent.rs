@@ -239,7 +239,10 @@ impl AgentScreen for DatabaseSlot {
             let filled = state.holds_draft() || state.held_a_fill() && !state.changed_settings();
             form.update(cx, |form, cx| match filled {
                 true => form.put_away(window, cx),
-                false => form.forget_secrets(Lost::Locked, window, cx),
+                false => {
+                    form.forget_secrets(Lost::Locked, window, cx);
+                    form.end_fill(cx);
+                }
             });
             // Nothing of a request stays in an input.
             if filled {

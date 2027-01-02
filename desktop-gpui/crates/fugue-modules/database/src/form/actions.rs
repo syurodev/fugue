@@ -156,7 +156,7 @@ impl Form {
         if result.is_ok() {
             self.agent.saved();
             // A mode the user saved is their choice.
-            self.draft.agent_ssl = false;
+            self.draft.agent_ssl = None;
         }
         self.draft.apply(Edit::Saving(false));
         self.sync_paths(cx);

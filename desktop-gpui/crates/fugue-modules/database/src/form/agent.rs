@@ -15,6 +15,7 @@ const KEY_NOT_USED: &str = "The stored key password is not used after this chang
 pub(super) const CONFIRM_LABEL: &str = "The agent changed where this connects. Confirm the environment.";
 const TYPE_TO_TEST: &str = "Type the password to test: the stored one is not sent after this change.";
 const TYPE_KEY_TO_TEST: &str = "Type the key password to test: the stored one is not sent after this change.";
+const TYPE_KEY_OR_SAVE: &str = "Type the key password to test, or save first if the key has none.";
 
 #[derive(Default)]
 pub(super) struct Agent {
@@ -26,6 +27,8 @@ pub(super) struct Agent {
     held_one: bool,
     /// Whether the password and the key password the host stored are not used, as of the last change.
     pub(super) dropped: (bool, bool),
+    /// Whether the fill has moved where they go, typed or not: then there is nothing to choose about a stored one.
+    pub(super) moved: (bool, bool),
 }
 
 impl Agent {
@@ -65,6 +68,13 @@ impl Form {
             self.wanted = Some(first);
             self.reveal.set(true);
         }
+        self.refresh(cx);
+        cx.notify();
+    }
+
+    /// The request is over for this form: its banner and marks go, what is in the fields stays.
+    pub(crate) fn end_fill(&mut self, cx: &mut Context<Self>) {
+        self.agent.fill = None;
         self.refresh(cx);
         cx.notify();
     }
@@ -159,14 +169,14 @@ impl Form {
     /// Why a test may not run: it would send a stored secret where the fill changed it to.
     pub(super) fn untestable(&self, secrets: &DbSecrets, cx: &App) -> Option<(Field, &'static str)> {
         let (password, key) = self.drops(secrets.password.is_some() || !secrets.pending_id.is_empty(), secrets.key_password.is_some(), cx);
-        // A password kept until restart is the host's, whatever the record says of it.
         // Only a connection saved as kept for ever is known by its record to hold nothing: one kept until restart, or
         // never, may have a password handed over to the host, which a test would send.
         let stored = |has: bool| has || self.base.save_mode != DbSaveMode::Forever;
         if password && self.draft.sign_in == DbAuth::UserPassword && stored(self.draft.has_password) {
             return Some((Field::Password, TYPE_TO_TEST));
         }
-        (key && self.draft.takes_key_password() && stored(self.draft.has_key_password)).then_some((Field::KeyPassword, TYPE_KEY_TO_TEST))
+        let why = if self.draft.has_key_password { TYPE_KEY_TO_TEST } else { TYPE_KEY_OR_SAVE };
+        (key && self.draft.takes_key_password() && stored(self.draft.has_key_password)).then_some((Field::KeyPassword, why))
     }
 
     /// Whether the value of `field` is still the agent's.

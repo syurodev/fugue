@@ -45,7 +45,7 @@ impl Form {
         let password = v_flex().w_full().gap_1().child(self.at(Field::Password, password));
         let password = password.children(self.secret_note("database-secret-note", "password", cx)).into_any_element();
         // Where the fill takes the stored one away there is nothing to choose: saving removes it.
-        let remove = (self.draft.saved() && self.draft.has_password && !self.agent.dropped.0).then(|| {
+        let remove = (self.draft.saved() && self.draft.has_password && !self.agent.moved.0).then(|| {
             let form = cx.entity().downgrade();
             let change = move |on: bool, window: &mut gpui::Window, cx: &mut gpui::App| {
                 form.update(cx, |form, cx| {

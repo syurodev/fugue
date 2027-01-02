@@ -20,7 +20,7 @@ impl Draft {
         self.sign_in = DbAuth::UserPassword;
         let tunnel = !self.ssh_config_id.is_empty();
         if parsed.ssl_mode != DbSslMode::Default && row.ssl {
-            (self.ssl_mode, self.ssl_chosen, self.agent_ssl) = (parsed.ssl_mode, true, false);
+            (self.ssl_mode, self.ssl_chosen, self.agent_ssl) = (parsed.ssl_mode, true, None);
         } else if !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, tunnel);
         }

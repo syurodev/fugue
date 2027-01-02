@@ -197,7 +197,7 @@ pub(crate) fn fill_over(base: &Draft, fields: &[AgentField], ssh: Option<&[DbSsh
     let edits = sent.iter().map(|(field, value)| edit_of(*field, value, ssh)).collect::<Option<Vec<_>>>()?;
     let mut draft = base.clone();
     draft.moved_by(|draft| edits.into_iter().for_each(|edit| draft.apply(edit)));
-    draft.agent_ssl = sent.iter().any(|(named, _)| *named == Field::SslMode);
+    draft.agent_ssl = sent.iter().any(|(named, _)| *named == Field::SslMode).then_some(base.ssl_mode);
     // What the rules of the form made of a value is what was sent, or the draft is not what the agent asked for: a
     // certificate file with SSL off, say.
     let kept = |(field, value): &(Field, &str)| {
