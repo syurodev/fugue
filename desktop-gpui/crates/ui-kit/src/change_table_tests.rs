@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{div, px, Context, TestAppContext, VisualTestContext, Window};
+use gpui::{div, px, Context, FontFeatures, TestAppContext, VisualTestContext, Window};
 
-use super::{blocks, clean, counted, scrolled, spoken, written, ChangeRow, ChangeTable, Written};
+use super::{blocks, clean, counted, scrolled, spoken, value, written, ChangeRow, ChangeTable, Written};
 
 fn lines(all: &[&str]) -> Vec<String> {
     all.iter().map(|line| (*line).to_owned()).collect()
@@ -40,6 +40,16 @@ fn no_value_can_write_the_arrow_that_stands_between_old_and_new() {
     let got = written(Some(&lines(&["db.test \u{2192} db.test\tx"])));
     assert_eq!(got, Written::Lines(lines(&["db.test <U+2192> db.test<U+0009>x"])));
     assert_eq!(clean("Host\t\u{2192}", 80), "Host<U+0009><U+2192>");
+}
+
+#[gpui::test]
+fn a_value_is_drawn_without_ligatures_so_that_a_typed_arrow_stays_two_signs(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_component::init(cx);
+        crate::apply(gpui_component::ThemeMode::Dark, cx);
+        let mut drawn = value(written(Some(&lines(&["a->b"]))), gpui::black(), cx);
+        assert_eq!(drawn.style().text.font_features, Some(FontFeatures::disable_ligatures()));
+    });
 }
 
 #[test]

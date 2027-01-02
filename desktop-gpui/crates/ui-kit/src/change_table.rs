@@ -12,7 +12,9 @@ use std::rc::Rc;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{canvas, div, point, relative, App, Div, ElementId, FontWeight, Hsla, Pixels, ScrollHandle, SharedString, Stateful, Window};
+use gpui::{
+    canvas, div, point, relative, App, Div, ElementId, FontFeatures, FontWeight, Hsla, Pixels, ScrollHandle, SharedString, Stateful, Window,
+};
 use gpui_component::{h_flex, v_flex, ActiveTheme as _};
 use gpui_kit_assets::IconName as Lucide;
 
@@ -38,7 +40,7 @@ const LABEL_SHARE: f32 = 0.25;
 const OLD_SHARE: f32 = 0.3;
 /// A value is written over these too: a tab is written as an arrow elsewhere, and either would read as "old, arrow, new".
 const ARROWS: [char; 2] = ['\t', '\u{2192}'];
-/// Above and under the lines of a row, and at its sides. The scrollbar lies over the room at the trailing side.
+/// Above and under the lines of a row, and at its sides.
 const ROW_PAD_Y: f32 = 6.0;
 const ROW_PAD_X: f32 = 12.0;
 /// A line of a row, which the arrow is centred on.
@@ -145,7 +147,11 @@ fn value(value: Written, colour: Hsla, cx: &App) -> Div {
         Written::Word(word) => column.italic().text_color(Tokens::of(cx).fg_muted).child(word),
         Written::Lines(lines) => {
             let mono = cx.theme().mono_font_family.clone();
-            column.font_family(mono).children(lines.into_iter().map(|line| div().min_w_0().child(line)))
+            // Without ligatures: `->` in a value would be drawn as the arrow that stands between the values.
+            column
+                .font_family(mono)
+                .font_features(FontFeatures::disable_ligatures())
+                .children(lines.into_iter().map(|line| div().min_w_0().child(line)))
         }
     }
 }

@@ -287,13 +287,13 @@ impl AppFrame {
         }
         let table = held.table.clone();
         let stacked = width < f32::from(px(STACK_BELOW));
-        let table_h = table_max(height);
         let rows = held.rows.sample(window, cx);
         let departed: Vec<Part> = rows.iter().filter(|(row, _)| !row.present).map(|(row, _)| row.key).collect();
         let blocks: Vec<AnyElement> = rows
             .into_iter()
             .map(|(row, u)| {
                 let (live, part, shown) = (row.present, row.key, &row.value);
+                let table_h = table_max(height, shown.newer.is_some());
                 let frame = match shown.yes {
                     Some(_) => question_frame(kind, shown, &answers, live, stacked, table_h, cx),
                     None => banner_frame(kind, shown, table.as_ref(), live, stacked, table_h, cx),

@@ -2451,7 +2451,7 @@ is read for a request reads no server.
 - **A change is one line** (`ChangeTable`): the label, the old value, an arrow and the new value, the new one the
   strongest. The label and old columns are as wide as their longest entry, at most 25 % and 30 % of a row, so that the
   new value is never the narrower one, and longer ones wrap in their column. A tab and the arrow sign are written as
-  their codes here, so that no value can pass for "old, arrow, new". "3 changes" is said over the list only where rows
+  their codes here, and ligatures are off, so that no value can pass for "old, arrow, new". "3 changes" is said over the list only where rows
   are left out or out of sight. A caption ("What is trusted", "Where the secret is sent", "May change where the secret is
   sent", "Other changes") is said once over its rows, in the colour of the text; with no field that decides there is
   none. A screen reader hears it with each row. A group stands as far from the one before it as the first from the lines
