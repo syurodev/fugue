@@ -112,6 +112,6 @@ fn the_new_value_is_never_narrower_than_the_old(cx: &mut TestAppContext) {
     let long = "/srv/".repeat(40);
     let cx = shown(vec![row(&"Certificate ".repeat(8), &long, None)], 420.0, 600.0, cx);
     let (old, new) = (cx.debug_bounds("change-old-0"), cx.debug_bounds("change-new-0"));
-    let (old, new) = (old.expect("the old value is drawn").size.width, new.expect("the new value is drawn").size.width);
-    assert!(new >= old, "new {new:?}, old {old:?}");
+    let (old, new) = (old.map(|drawn| drawn.size.width), new.map(|drawn| drawn.size.width));
+    assert!(old.is_some() && new >= old, "new {new:?}, old {old:?}");
 }
