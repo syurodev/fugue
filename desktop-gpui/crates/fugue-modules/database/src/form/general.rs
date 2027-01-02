@@ -25,7 +25,7 @@ impl Form {
     /// A one-line field under its label, with the error of its setting.
     pub(super) fn text_field(&self, label: &'static str, input: &Entity<InputState>, field: Field) -> FormField {
         let control = text_input(input, ControlSize::Default).aria_label(label).disabled(self.draft.saving);
-        FormField::new(label, control).error(self.error(field))
+        FormField::new(label, control).error(self.error(field)).filled_by_agent(self.marked(field))
     }
 
     /// Two or three choices, one of which is taken.
@@ -55,8 +55,12 @@ impl Form {
         let engines = ENGINES.iter().map(|row| (row.id, row.label));
         let pick = |this: &mut Self, id, window: &mut Window, cx: &mut Context<Self>| this.edit(Edit::Engine(id), window, cx);
         let kind = FormField::new("Database Type", self.segmented(Field::Engine, engines, self.draft.engine, pick, cx));
+        let kind = kind.filled_by_agent(self.marked(Field::Engine));
         let host = self.at(Field::Host, self.text_field("Host", &self.inputs.host, Field::Host));
         let port = self.at(Field::Port, self.text_field("Port", &self.inputs.port, Field::Port));
+        // Room for the mark beside the port's label, for as long as there is a fill: not by the mark, which goes with
+        // the first key the user types.
+        let port_share = if self.fill().is_some() { 0.35 } else { 0.25 };
         v_flex()
             .w_full()
             .gap_3()
@@ -65,7 +69,7 @@ impl Form {
             .child(kind)
             // A URL only starts a new connection: pasted into a saved one, the host could keep its old password.
             .children((!self.draft.saved()).then(|| self.url_field(cx)))
-            .child(field_row(stacked, [(0.75, host), (0.25, port)]))
+            .child(field_row(stacked, [(1.0 - port_share, host), (port_share, port)]))
             .child(self.sign_in(stacked, cx))
             .child(self.database_field(cx))
             .child(self.comment_field())
@@ -111,6 +115,7 @@ impl Form {
             false => "Leave empty for the server's default.",
         };
         let field = FormField::new("Database", control).error(self.error(Field::Database).or(failed));
+        let field = field.filled_by_agent(self.marked(Field::Database));
         self.at(Field::Database, field.help(help))
     }
 

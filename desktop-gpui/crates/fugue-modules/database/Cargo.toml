@@ -11,9 +11,11 @@ fugue-store.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
+icu_normalizer.workspace = true
 
 [dev-dependencies]
 fugue-store = { workspace = true, features = ["test-support"] }
+gpui = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

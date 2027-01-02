@@ -28,10 +28,10 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_store::{
-    refused_words, AgentEvent, AgentFill, AgentLoad, AgentRequest, AgentScreen, AskReason, FieldValue, SecretState, SlotKind,
-};
-use gpui::{App, Context, Entity, Subscription, Window};
+#[cfg(test)]
+use fugue_store::FieldValue;
+use fugue_store::{refused_words, AgentEvent, AgentFill, AgentLoad, AgentRequest, AskReason, SlotKind};
+use gpui::{App, Context, Entity, Window};
 
 use crate::agent_demo::DemoForm;
 use crate::agent_notices::{who, SlotNotices};
@@ -39,75 +39,13 @@ use crate::agent_slot::RoomNotice;
 use crate::file_find::in_own_window;
 use crate::frame::AppFrame;
 use crate::modules::has_view;
+#[path = "agent_screen_table.rs"]
+mod screen_table;
+pub(crate) use screen_table::{screen, table, Screen};
 
 const GONE: &str = "This request is no longer waiting.";
 const UNREAD: &str = "The request could not be read.";
 const UNKNOWN: &str = "This version cannot show what the agent asked for.";
-
-type Show = Box<dyn Fn(AgentFill, &mut Window, &mut App)>;
-type Unsaved = Box<dyn Fn(&AgentRequest, &App) -> bool>;
-type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<FieldValue>>;
-type Holds = Box<dyn Fn(&str, &App) -> Option<FieldValue>>;
-type Secrets = Box<dyn Fn(&AgentRequest, &App) -> Vec<SecretState>>;
-type Place = Box<dyn Fn(&AgentRequest, &App) -> bool>;
-/// Hands the fill of the page the view holds, if it holds one, to the caller.
-type Showing = Box<dyn Fn(&App, &mut dyn FnMut(&AgentFill))>;
-type Follow = Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>;
-type Lock = Box<dyn Fn(&mut Window, &mut App)>;
-
-/// A registered view, and what it draws.
-pub(crate) struct Screen {
-    ids: &'static [&'static str],
-    pub(crate) kind: SlotKind,
-    show: Show,
-    holds_unsaved: Unsaved,
-    pub(crate) saved: Saved,
-    pub(crate) holds: Holds,
-    pub(crate) secrets: Secrets,
-    pub(crate) place: Place,
-    elsewhere: Place,
-    pub(crate) showing: Showing,
-    lock: Lock,
-    /// Calls `forget_unshown` when the view notifies.
-    follow: Follow,
-}
-
-pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
-    let (shown, held, asked, locked) = (view.clone(), view.clone(), view.clone(), view.clone());
-    let (showing, followed) = (view.clone(), view.clone());
-    let (holding, secret, placed) = (view.clone(), view.clone(), view.clone());
-    let moved = view.clone();
-    Rc::new(Screen {
-        ids: S::IDS,
-        kind: S::SLOT,
-        show: Box::new(move |fill, window, cx| shown.update(cx, |view, cx| view.show(fill, window, cx))),
-        holds_unsaved: Box::new(move |request, cx| held.read(cx).holds_unsaved(request, cx)),
-        saved: Box::new(move |request, field, cx| asked.read(cx).saved(request, field, cx)),
-        holds: Box::new(move |field, cx| holding.read(cx).holds(field, cx)),
-        secrets: Box::new(move |request, cx| secret.read(cx).secrets(request, cx)),
-        place: Box::new(move |request, cx| placed.read(cx).target_is_place(request, cx)),
-        elsewhere: Box::new(move |request, cx| moved.read(cx).elsewhere(request, cx)),
-        showing: Box::new(move |cx, take| {
-            if let Some(fill) = showing.read(cx).showing(cx) {
-                take(fill)
-            }
-        }),
-        lock: Box::new(move |window, cx| locked.update(cx, |view, cx| view.lock(window, cx))),
-        follow: Box::new(move |cx| {
-            cx.observe(&followed, |frame, _, cx| {
-                // What is said of its page may have changed with it.
-                frame.agent.changed += 1;
-                frame.forget_unshown(cx);
-            })
-        }),
-    })
-}
-
-/// The views an agent can open screens of: one line per view. No module has one yet, so a watch names no screen, and
-/// the host tells an agent that this app cannot show it (rather than that no window is open).
-fn table(_frame: &AppFrame) -> Vec<Rc<Screen>> {
-    Vec::new()
-}
 
 /// An id that two lines of the table, or one view twice, registered: only the first would ever be shown.
 #[cfg(test)]

@@ -14,6 +14,7 @@
 
 mod actions;
 mod advanced;
+mod agent;
 mod errors;
 mod follow;
 mod general;
@@ -118,6 +119,8 @@ pub struct Form {
     changed_elsewhere: bool,
     /// The connection was deleted: nothing can be saved over it.
     gone: bool,
+    /// The fill an agent put here.
+    agent: agent::Agent,
     /// It was deleted from this form, which is leaving: nothing is said of it.
     deleted_here: bool,
     window: AnyWindowHandle,
@@ -178,6 +181,7 @@ impl Form {
             saved_note: false,
             changed_elsewhere: false,
             gone: false,
+            agent: Default::default(),
             deleted_here: false,
             window: window.window_handle(),
             width: 0.0,
@@ -237,7 +241,11 @@ impl Form {
             return;
         }
         let before = self.draft.clone();
+        let named = edit.field();
+        // Picked again, also the same one: the label is confirmed.
+        self.agent.label_confirmed |= matches!(edit, Edit::EnvLabel(_));
         self.draft.apply(edit);
+        self.user_changed(&before, named);
         (self.failure, self.saved_note, self.refused) = (None, false, None);
         self.drop_test(cx);
         self.sync_inputs(Some(&before), window, cx);
@@ -287,3 +295,7 @@ impl Form {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+#[path = "form/agent_tests.rs"]
+mod agent_tests;

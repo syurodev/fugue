@@ -94,9 +94,11 @@ impl Form {
         let env = env_value(&self.draft, self.custom_label);
         choose(&self.inputs.env.clone(), env, window, cx);
         choose(&self.inputs.ssl.clone(), Some(format!("{:?}", self.draft.ssl_mode)), window, cx);
-        let stored = |has: bool, clear: bool| if has && !clear { "Stored" } else { "" };
-        let password = stored(self.draft.has_password, self.draft.clear_password);
-        let key = stored(self.draft.has_key_password, self.draft.clear_key_password);
+        // "Stored" would say it is used where a fill takes it away.
+        let (password_gone, key_gone) = self.drops_now(cx);
+        let stored = |has: bool, gone: bool| if has && !gone { "Stored" } else { "" };
+        let password = stored(self.draft.has_password, self.draft.clear_password || password_gone);
+        let key = stored(self.draft.has_key_password, self.draft.clear_key_password || key_gone);
         self.inputs.password.clone().update(cx, |input, cx| input.set_placeholder(password, window, cx));
         self.inputs.key_password.clone().update(cx, |input, cx| input.set_placeholder(key, window, cx));
         self.sync_ssh(window, cx);

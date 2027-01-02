@@ -51,8 +51,11 @@ impl Form {
         let secrets = self.draft.secrets(secret_of(&self.inputs.password, cx), secret_of(&self.inputs.key_password, cx));
         let password = secrets.password.is_some() || !secrets.pending_id.is_empty();
         let key_password = secrets.key_password.is_some();
-        let save =
-            DbSave { connection, secrets, clear_password: self.draft.clear_password, clear_key_password: self.draft.clear_key_password };
+        // A stored secret the fill moved goes, unless a new one is typed.
+        let (drop_password, drop_key) = self.drops(password, key_password, cx);
+        let clear_password = self.draft.clear_password || drop_password;
+        let clear_key_password = self.draft.clear_key_password || drop_key;
+        let save = DbSave { connection, secrets, clear_password, clear_key_password };
         (self.failure, self.saved_note) = (None, false);
         let workspace = self.workspace.0.clone();
         match self.store.update(cx, |store, cx| store.save(&workspace, save, cx)) {
@@ -143,6 +146,9 @@ impl Form {
         let Some(saving) = self.saving.take() else { return };
         // What was refused while it ran is no longer so.
         self.failure = None;
+        if result.is_ok() {
+            self.agent.saved();
+        }
         self.draft.apply(Edit::Saving(false));
         self.sync_paths(cx);
         let id = match result {
@@ -190,6 +196,13 @@ impl Form {
         let Some(connection) = self.draft.connection() else { return };
         // The fields keep the password: a save after the test still needs it.
         let secrets = self.draft.secrets(secret_of(&self.inputs.password, cx), secret_of(&self.inputs.key_password, cx));
+        // A test sends the stored secret with the form's values, and has no way to leave it out.
+        if let Some((field, why)) = self.untestable(&secrets, cx) {
+            self.drop_test(cx);
+            self.say_failed(why, cx);
+            self.show_tab(field.tab(), cx);
+            return self.focus_field(field, window, cx);
+        }
         let workspace = self.workspace.0.clone();
         let steps = expected(&self.draft);
         self.failure = None;

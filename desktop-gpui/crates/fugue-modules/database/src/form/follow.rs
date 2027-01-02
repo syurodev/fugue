@@ -58,11 +58,16 @@ impl Form {
         if self.saving.is_some() || self.copying.is_some() {
             return;
         }
-        if self.draft.takes_whole(&self.base, &record) {
+        // An agent's draft is not saved work: the record does not take its place, also where the two say the same.
+        let drafted = self.holds_draft();
+        if !drafted && self.draft.takes_whole(&self.base, &record) {
             return self.load(record, window, cx);
         }
         let before = self.draft.clone();
-        self.changed_elsewhere |= self.draft.follow(&mut self.base, record.clone());
+        self.changed_elsewhere |= match drafted {
+            true => self.draft.follow_keeping(&mut self.base, record.clone()),
+            false => self.draft.follow(&mut self.base, record.clone()),
+        };
         self.seen = Some(record);
         // A label taken from the record may be one of the user's own, or no longer one.
         if before.env_label != self.draft.env_label {

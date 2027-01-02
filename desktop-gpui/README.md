@@ -2339,7 +2339,7 @@ nothing by itself. This part serves every module.
 With `load` on click, before the click nothing is read that reaches another machine and the item is not opened. A module
 may read its own list from the Fugue host, and restore from it what the user already had open (a tab, for one).
 
-No module has a screen yet, so the table is empty.
+The connection form of the Database module is the real example (`database.connection`, FUG-520).
 
 - **Link** (`fugue-hostlink`, `agent*.rs`): one `UiActionsService.Watch` stream per window, `GetRequest` and
   `MuteUISession`. An event is checked on arrival (size, counts, lengths, known kinds) and a bad one is dropped whole.
@@ -2370,9 +2370,12 @@ No module has a screen yet, so the table is empty.
   answer about that layout nothing is said.
 - **Two windows on one workspace**: the host sends a request to the window whose watch is newest, which need not be the
   one the user is in.
-- **A yes first**: unsaved work, or a draft for a saved item the session did not open itself, is never written over. The
-  request then stays in `AgentStore::asking`, with its reasons (both when both hold), until the question the frame
-  draws is answered (`accept` or `decline`, below).
+- **A yes first**: unsaved work, or a draft for a saved item the session did not open itself, is never written over, and
+  a request the user did not press does not take a view to another workspace by itself (`AgentScreen::elsewhere`). The
+  request then stays in `AgentStore::asking`, with its reasons, until the question the frame draws is answered (`accept`
+  or `decline`, below).
+- **The vault stamp**: a request says in which state of the vault the host made it. One of an earlier state or another
+  run is dropped, one of a state the app has not read waits for that read (`fugue-store/src/agent_stamp.rs`).
 - **Action cards**: this client draws an action entry read only, so `AgentStore::open_request` (by `GetRequest`) is not
   wired to a card yet. What it reads opens as a press does: it takes the keyboard, and the active slot when the grid is
   full. A request that no longer waits is said as gone.
@@ -2427,6 +2430,12 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   1 ms a time in a debug build.
 - **Motion**: both unfold and fold with the kit (`fold`), are final at once with reduced motion or a window behind, and
   what is leaving takes no press and no key.
+
+**A real screen** (`fugue-modules/database`, FUG-520): `slot/agent.rs` takes the request, `agent.rs` says what the form
+takes of a draft and `form/agent.rs` what the page says and which stored secrets go. Copy from it: a fill is checked
+whole and goes into a new form; the SSL floor and an SSH name are judged again against the record as it is read now; a
+Test that would send a stored password to a changed place does not run; a moved connection asks for its environment
+label again; and what is read for a request reads no server.
 
 **Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
 `saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script`, `narrow` or `low` (a window 600 high);

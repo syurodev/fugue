@@ -11,11 +11,14 @@
 //! - The form's fields are named in `fields`, and one function (`Draft::apply`) changes a setting, so that the
 //!   agent UI layer can later fill the form the way a person does.
 //! - A password is typed into a masked input and becomes a `SecretText` when sent; it is never in the draft.
+//! - `DatabaseSlot` is the `AgentScreen` of `database.connection` (FUG-520): `slot/agent.rs` takes a request,
+//!   `agent` says what the form takes of a draft and `form/agent.rs` what the page says and drops of it.
 //!
 //! Purpose: draw what `fugue-store` holds for database connections and hand the user's gestures back to the store.
 //! Owner: the database module (FUG-529, FUG-530).
 //! Callers: `fugue-app`.
 
+mod agent;
 mod chip;
 mod delete;
 mod draft;

@@ -34,7 +34,7 @@ impl Form {
     }
 
     /// The secrets go without the user asking, and the form says so where one was typed.
-    pub(super) fn forget_secrets(&mut self, why: Lost, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn forget_secrets(&mut self, why: Lost, window: &mut Window, cx: &mut Context<Self>) {
         // A URL that was sent and not answered left its input empty: it is said to be gone too.
         let unread = self.draft.url_read.is_some() || self.draft.holds_unread_url(&self.inputs.url.read(cx).value());
         self.draft.apply(Edit::Gone(why));
@@ -50,19 +50,29 @@ impl Form {
 
     /// The one way out of the form: nothing secret goes with it or stays behind.
     pub(super) fn leave(&mut self, to: FormEvent, window: &mut Window, cx: &mut Context<Self>) {
-        self.drop_test(cx);
-        self.empty_secrets(window, cx);
-        self.menu.update(cx, |menu, cx| menu.close(window, cx));
+        self.put_away(window, cx);
         cx.emit(to);
     }
 
     /// Ends the form from outside, when nothing would be lost with it. False, and nothing is done, otherwise.
     pub fn discard_if_untouched(&mut self, cx: &mut Context<Self>) -> bool {
-        let untouched = self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value());
+        let untouched = !self.has_work(cx);
         if untouched {
             self.drop_test(cx);
         }
         untouched
+    }
+
+    /// Whether something here is not saved: a change, a typed secret or URL, a save on its way, or an agent's draft.
+    pub(crate) fn has_work(&self, cx: &gpui::App) -> bool {
+        self.holds_draft() || !self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value())
+    }
+
+    /// The form goes: its secrets first, and what is open over it.
+    pub(crate) fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.drop_test(cx);
+        self.empty_secrets(window, cx);
+        self.menu.update(cx, |menu, cx| menu.close(window, cx));
     }
 
     /// The slot was closed or given to another module: the form and what was changed in it stay for its return,

@@ -316,6 +316,15 @@ impl Draft {
         changed
     }
 
+    /// `follow` for a form whose settings stay whatever the record says.
+    pub(crate) fn follow_keeping(&mut self, saved: &mut Draft, record: DbConnection) -> bool {
+        let next = Self::of(&record);
+        let changed = next.settings() != saved.settings() && next.settings() != self.settings();
+        self.apply(Edit::Record { record: Box::new(record), untouched: false });
+        *saved = next;
+        changed
+    }
+
     /// What decides which server a held password reaches.
     pub(crate) fn route(&self) -> (String, String, String, String) {
         let text = |t: &str| t.trim().to_owned();
