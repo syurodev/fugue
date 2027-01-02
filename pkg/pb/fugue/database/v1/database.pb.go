@@ -1820,9 +1820,13 @@ type ProvidePasswordRequest struct {
 	// minutes at most.
 	Password []byte `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
 	// key_password is the same for the client key password.
-	KeyPassword   []byte `protobuf:"bytes,4,opt,name=key_password,json=keyPassword,proto3" json:"key_password,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	KeyPassword []byte `protobuf:"bytes,4,opt,name=key_password,json=keyPassword,proto3" json:"key_password,omitempty"`
+	// expected_updated_at, when set, must match the stored connection's
+	// updated_at under the write lock; otherwise the host refuses with
+	// database.connection_changed and keeps neither secret.
+	ExpectedUpdatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=expected_updated_at,json=expectedUpdatedAt,proto3" json:"expected_updated_at,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ProvidePasswordRequest) Reset() {
@@ -1879,6 +1883,13 @@ func (x *ProvidePasswordRequest) GetPassword() []byte {
 func (x *ProvidePasswordRequest) GetKeyPassword() []byte {
 	if x != nil {
 		return x.KeyPassword
+	}
+	return nil
+}
+
+func (x *ProvidePasswordRequest) GetExpectedUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpectedUpdatedAt
 	}
 	return nil
 }
@@ -3644,12 +3655,13 @@ const file_fugue_database_v1_database_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\"5\n" +
 	"\x15ListDatabasesResponse\x12\x1c\n" +
-	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\x94\x01\n" +
+	"\tdatabases\x18\x01 \x03(\tR\tdatabases\"\xe0\x01\n" +
 	"\x16ProvidePasswordRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fworkspace_id\x18\x02 \x01(\tR\vworkspaceId\x12\x1f\n" +
 	"\bpassword\x18\x03 \x01(\fB\x03\x80\x01\x01R\bpassword\x12&\n" +
-	"\fkey_password\x18\x04 \x01(\fB\x03\x80\x01\x01R\vkeyPassword\"\x19\n" +
+	"\fkey_password\x18\x04 \x01(\fB\x03\x80\x01\x01R\vkeyPassword\x12J\n" +
+	"\x13expected_updated_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x11expectedUpdatedAt\"\x19\n" +
 	"\x17ProvidePasswordResponse\"7\n" +
 	"\aDbIdent\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
@@ -3979,105 +3991,106 @@ var file_fugue_database_v1_database_proto_depIdxs = []int32{
 	23, // 17: fugue.database.v1.DbTestResult.failed:type_name -> fugue.database.v1.DbTestStep
 	23, // 18: fugue.database.v1.TestConnectionResponse.step:type_name -> fugue.database.v1.DbTestStep
 	24, // 19: fugue.database.v1.TestConnectionResponse.result:type_name -> fugue.database.v1.DbTestResult
-	30, // 20: fugue.database.v1.DbSchema.name:type_name -> fugue.database.v1.DbIdent
-	30, // 21: fugue.database.v1.DbObject.name:type_name -> fugue.database.v1.DbIdent
-	7,  // 22: fugue.database.v1.DbObject.kind:type_name -> fugue.database.v1.DbObjectKind
-	30, // 23: fugue.database.v1.DbColumn.name:type_name -> fugue.database.v1.DbIdent
-	30, // 24: fugue.database.v1.DbKey.columns:type_name -> fugue.database.v1.DbIdent
-	30, // 25: fugue.database.v1.DbForeignKey.schema:type_name -> fugue.database.v1.DbIdent
-	30, // 26: fugue.database.v1.DbForeignKey.table:type_name -> fugue.database.v1.DbIdent
-	30, // 27: fugue.database.v1.DbForeignKey.columns:type_name -> fugue.database.v1.DbIdent
-	30, // 28: fugue.database.v1.DbForeignKey.ref_schema:type_name -> fugue.database.v1.DbIdent
-	30, // 29: fugue.database.v1.DbForeignKey.ref_table:type_name -> fugue.database.v1.DbIdent
-	30, // 30: fugue.database.v1.DbForeignKey.ref_columns:type_name -> fugue.database.v1.DbIdent
-	32, // 31: fugue.database.v1.ListSchemasResponse.schemas:type_name -> fugue.database.v1.DbSchema
-	31, // 32: fugue.database.v1.ListSchemasResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
-	33, // 33: fugue.database.v1.ListObjectsResponse.objects:type_name -> fugue.database.v1.DbObject
-	31, // 34: fugue.database.v1.ListObjectsResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
-	30, // 35: fugue.database.v1.DescribeTableResponse.schema:type_name -> fugue.database.v1.DbIdent
-	30, // 36: fugue.database.v1.DescribeTableResponse.name:type_name -> fugue.database.v1.DbIdent
-	7,  // 37: fugue.database.v1.DescribeTableResponse.kind:type_name -> fugue.database.v1.DbObjectKind
-	34, // 38: fugue.database.v1.DescribeTableResponse.columns:type_name -> fugue.database.v1.DbColumn
-	35, // 39: fugue.database.v1.DescribeTableResponse.primary_key:type_name -> fugue.database.v1.DbKey
-	35, // 40: fugue.database.v1.DescribeTableResponse.unique_keys:type_name -> fugue.database.v1.DbKey
-	36, // 41: fugue.database.v1.DescribeTableResponse.indexes:type_name -> fugue.database.v1.DbIndex
-	37, // 42: fugue.database.v1.DescribeTableResponse.foreign_keys:type_name -> fugue.database.v1.DbForeignKey
-	37, // 43: fugue.database.v1.DescribeTableResponse.referenced_by:type_name -> fugue.database.v1.DbForeignKey
-	31, // 44: fugue.database.v1.DescribeTableResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
-	31, // 45: fugue.database.v1.TableDdlResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
-	30, // 46: fugue.database.v1.DbCompletionColumn.name:type_name -> fugue.database.v1.DbIdent
-	30, // 47: fugue.database.v1.DbCompletionTable.name:type_name -> fugue.database.v1.DbIdent
-	7,  // 48: fugue.database.v1.DbCompletionTable.kind:type_name -> fugue.database.v1.DbObjectKind
-	49, // 49: fugue.database.v1.DbCompletionTable.columns:type_name -> fugue.database.v1.DbCompletionColumn
-	30, // 50: fugue.database.v1.DbCompletionSchema.name:type_name -> fugue.database.v1.DbIdent
-	50, // 51: fugue.database.v1.DbCompletionSchema.tables:type_name -> fugue.database.v1.DbCompletionTable
-	51, // 52: fugue.database.v1.CompletionSnapshotResponse.schemas:type_name -> fugue.database.v1.DbCompletionSchema
-	31, // 53: fugue.database.v1.CompletionSnapshotResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
-	10, // 54: fugue.database.v1.DatabaseService.ListConnections:input_type -> fugue.database.v1.ListConnectionsRequest
-	12, // 55: fugue.database.v1.DatabaseService.GetConnection:input_type -> fugue.database.v1.GetConnectionRequest
-	14, // 56: fugue.database.v1.DatabaseService.SaveConnection:input_type -> fugue.database.v1.SaveConnectionRequest
-	16, // 57: fugue.database.v1.DatabaseService.DeleteConnection:input_type -> fugue.database.v1.DeleteConnectionRequest
-	18, // 58: fugue.database.v1.DatabaseService.DuplicateConnection:input_type -> fugue.database.v1.DuplicateConnectionRequest
-	20, // 59: fugue.database.v1.DatabaseService.ParseConnectionURL:input_type -> fugue.database.v1.ParseConnectionURLRequest
-	22, // 60: fugue.database.v1.DatabaseService.TestConnection:input_type -> fugue.database.v1.TestConnectionRequest
-	26, // 61: fugue.database.v1.DatabaseService.ListDatabases:input_type -> fugue.database.v1.ListDatabasesRequest
-	28, // 62: fugue.database.v1.DatabaseService.ProvidePassword:input_type -> fugue.database.v1.ProvidePasswordRequest
-	38, // 63: fugue.database.v1.DatabaseService.ListSchemas:input_type -> fugue.database.v1.ListSchemasRequest
-	40, // 64: fugue.database.v1.DatabaseService.ListObjects:input_type -> fugue.database.v1.ListObjectsRequest
-	42, // 65: fugue.database.v1.DatabaseService.DescribeTable:input_type -> fugue.database.v1.DescribeTableRequest
-	44, // 66: fugue.database.v1.DatabaseService.TableDdl:input_type -> fugue.database.v1.TableDdlRequest
-	46, // 67: fugue.database.v1.DatabaseService.RefreshSchema:input_type -> fugue.database.v1.RefreshSchemaRequest
-	48, // 68: fugue.database.v1.DatabaseService.CompletionSnapshot:input_type -> fugue.database.v1.CompletionSnapshotRequest
-	54, // 69: fugue.database.v1.DatabaseService.OpenSession:input_type -> fugue.database.v1.OpenSessionRequest
-	55, // 70: fugue.database.v1.DatabaseService.CloseSession:input_type -> fugue.database.v1.CloseSessionRequest
-	56, // 71: fugue.database.v1.DatabaseService.RunQuery:input_type -> fugue.database.v1.RunQueryRequest
-	57, // 72: fugue.database.v1.DatabaseService.FetchPage:input_type -> fugue.database.v1.FetchPageRequest
-	58, // 73: fugue.database.v1.DatabaseService.FetchCell:input_type -> fugue.database.v1.FetchCellRequest
-	59, // 74: fugue.database.v1.DatabaseService.BrowseTable:input_type -> fugue.database.v1.BrowseTableRequest
-	60, // 75: fugue.database.v1.DatabaseService.CountRows:input_type -> fugue.database.v1.CountRowsRequest
-	61, // 76: fugue.database.v1.DatabaseService.CancelQuery:input_type -> fugue.database.v1.CancelQueryRequest
-	62, // 77: fugue.database.v1.DatabaseService.TransactionState:input_type -> fugue.database.v1.TransactionStateRequest
-	63, // 78: fugue.database.v1.DatabaseService.Commit:input_type -> fugue.database.v1.CommitRequest
-	64, // 79: fugue.database.v1.DatabaseService.Rollback:input_type -> fugue.database.v1.RollbackRequest
-	65, // 80: fugue.database.v1.DatabaseService.ListHistory:input_type -> fugue.database.v1.ListHistoryRequest
-	66, // 81: fugue.database.v1.DatabaseService.ClearHistory:input_type -> fugue.database.v1.ClearHistoryRequest
-	67, // 82: fugue.database.v1.DatabaseService.RegisterExportGrant:input_type -> fugue.database.v1.RegisterExportGrantRequest
-	68, // 83: fugue.database.v1.DatabaseService.ExportResult:input_type -> fugue.database.v1.ExportResultRequest
-	11, // 84: fugue.database.v1.DatabaseService.ListConnections:output_type -> fugue.database.v1.ListConnectionsResponse
-	13, // 85: fugue.database.v1.DatabaseService.GetConnection:output_type -> fugue.database.v1.GetConnectionResponse
-	15, // 86: fugue.database.v1.DatabaseService.SaveConnection:output_type -> fugue.database.v1.SaveConnectionResponse
-	17, // 87: fugue.database.v1.DatabaseService.DeleteConnection:output_type -> fugue.database.v1.DeleteConnectionResponse
-	19, // 88: fugue.database.v1.DatabaseService.DuplicateConnection:output_type -> fugue.database.v1.DuplicateConnectionResponse
-	21, // 89: fugue.database.v1.DatabaseService.ParseConnectionURL:output_type -> fugue.database.v1.ParseConnectionURLResponse
-	25, // 90: fugue.database.v1.DatabaseService.TestConnection:output_type -> fugue.database.v1.TestConnectionResponse
-	27, // 91: fugue.database.v1.DatabaseService.ListDatabases:output_type -> fugue.database.v1.ListDatabasesResponse
-	29, // 92: fugue.database.v1.DatabaseService.ProvidePassword:output_type -> fugue.database.v1.ProvidePasswordResponse
-	39, // 93: fugue.database.v1.DatabaseService.ListSchemas:output_type -> fugue.database.v1.ListSchemasResponse
-	41, // 94: fugue.database.v1.DatabaseService.ListObjects:output_type -> fugue.database.v1.ListObjectsResponse
-	43, // 95: fugue.database.v1.DatabaseService.DescribeTable:output_type -> fugue.database.v1.DescribeTableResponse
-	45, // 96: fugue.database.v1.DatabaseService.TableDdl:output_type -> fugue.database.v1.TableDdlResponse
-	47, // 97: fugue.database.v1.DatabaseService.RefreshSchema:output_type -> fugue.database.v1.RefreshSchemaResponse
-	52, // 98: fugue.database.v1.DatabaseService.CompletionSnapshot:output_type -> fugue.database.v1.CompletionSnapshotResponse
-	69, // 99: fugue.database.v1.DatabaseService.OpenSession:output_type -> fugue.database.v1.OpenSessionResponse
-	70, // 100: fugue.database.v1.DatabaseService.CloseSession:output_type -> fugue.database.v1.CloseSessionResponse
-	71, // 101: fugue.database.v1.DatabaseService.RunQuery:output_type -> fugue.database.v1.RunQueryResponse
-	72, // 102: fugue.database.v1.DatabaseService.FetchPage:output_type -> fugue.database.v1.FetchPageResponse
-	73, // 103: fugue.database.v1.DatabaseService.FetchCell:output_type -> fugue.database.v1.FetchCellResponse
-	74, // 104: fugue.database.v1.DatabaseService.BrowseTable:output_type -> fugue.database.v1.BrowseTableResponse
-	75, // 105: fugue.database.v1.DatabaseService.CountRows:output_type -> fugue.database.v1.CountRowsResponse
-	76, // 106: fugue.database.v1.DatabaseService.CancelQuery:output_type -> fugue.database.v1.CancelQueryResponse
-	77, // 107: fugue.database.v1.DatabaseService.TransactionState:output_type -> fugue.database.v1.TransactionStateResponse
-	78, // 108: fugue.database.v1.DatabaseService.Commit:output_type -> fugue.database.v1.CommitResponse
-	79, // 109: fugue.database.v1.DatabaseService.Rollback:output_type -> fugue.database.v1.RollbackResponse
-	80, // 110: fugue.database.v1.DatabaseService.ListHistory:output_type -> fugue.database.v1.ListHistoryResponse
-	81, // 111: fugue.database.v1.DatabaseService.ClearHistory:output_type -> fugue.database.v1.ClearHistoryResponse
-	82, // 112: fugue.database.v1.DatabaseService.RegisterExportGrant:output_type -> fugue.database.v1.RegisterExportGrantResponse
-	83, // 113: fugue.database.v1.DatabaseService.ExportResult:output_type -> fugue.database.v1.ExportResultResponse
-	84, // [84:114] is the sub-list for method output_type
-	54, // [54:84] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	53, // 20: fugue.database.v1.ProvidePasswordRequest.expected_updated_at:type_name -> google.protobuf.Timestamp
+	30, // 21: fugue.database.v1.DbSchema.name:type_name -> fugue.database.v1.DbIdent
+	30, // 22: fugue.database.v1.DbObject.name:type_name -> fugue.database.v1.DbIdent
+	7,  // 23: fugue.database.v1.DbObject.kind:type_name -> fugue.database.v1.DbObjectKind
+	30, // 24: fugue.database.v1.DbColumn.name:type_name -> fugue.database.v1.DbIdent
+	30, // 25: fugue.database.v1.DbKey.columns:type_name -> fugue.database.v1.DbIdent
+	30, // 26: fugue.database.v1.DbForeignKey.schema:type_name -> fugue.database.v1.DbIdent
+	30, // 27: fugue.database.v1.DbForeignKey.table:type_name -> fugue.database.v1.DbIdent
+	30, // 28: fugue.database.v1.DbForeignKey.columns:type_name -> fugue.database.v1.DbIdent
+	30, // 29: fugue.database.v1.DbForeignKey.ref_schema:type_name -> fugue.database.v1.DbIdent
+	30, // 30: fugue.database.v1.DbForeignKey.ref_table:type_name -> fugue.database.v1.DbIdent
+	30, // 31: fugue.database.v1.DbForeignKey.ref_columns:type_name -> fugue.database.v1.DbIdent
+	32, // 32: fugue.database.v1.ListSchemasResponse.schemas:type_name -> fugue.database.v1.DbSchema
+	31, // 33: fugue.database.v1.ListSchemasResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	33, // 34: fugue.database.v1.ListObjectsResponse.objects:type_name -> fugue.database.v1.DbObject
+	31, // 35: fugue.database.v1.ListObjectsResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	30, // 36: fugue.database.v1.DescribeTableResponse.schema:type_name -> fugue.database.v1.DbIdent
+	30, // 37: fugue.database.v1.DescribeTableResponse.name:type_name -> fugue.database.v1.DbIdent
+	7,  // 38: fugue.database.v1.DescribeTableResponse.kind:type_name -> fugue.database.v1.DbObjectKind
+	34, // 39: fugue.database.v1.DescribeTableResponse.columns:type_name -> fugue.database.v1.DbColumn
+	35, // 40: fugue.database.v1.DescribeTableResponse.primary_key:type_name -> fugue.database.v1.DbKey
+	35, // 41: fugue.database.v1.DescribeTableResponse.unique_keys:type_name -> fugue.database.v1.DbKey
+	36, // 42: fugue.database.v1.DescribeTableResponse.indexes:type_name -> fugue.database.v1.DbIndex
+	37, // 43: fugue.database.v1.DescribeTableResponse.foreign_keys:type_name -> fugue.database.v1.DbForeignKey
+	37, // 44: fugue.database.v1.DescribeTableResponse.referenced_by:type_name -> fugue.database.v1.DbForeignKey
+	31, // 45: fugue.database.v1.DescribeTableResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	31, // 46: fugue.database.v1.TableDdlResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	30, // 47: fugue.database.v1.DbCompletionColumn.name:type_name -> fugue.database.v1.DbIdent
+	30, // 48: fugue.database.v1.DbCompletionTable.name:type_name -> fugue.database.v1.DbIdent
+	7,  // 49: fugue.database.v1.DbCompletionTable.kind:type_name -> fugue.database.v1.DbObjectKind
+	49, // 50: fugue.database.v1.DbCompletionTable.columns:type_name -> fugue.database.v1.DbCompletionColumn
+	30, // 51: fugue.database.v1.DbCompletionSchema.name:type_name -> fugue.database.v1.DbIdent
+	50, // 52: fugue.database.v1.DbCompletionSchema.tables:type_name -> fugue.database.v1.DbCompletionTable
+	51, // 53: fugue.database.v1.CompletionSnapshotResponse.schemas:type_name -> fugue.database.v1.DbCompletionSchema
+	31, // 54: fugue.database.v1.CompletionSnapshotResponse.warnings:type_name -> fugue.database.v1.DbCatalogWarning
+	10, // 55: fugue.database.v1.DatabaseService.ListConnections:input_type -> fugue.database.v1.ListConnectionsRequest
+	12, // 56: fugue.database.v1.DatabaseService.GetConnection:input_type -> fugue.database.v1.GetConnectionRequest
+	14, // 57: fugue.database.v1.DatabaseService.SaveConnection:input_type -> fugue.database.v1.SaveConnectionRequest
+	16, // 58: fugue.database.v1.DatabaseService.DeleteConnection:input_type -> fugue.database.v1.DeleteConnectionRequest
+	18, // 59: fugue.database.v1.DatabaseService.DuplicateConnection:input_type -> fugue.database.v1.DuplicateConnectionRequest
+	20, // 60: fugue.database.v1.DatabaseService.ParseConnectionURL:input_type -> fugue.database.v1.ParseConnectionURLRequest
+	22, // 61: fugue.database.v1.DatabaseService.TestConnection:input_type -> fugue.database.v1.TestConnectionRequest
+	26, // 62: fugue.database.v1.DatabaseService.ListDatabases:input_type -> fugue.database.v1.ListDatabasesRequest
+	28, // 63: fugue.database.v1.DatabaseService.ProvidePassword:input_type -> fugue.database.v1.ProvidePasswordRequest
+	38, // 64: fugue.database.v1.DatabaseService.ListSchemas:input_type -> fugue.database.v1.ListSchemasRequest
+	40, // 65: fugue.database.v1.DatabaseService.ListObjects:input_type -> fugue.database.v1.ListObjectsRequest
+	42, // 66: fugue.database.v1.DatabaseService.DescribeTable:input_type -> fugue.database.v1.DescribeTableRequest
+	44, // 67: fugue.database.v1.DatabaseService.TableDdl:input_type -> fugue.database.v1.TableDdlRequest
+	46, // 68: fugue.database.v1.DatabaseService.RefreshSchema:input_type -> fugue.database.v1.RefreshSchemaRequest
+	48, // 69: fugue.database.v1.DatabaseService.CompletionSnapshot:input_type -> fugue.database.v1.CompletionSnapshotRequest
+	54, // 70: fugue.database.v1.DatabaseService.OpenSession:input_type -> fugue.database.v1.OpenSessionRequest
+	55, // 71: fugue.database.v1.DatabaseService.CloseSession:input_type -> fugue.database.v1.CloseSessionRequest
+	56, // 72: fugue.database.v1.DatabaseService.RunQuery:input_type -> fugue.database.v1.RunQueryRequest
+	57, // 73: fugue.database.v1.DatabaseService.FetchPage:input_type -> fugue.database.v1.FetchPageRequest
+	58, // 74: fugue.database.v1.DatabaseService.FetchCell:input_type -> fugue.database.v1.FetchCellRequest
+	59, // 75: fugue.database.v1.DatabaseService.BrowseTable:input_type -> fugue.database.v1.BrowseTableRequest
+	60, // 76: fugue.database.v1.DatabaseService.CountRows:input_type -> fugue.database.v1.CountRowsRequest
+	61, // 77: fugue.database.v1.DatabaseService.CancelQuery:input_type -> fugue.database.v1.CancelQueryRequest
+	62, // 78: fugue.database.v1.DatabaseService.TransactionState:input_type -> fugue.database.v1.TransactionStateRequest
+	63, // 79: fugue.database.v1.DatabaseService.Commit:input_type -> fugue.database.v1.CommitRequest
+	64, // 80: fugue.database.v1.DatabaseService.Rollback:input_type -> fugue.database.v1.RollbackRequest
+	65, // 81: fugue.database.v1.DatabaseService.ListHistory:input_type -> fugue.database.v1.ListHistoryRequest
+	66, // 82: fugue.database.v1.DatabaseService.ClearHistory:input_type -> fugue.database.v1.ClearHistoryRequest
+	67, // 83: fugue.database.v1.DatabaseService.RegisterExportGrant:input_type -> fugue.database.v1.RegisterExportGrantRequest
+	68, // 84: fugue.database.v1.DatabaseService.ExportResult:input_type -> fugue.database.v1.ExportResultRequest
+	11, // 85: fugue.database.v1.DatabaseService.ListConnections:output_type -> fugue.database.v1.ListConnectionsResponse
+	13, // 86: fugue.database.v1.DatabaseService.GetConnection:output_type -> fugue.database.v1.GetConnectionResponse
+	15, // 87: fugue.database.v1.DatabaseService.SaveConnection:output_type -> fugue.database.v1.SaveConnectionResponse
+	17, // 88: fugue.database.v1.DatabaseService.DeleteConnection:output_type -> fugue.database.v1.DeleteConnectionResponse
+	19, // 89: fugue.database.v1.DatabaseService.DuplicateConnection:output_type -> fugue.database.v1.DuplicateConnectionResponse
+	21, // 90: fugue.database.v1.DatabaseService.ParseConnectionURL:output_type -> fugue.database.v1.ParseConnectionURLResponse
+	25, // 91: fugue.database.v1.DatabaseService.TestConnection:output_type -> fugue.database.v1.TestConnectionResponse
+	27, // 92: fugue.database.v1.DatabaseService.ListDatabases:output_type -> fugue.database.v1.ListDatabasesResponse
+	29, // 93: fugue.database.v1.DatabaseService.ProvidePassword:output_type -> fugue.database.v1.ProvidePasswordResponse
+	39, // 94: fugue.database.v1.DatabaseService.ListSchemas:output_type -> fugue.database.v1.ListSchemasResponse
+	41, // 95: fugue.database.v1.DatabaseService.ListObjects:output_type -> fugue.database.v1.ListObjectsResponse
+	43, // 96: fugue.database.v1.DatabaseService.DescribeTable:output_type -> fugue.database.v1.DescribeTableResponse
+	45, // 97: fugue.database.v1.DatabaseService.TableDdl:output_type -> fugue.database.v1.TableDdlResponse
+	47, // 98: fugue.database.v1.DatabaseService.RefreshSchema:output_type -> fugue.database.v1.RefreshSchemaResponse
+	52, // 99: fugue.database.v1.DatabaseService.CompletionSnapshot:output_type -> fugue.database.v1.CompletionSnapshotResponse
+	69, // 100: fugue.database.v1.DatabaseService.OpenSession:output_type -> fugue.database.v1.OpenSessionResponse
+	70, // 101: fugue.database.v1.DatabaseService.CloseSession:output_type -> fugue.database.v1.CloseSessionResponse
+	71, // 102: fugue.database.v1.DatabaseService.RunQuery:output_type -> fugue.database.v1.RunQueryResponse
+	72, // 103: fugue.database.v1.DatabaseService.FetchPage:output_type -> fugue.database.v1.FetchPageResponse
+	73, // 104: fugue.database.v1.DatabaseService.FetchCell:output_type -> fugue.database.v1.FetchCellResponse
+	74, // 105: fugue.database.v1.DatabaseService.BrowseTable:output_type -> fugue.database.v1.BrowseTableResponse
+	75, // 106: fugue.database.v1.DatabaseService.CountRows:output_type -> fugue.database.v1.CountRowsResponse
+	76, // 107: fugue.database.v1.DatabaseService.CancelQuery:output_type -> fugue.database.v1.CancelQueryResponse
+	77, // 108: fugue.database.v1.DatabaseService.TransactionState:output_type -> fugue.database.v1.TransactionStateResponse
+	78, // 109: fugue.database.v1.DatabaseService.Commit:output_type -> fugue.database.v1.CommitResponse
+	79, // 110: fugue.database.v1.DatabaseService.Rollback:output_type -> fugue.database.v1.RollbackResponse
+	80, // 111: fugue.database.v1.DatabaseService.ListHistory:output_type -> fugue.database.v1.ListHistoryResponse
+	81, // 112: fugue.database.v1.DatabaseService.ClearHistory:output_type -> fugue.database.v1.ClearHistoryResponse
+	82, // 113: fugue.database.v1.DatabaseService.RegisterExportGrant:output_type -> fugue.database.v1.RegisterExportGrantResponse
+	83, // 114: fugue.database.v1.DatabaseService.ExportResult:output_type -> fugue.database.v1.ExportResultResponse
+	85, // [85:115] is the sub-list for method output_type
+	55, // [55:85] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_fugue_database_v1_database_proto_init() }

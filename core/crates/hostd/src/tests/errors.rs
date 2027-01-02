@@ -23,6 +23,9 @@ fn every_public_code_maps_to_the_transport_code_the_go_host_sends() {
     let mut go: BTreeMap<String, String> = serde_json::from_str(GO).unwrap();
     // A code of the Rust host alone (FUG-703).
     go.insert("vendor.attachment_too_large".to_owned(), "resource_exhausted".to_owned());
+    // Codes of the Rust host alone (FUG-731).
+    go.insert("database.password_expired".to_owned(), "failed_precondition".to_owned());
+    go.insert("database.connection_changed".to_owned(), "failed_precondition".to_owned());
     let public: Vec<Code> = Code::ALL.iter().copied().filter(|c| c.is_public()).collect();
     assert_eq!(go.len(), public.len());
     for code in public {
