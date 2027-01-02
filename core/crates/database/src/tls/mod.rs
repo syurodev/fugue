@@ -106,18 +106,44 @@ fn load_roots(c: &Connection, home: &Path) -> Result<RootCertStore, Error> {
     Ok(store)
 }
 
+/// Extracts only `CERTIFICATE` PEM blocks so a combined cert+key file (including legacy encrypted
+/// keys with `Proc-Type`/`DEK-Info` headers or OpenSSH keys) parses cleanly without passing key
+/// bytes through `rustls-pki-types`.
+fn parse_client_certs(cert_pem: &[u8]) -> Result<Vec<CertificateDer<'static>>, Error> {
+    let text = std::str::from_utf8(cert_pem).map_err(|_| file_invalid("the client certificate cannot be parsed"))?;
+    let mut chain = Vec::new();
+    let mut current: Option<usize> = None;
+    let mut offset = 0usize;
+    for raw_line in text.split_inclusive('\n') {
+        let start = offset;
+        offset += raw_line.len();
+        let line = raw_line.trim_end_matches(['\r', '\n']);
+        if let Some(block_start) = current {
+            if line == "-----END CERTIFICATE-----" {
+                let cert = CertificateDer::from_pem_slice(&text.as_bytes()[block_start..offset])
+                    .map_err(|_| file_invalid("the client certificate cannot be parsed"))?;
+                chain.push(cert);
+                current = None;
+            }
+        } else if line == "-----BEGIN CERTIFICATE-----" {
+            current = Some(start);
+        }
+    }
+    if current.is_some() {
+        return Err(file_invalid("the client certificate cannot be parsed"));
+    }
+    if chain.is_empty() {
+        return Err(file_invalid("the client certificate file holds no certificate"));
+    }
+    Ok(chain)
+}
+
 fn load_client_auth(c: &Connection, home: &Path, key_password: &[u8]) -> Result<Arc<CertifiedKey>, Error> {
     let cert_path = expand_path(&c.settings.ssl_cert_path, home)?;
     let key_path = expand_path(&c.settings.ssl_key_path, home)?;
     let cert_pem = read_confined(&cert_path)?;
     let key_pem: Zeroizing<Vec<u8>> = read_confined(&key_path)?;
-    let mut chain = Vec::new();
-    for cert in CertificateDer::pem_slice_iter(&cert_pem) {
-        chain.push(cert.map_err(|_| file_invalid("the client certificate cannot be parsed"))?);
-    }
-    if chain.is_empty() {
-        return Err(file_invalid("the client certificate file holds no certificate"));
-    }
+    let chain = parse_client_certs(&cert_pem)?;
     let loaded = key::load_client_key(&key_pem, key_password)?;
     let signing_key = aws_lc_rs::sign::any_supported_type(&loaded.der.as_der())
         .map_err(|_| file_invalid(if loaded.was_encrypted { key::ERR_KEY_DECRYPT_FAILED } else { key::ERR_KEY_UNPARSEABLE }))?;

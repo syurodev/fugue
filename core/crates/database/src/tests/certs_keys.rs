@@ -19,7 +19,9 @@ use rustls::pki_types::PrivatePkcs8KeyDer;
 use super::draft;
 use crate::model::{Connection, SslMode};
 use crate::tls::build_config_blocking;
-use crate::tls::key::{evp_bytes_to_key_md5, md5_digest, ERR_KEY_DECRYPT_FAILED, ERR_KEY_PASSWORD_REQUIRED, ERR_KEY_UNSUPPORTED_CIPHER};
+use crate::tls::key::{
+    evp_bytes_to_key_md5, ERR_KEY_DECRYPT_FAILED, ERR_KEY_PASSWORD_REQUIRED, ERR_KEY_UNPARSEABLE, ERR_KEY_UNSUPPORTED_CIPHER,
+};
 
 const KEY_PW: &[u8] = b"client-key-secret-pw-731";
 const WRONG_PW: &[u8] = b"wrong-key-secret-pw-000";
@@ -258,12 +260,66 @@ fn encrypted_pkcs8_legacy_pem_and_openssh_matrices() {
 }
 
 #[test]
-fn md5_matches_rfc1321_vectors() {
-    let hex = |bytes: [u8; 16]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    assert_eq!(hex(md5_digest(b"")), "d41d8cd98f00b204e9800998ecf8427e");
-    assert_eq!(hex(md5_digest(b"a")), "0cc175b9c0f1b6a831c399e269772661");
-    assert_eq!(hex(md5_digest(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
-    assert_eq!(hex(md5_digest(b"message digest")), "f96b697d7cb7938d525a2f31aaf161d0");
-    assert_eq!(hex(md5_digest(b"abcdefghijklmnopqrstuvwxyz")), "c3fcd3d76192e4007dfb496cca67e13b");
-    assert_eq!(hex(md5_digest(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")), "d174ab98d277d9f5a5611c2c9f419d9f");
+fn multi_block_pem_skips_non_key_blocks_and_uses_first_private_key() {
+    let dir = TempCertDir::new("multiblock");
+    let (ec_ssh, ec_kp) = generate_ecdsa_ssh_key();
+    let (_, rsa_kp) = generate_rsa_ssh_key();
+    let (_, _, ca_pem, ec_cert_pem) = make_ca_and_client(&ec_kp);
+    let ca_path = dir.write("ca.pem", &ca_pem);
+    let ec_cert_path = dir.write("ec.crt", &ec_cert_pem);
+
+    let ec_params_block = "-----BEGIN EC PARAMETERS-----\nBggqhkjOPQMBBw==\n-----END EC PARAMETERS-----\n";
+    let ec_pkcs8_der = russh::keys::pkcs8::encode_pkcs8(&ec_ssh).unwrap();
+    let ec_sec1_der = unwrap_pkcs8_private_key(&ec_pkcs8_der);
+    let ec_plain_sec1 = to_pem("EC PRIVATE KEY", ec_sec1_der);
+    let ec_legacy_enc = encrypt_legacy_pem("EC PRIVATE KEY", "AES-256-CBC", ec_sec1_der, KEY_PW, [0x13; 16]);
+    let mut ec_pkcs8_enc_bytes = Vec::new();
+    encode_pkcs8_pem_encrypted(&ec_ssh, KEY_PW, 1000, &mut ec_pkcs8_enc_bytes).unwrap();
+    let ec_pkcs8_enc = String::from_utf8(ec_pkcs8_enc_bytes).unwrap();
+    let ec_openssh_enc = ec_ssh.encrypt(&mut russh::keys::key::safe_rng(), std::str::from_utf8(KEY_PW).unwrap()).unwrap();
+    let ec_openssh_pem = ec_openssh_enc.to_openssh(LineEnding::LF).unwrap();
+
+    // 1. EC PARAMETERS followed by unencrypted and legacy encrypted EC PRIVATE KEY.
+    let p_unenc = dir.write("ecparam_plain.key", &format!("{ec_params_block}{ec_plain_sec1}"));
+    assert!(build_config_blocking(&conn_with_paths(ca_path.clone(), ec_cert_path.clone(), p_unenc), Path::new(""), b"").is_ok());
+    let p_enc = dir.write("ecparam_enc.key", &format!("{ec_params_block}{ec_legacy_enc}"));
+    assert!(build_config_blocking(&conn_with_paths(ca_path.clone(), ec_cert_path.clone(), p_enc), Path::new(""), KEY_PW).is_ok());
+
+    // 2. Single PEM holding CERTIFICATE then key, used for both ssl_cert_path and ssl_key_path.
+    for (name, key_block, pw) in [
+        ("combined_plain", ec_plain_sec1.as_str(), b"".as_slice()),
+        ("combined_pkcs8", ec_pkcs8_enc.as_str(), KEY_PW),
+        ("combined_legacy", ec_legacy_enc.as_str(), KEY_PW),
+        ("combined_openssh", ec_openssh_pem.as_str(), KEY_PW),
+    ] {
+        let combined = dir.write(&format!("{name}.pem"), &format!("{ec_cert_pem}{key_block}"));
+        let c = conn_with_paths(ca_path.clone(), combined.clone(), combined);
+        assert!(build_config_blocking(&c, Path::new(""), pw).is_ok(), "{name} failed");
+        if !pw.is_empty() {
+            let err = build_config_blocking(&c, Path::new(""), WRONG_PW).unwrap_err();
+            assert_eq!(err.code(), Code::DatabaseFileInvalid);
+            assert!(err.message().contains("wrong password") && err.message().contains("AES with SHA-256"), "{}", err.message());
+            assert_no_leak(err.message(), WRONG_PW, key_block);
+        }
+    }
+
+    // 3. File with no private key block -> "the client key cannot be parsed".
+    for (name, body) in [("cert_only", ec_cert_pem.as_str()), ("ecparam_only", ec_params_block)] {
+        let path = dir.write(&format!("{name}.pem"), body);
+        let err = build_config_blocking(&conn_with_paths(ca_path.clone(), ec_cert_path.clone(), path), Path::new(""), b"").unwrap_err();
+        assert_eq!((err.code(), err.message()), (Code::DatabaseFileInvalid, ERR_KEY_UNPARSEABLE), "{name}");
+    }
+
+    // 4. First private key block wins: mismatched key before matching key fails pairing.
+    let rsa_plain_pem = to_pem("PRIVATE KEY", &rsa_kp.serialize_der());
+    let two_keys = dir.write("two_keys.pem", &format!("{rsa_plain_pem}{ec_plain_sec1}"));
+    let err = build_config_blocking(&conn_with_paths(ca_path, ec_cert_path, two_keys), Path::new(""), b"").unwrap_err();
+    assert_eq!((err.code(), err.message()), (Code::DatabaseFileInvalid, "the client certificate and key do not form a pair"));
+}
+
+#[test]
+fn decrypt_error_names_both_causes_and_missing_password_stays_distinct() {
+    assert!(ERR_KEY_DECRYPT_FAILED.contains("wrong password"));
+    assert!(ERR_KEY_DECRYPT_FAILED.contains("AES with SHA-256"));
+    assert_eq!(ERR_KEY_PASSWORD_REQUIRED, "the client key needs its password");
 }

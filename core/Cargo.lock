@@ -1130,6 +1130,7 @@ dependencies = [
  "fugue-storage",
  "fugue-urlpolicy",
  "fugue-vault",
+ "md-5",
  "mysql_common",
  "postgres-protocol",
  "rcgen",

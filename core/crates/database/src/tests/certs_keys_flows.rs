@@ -332,7 +332,7 @@ async fn encrypted_client_key_works_across_test_pool_session_and_agent_tools() {
     // 2. SaveMode::Never: agent_test peeks key_password without consuming it, then pool consumes it.
     let never_d = mtls_draft(&m, "mtls-never", srv.addr.port(), SaveMode::Never);
     let never = f.db.save(SaveInput { draft: never_d.clone(), ..Default::default() }).await.unwrap();
-    f.db.provide_secret(&never.id, WS, Secrets { password: secret(DB_PW), key_password: secret(KEY_PW) }).await.unwrap();
+    f.db.provide_secret(&never.id, WS, Secrets { password: secret(DB_PW), key_password: secret(KEY_PW) }, None).await.unwrap();
     let n1 = f.db.agent_test(&never.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();
     assert!(n1.ok, "first agent_test on Never failed: {:?}", n1.steps);
     let n2 = f.db.agent_test(&never.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();

@@ -208,6 +208,9 @@ rustls-native-certs = "=0.8.5"
 mysql_common = { version = "=0.38.2", default-features = false, features = ["client_ed25519"] }
 # `mysql_common` depends on `flate2` with no default backend; select its pure-Rust backend here.
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+# `EVP_BytesToKey` MD5 key derivation for legacy `Proc-Type: 4,ENCRYPTED` PEM client keys (FUG-731);
+# already locked in `core/Cargo.lock`, with `zeroize` to wipe hash state on drop.
+md-5 = { version = "=0.11.0", default-features = false, features = ["zeroize"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

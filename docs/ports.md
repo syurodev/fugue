@@ -2028,10 +2028,14 @@ Part 2a (`TestConnection` for PostgreSQL, direct and SSH-tunnelled):
   - Password-protected client private keys (`core/crates/database/src/tls/key.rs`, FUG-731) accept
     encrypted PKCS#8 (`ENCRYPTED PRIVATE KEY`), legacy `Proc-Type: 4,ENCRYPTED` PEM (AES-128/192/256-CBC
     for RSA and EC keys; other ciphers such as DES/3DES are refused with `database.file_invalid`), and
-    OpenSSH private keys. Decryption runs on a blocking thread via `russh` (PKCS#8 and OpenSSH) and
-    `aws-lc-rs` with `EVP_BytesToKey` MD5 (legacy PEM), decrypted key DER stays in `Zeroizing` storage
-    until dropped, certificate/key matching is verified via `CertifiedKey::keys_match`, and errors use
-    fixed messages with `database.file_invalid` (never key or password bytes).
+    OpenSSH private keys. Preceding non-private-key PEM blocks (such as `EC PARAMETERS` or `CERTIFICATE`)
+    are skipped, and the first supported private key block wins. Decryption runs on a blocking thread via
+    `russh` (PKCS#8 and OpenSSH) and `aws-lc-rs` with `md-5` (`zeroize`) `EVP_BytesToKey` (legacy PEM);
+    decrypted key DER stays in `Zeroizing` storage until dropped, certificate/key matching is verified
+    via `CertifiedKey::keys_match`, and errors use fixed messages with `database.file_invalid` (never
+    key or password bytes). Encrypted PKCS#8 using PBKDF2-HMAC-SHA1 (such as macOS
+    `/usr/bin/openssl pkcs8 -topk8 -v2 aes-256-cbc`) or 3DES is not supported and is refused with
+    `database.file_invalid`.
 - A vault lock cancels running tests immediately, releases any open tunnel forward, and answers
   `failed_precondition` (`"vault is locked"`).
 - Stored secrets for `TestConnection` follow Go's `testSecrets` precedence: request secret, then matching
