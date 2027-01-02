@@ -13,7 +13,7 @@ use gpui::{div, App, Context, Entity, SharedString, Window};
 use gpui_component::input::{InputEvent, InputState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::{h_flex, v_flex};
-use ui_kit::{button, px, secret_note, text_input, ButtonKind, ControlSize, FormField, Tokens, TEXT_SM};
+use ui_kit::{button, form_column, px, secret_note, text_input, ButtonKind, ControlSize, FormField, Tokens, TEXT_SM};
 
 #[path = "agent_demo_scenes.rs"]
 mod scenes;
@@ -320,9 +320,10 @@ impl Render for DemoForm {
         }));
         let said = self.said.map(|said| div().text_size(px(TEXT_SM)).text_color(muted).child(SharedString::from(said)));
         let actions = h_flex().w_full().flex_wrap().items_center().gap_2().children(open).child(save).children(said);
-        let form = v_flex().w_full().max_w(px(440.0)).gap_3().p_3().children(fields).children(secrets).child(actions);
+        let form = v_flex().w_full().gap_3().py_3().debug_selector(|| "demo-fields".into());
+        let form = form.children(fields).children(secrets).child(actions);
         // The whole of the slot's body, so that the form scrolls in what the frames above it leave.
-        div().id("demo-form").size_full().overflow_y_scrollbar().child(v_flex().w_full().items_center().child(form))
+        div().id("demo-form").size_full().overflow_y_scrollbar().child(form_column(form))
     }
 }
 

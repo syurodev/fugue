@@ -8,14 +8,18 @@ use crate::agent_requests::AskReason;
 /// What a question's refusal button says.
 pub const KEEP_MINE: &str = "Keep mine";
 /// The line shown when saving would drop a stored secret, and when it would drop several.
-pub const SECRET_DROPPED: &str = "The saved secret will be removed, because where it is sent has changed.";
-pub const SECRETS_DROPPED: &str = "The saved secrets will be removed, because where they are sent has changed.";
-/// The mark of a field that decides where the stored secret is sent, or as whom.
-pub const ENDPOINT_MARK: &str = "Decides where the secret is sent";
-/// The mark of a list that nobody gave that role, and that may decide it.
+pub const SECRET_DROPPED: &str = "The saved secret will be removed: it would go somewhere new.";
+pub const SECRETS_DROPPED: &str = "The saved secrets will be removed: they would go somewhere new.";
+/// The caption over the changed fields that decide where the stored secret is sent, or as whom.
+pub const ENDPOINT_MARK: &str = "Where the secret is sent";
+/// The caption over the lists that nobody gave that role, and that may decide it.
 pub const MAY_MOVE_MARK: &str = "May change where the secret is sent";
-/// The mark of a field that decides what is trusted.
-pub const TRUST_ANCHOR_MARK: &str = "Trust anchor changed";
+/// The caption over the changed fields that decide what is trusted.
+pub const TRUST_ANCHOR_MARK: &str = "What is trusted";
+/// The caption over the rest, where one of the captions above is there too.
+pub const OTHER_MARK: &str = "Other changes";
+/// Under a field that stands with what is trusted and decides where the secret is sent as well.
+pub const ALSO_SENT_NOTE: &str = "Also decides where the secret is sent";
 
 /// That saving drops `secrets` stored secrets; `None` for none. `changed` names the fields that moved, for a place,
 /// which has no table to show them.
@@ -28,7 +32,7 @@ pub fn secret_words(secrets: usize, changed: &[String]) -> Option<String> {
     if changed.is_empty() {
         return Some(words.to_owned());
     }
-    Some(format!("{}: {}.", words.trim_end_matches('.'), changed.join(", ")))
+    Some(format!("{} ({}).", words.trim_end_matches('.'), changed.join(", ")))
 }
 
 fn named(who: &str) -> &str {
@@ -143,7 +147,7 @@ mod tests {
         let changed = ["Host".to_owned(), "Port".to_owned()];
         assert_eq!(secret_words(0, &changed), None);
         assert_eq!(secret_words(1, &[]).as_deref(), Some(SECRET_DROPPED));
-        let named = "The saved secrets will be removed, because where they are sent has changed: Host, Port.";
+        let named = "The saved secrets will be removed: they would go somewhere new (Host, Port).";
         assert_eq!(secret_words(2, &changed).as_deref(), Some(named));
     }
 }

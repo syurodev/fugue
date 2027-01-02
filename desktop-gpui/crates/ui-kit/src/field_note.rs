@@ -1,6 +1,6 @@
 //! The short lines about a value that something else put in a form (FUG-515): the mark beside the label of a field whose
 //! value is still the agent's, where a secret will go by the values the form holds now, and what saving would cost. Each
-//! has an icon and words, so none rests on colour, and is read out by a screen reader.
+//! says it in words, so none rests on colour, and is read out by a screen reader.
 //!
 //! Owner: the Kit layer. Callers: `fugue-app`.
 
@@ -63,11 +63,12 @@ pub fn secret_note(id: impl Into<ElementId>, name: &str, place: &str, cx: &App) 
     Some(line(id.into(), words, Lucide::KeyRound, colour, cx).debug_selector(|| "secret-note".into()))
 }
 
-/// A consequence the user should see before going on: an icon and the words, in the warning tone. `id` names it among
-/// its siblings.
+/// A consequence the user should see before going on, for a block whose own mark already warns: words alone, in the
+/// colour of the text, which carry it. `id` names it among its siblings.
 pub fn warning_line(id: impl Into<ElementId>, words: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-    let colour = Tokens::of(cx).tone_warning.fg;
-    line(id.into(), words.into(), Lucide::TriangleAlert, colour, cx).debug_selector(|| "warning-line".into())
+    let (id, words, colour): (ElementId, SharedString, _) = (id.into(), words.into(), Tokens::of(cx).fg);
+    let line = div().id(id).role(Role::Label).aria_label(words.clone()).w_full().min_w_0();
+    line.text_size(px(TEXT_SM)).text_color(colour).debug_selector(|| "warning-line".into()).child(words)
 }
 
 #[cfg(test)]

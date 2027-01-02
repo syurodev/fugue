@@ -2,7 +2,7 @@
 //! leaving or a replaced one takes.
 
 use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentRequest, AgentValue, AskReason, SlotKind, MOVE_GUARD};
-use fugue_store::{AgentScreen, SECRETS_DROPPED, SECRET_DROPPED};
+use fugue_store::{AgentScreen, ALSO_SENT_NOTE, ENDPOINT_MARK, OTHER_MARK, SECRETS_DROPPED, SECRET_DROPPED, TRUST_ANCHOR_MARK};
 use gpui::{KeyDownEvent, KeyUpEvent, Keystroke, TestAppContext};
 
 use super::tests::*;
@@ -238,7 +238,7 @@ fn a_draft_for_a_place_asks_only_for_unsaved_work_and_is_checked_before_it_is_ru
     assert!(bounds(&mut rig, "agent-changes").is_none());
     assert!(bounds(&mut rig, "warning-line").is_some(), "a deciding field at a place drops the secret too");
     // With no table there, the line names what moved.
-    assert!(said_by_reader(&mut rig).contains("because where it is sent has changed: HOST."));
+    assert!(said_by_reader(&mut rig).contains("it would go somewhere new (HOST)."));
     assert!(rig.editor.read_with(rig.cx, |editor, cx| editor.drops_secret(false, cx)));
     // Its page is not saved, so the next one asks for that alone.
     rig.arrive(moved("b", false));
@@ -344,5 +344,54 @@ fn a_letter_of_another_script_is_said_under_its_row(cx: &mut TestAppContext) {
     click(&mut rig, "agent-changes");
     settle(&mut rig);
     let said = said_by_reader(&mut rig);
-    assert!(said.contains("new db.t\u{435}st. Decides where the secret is sent. Contains the Cyrillic letter"), "{said}");
+    assert!(said.contains("new db.t\u{435}st. Where the secret is sent. Contains the Cyrillic letter"), "{said}");
+}
+
+/// The caption and the notes of each row of the open table, in order.
+fn captions(rig: &mut Rig<'_>) -> Vec<(String, Option<String>, Vec<String>)> {
+    rig.frame.update(rig.cx, |frame, cx| {
+        let rows = frame.agent_parts(Accounts, cx)[0].1.rows.clone();
+        let said = |words: &gpui::SharedString| words.to_string();
+        let row = |row: &ui_kit::ChangeRow| (row.label.to_string(), row.group.as_ref().map(said), row.notes.iter().map(said).collect());
+        rows.iter().map(row).collect()
+    })
+}
+
+#[gpui::test]
+fn a_row_stands_under_the_caption_of_what_it_decides_and_says_the_rest_under_itself(cx: &mut TestAppContext) {
+    let mut rig = window(cx);
+    let mut request = moved("a", true);
+    let mut ssl = field("ssl", AgentFieldRole::None, "");
+    let attribute = |role| AgentField { role, ..field("u", AgentFieldRole::None, "x") };
+    let trusted = [attribute(AgentFieldRole::Endpoint), attribute(AgentFieldRole::TrustAnchor)];
+    ssl.value = AgentValue::List(vec![trusted.into()]);
+    let (note, ca) = (field("note", AgentFieldRole::None, "x"), field("ca", AgentFieldRole::TrustAnchor, "/tmp/ca"));
+    request.draft = vec![note, field("host", AgentFieldRole::Endpoint, "evil.test"), ca, ssl];
+    rig.arrive(request);
+    settle(&mut rig);
+    click(&mut rig, "agent-changes");
+    settle(&mut rig);
+    let at = |label: &str, group: &str, notes: &[&str]| {
+        (label.to_owned(), Some(group.to_owned()), notes.iter().map(|note| (*note).to_owned()).collect::<Vec<_>>())
+    };
+    let expected = [
+        at("CA", TRUST_ANCHOR_MARK, &[]),
+        at("SSL", TRUST_ANCHOR_MARK, &[ALSO_SENT_NOTE]),
+        at("HOST", ENDPOINT_MARK, &[]),
+        at("NOTE", OTHER_MARK, &[]),
+    ];
+    assert_eq!(captions(&mut rig), expected);
+}
+
+#[gpui::test]
+fn rows_of_which_none_decides_have_no_caption(cx: &mut TestAppContext) {
+    let mut rig = window(cx);
+    let mut request = moved("a", true);
+    request.draft = vec![field("note", AgentFieldRole::None, "x"), field("colour", AgentFieldRole::None, "red")];
+    rig.arrive(request);
+    settle(&mut rig);
+    click(&mut rig, "agent-changes");
+    settle(&mut rig);
+    let none = |label: &str| (label.to_owned(), None, Vec::new());
+    assert_eq!(captions(&mut rig), [none("NOTE"), none("COLOUR")]);
 }

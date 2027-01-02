@@ -15,7 +15,7 @@ use crate::slot::HEADER_H;
 
 /// What a question takes beside its table, and what of the form stays in sight beside it, by which the table's height
 /// is set.
-const QUESTION_H: f32 = 184.0;
+const QUESTION_H: f32 = 150.0;
 const FORM_H: f32 = 96.0;
 const TABLE_MIN_H: f32 = 64.0;
 /// The most of a slot's body that the frames take, where that is enough for a question.

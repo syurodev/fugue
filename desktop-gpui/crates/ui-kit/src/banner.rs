@@ -53,6 +53,9 @@ struct BannerAction {
     on_click: ActionCallback,
 }
 
+#[path = "banner_quiet.rs"]
+mod quiet_look;
+
 /// A soft-tinted, bordered inline message banner with an optional title, body, action buttons and dismiss button.
 #[derive(IntoElement)]
 pub struct Banner {
@@ -65,12 +68,20 @@ pub struct Banner {
     body: Option<AnyElement>,
     dismiss: Option<BannerAction>,
     inert: bool,
+    quiet: bool,
 }
 
 impl Banner {
     pub fn new(tone: BannerTone, message: impl Into<SharedString>) -> Self {
         let message = message.into();
-        Self { tone, icon: None, title: None, message, action: None, trailing: None, body: None, dismiss: None, inert: false }
+        let (inert, quiet) = (false, false);
+        Self { tone, icon: None, title: None, message, action: None, trailing: None, body: None, dismiss: None, inert, quiet }
+    }
+
+    /// On the surface of the app's other cards, with the tone on the icon alone (`banner_quiet.rs`).
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
     }
 
     pub fn icon(mut self, icon: Lucide) -> Self {
@@ -129,6 +140,9 @@ impl Banner {
 
 impl RenderOnce for Banner {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if self.quiet {
+            return quiet_look::draw(self, cx);
+        }
         let t = Tokens::of(cx);
         let pair = self.tone.tone(t);
         let icon_name = self.icon.unwrap_or_else(|| self.tone.default_icon());
@@ -199,7 +213,7 @@ impl RenderOnce for Banner {
             row = row.child(div().flex_shrink_0().when(tall, |el| el.mt(px(-3.0))).child(button));
         }
 
-        row
+        row.into_any_element()
     }
 }
 
@@ -215,21 +229,23 @@ mod tests {
     struct Host {
         closed: Rc<Cell<u32>>,
         inert: bool,
+        quiet: bool,
     }
 
     impl gpui::Render for Host {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
             let closed = self.closed.clone();
             let banner = Banner::new(BannerTone::Info, "Words").body("under them").inert(self.inert);
+            let banner = if self.quiet { banner.quiet() } else { banner };
             banner.on_dismiss("close", "Dismiss", move |_, _, _| closed.set(closed.get() + 1))
         }
     }
 
     /// How often the dismiss callback runs for a press of Enter with the keyboard sent to the banner, and for a click
     /// at the end of its first line, where the button stands.
-    fn pressed(inert: bool, cx: &mut TestAppContext) -> (u32, u32) {
+    fn pressed(inert: bool, quiet: bool, cx: &mut TestAppContext) -> (u32, u32) {
         let closed = Rc::new(Cell::new(0));
-        let host = Host { closed: closed.clone(), inert };
+        let host = Host { closed: closed.clone(), inert, quiet };
         let (_, cx) = cx.add_window_view(|_, _| host);
         cx.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -251,7 +267,9 @@ mod tests {
             gpui_component::init(cx);
             crate::apply(gpui_component::ThemeMode::Dark, cx);
         });
-        assert_eq!((pressed(false, cx), pressed(true, cx)), ((1, 1), (0, 0)));
+        for quiet in [false, true] {
+            assert_eq!((pressed(false, quiet, cx), pressed(true, quiet, cx)), ((1, 1), (0, 0)), "quiet: {quiet}");
+        }
     }
 
     #[test]

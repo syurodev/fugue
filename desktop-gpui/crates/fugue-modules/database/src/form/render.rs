@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, BannerTone, SegmentedTabs, TabItem, Tokens};
+use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, BannerTone, SegmentedTabs, TabItem, Tokens, FORM_MAX_W};
 
 use super::Form;
 use crate::fields::Tab;
@@ -18,8 +18,6 @@ const CHANGED: &str = "This connection was changed elsewhere. Saving replaces it
 
 /// Under this width, in design pixels, fields stand one under the other.
 const STACK_BELOW: f32 = 480.0;
-/// The widest the form is drawn, in the middle of a wider slot.
-const FORM_MAX_W: f32 = 640.0;
 
 const TABS: [(Tab, &str, &str); 4] = [
     (Tab::General, "database-tab-general", "General"),
