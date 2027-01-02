@@ -105,7 +105,9 @@ message UiEvent {
   string result_id = 13;
   // The vault state the event was handed over in: the incarnation and revision that the status of
   // the vault gives. An event may be on its way while the vault locks, and arrive after it opens
-  // again. The app drops one whose pair is not that of the status it holds.
+  // again, so the app compares the pair with the status it holds. An empty incarnation is a host
+  // without these fields: take the event. Another incarnation, or the same with a lower revision:
+  // drop it. A higher revision: read the status first, then decide. The same pair: take it.
   string vault_incarnation = 14;
   uint64 vault_revision = 15;
 }

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::uiactions::v1 as pb;
 use fugue_rpc::{BoxEventStream, CallContext, RpcResult, RpcRouter};
-use fugue_uiactions::Target;
-use fugue_vault::Vault;
+use fugue_uiactions::{Target, UiEvent};
+use fugue_vault::{State, Vault};
 use futures::stream;
 
 use super::{wire, UiHost};
@@ -58,15 +58,26 @@ async fn mute(state: &HostState, ui: &UiHost, ctx: CallContext, req: pb::MuteUIS
     Ok(pb::MuteUISessionResponse::default())
 }
 
+/// What a window gets for a waiting request that `read` finds, stamped with the present state of the
+/// vault; `None` while the vault is not open.
+pub(super) fn stamped(vault: &Vault, read: impl FnOnce() -> Option<UiEvent>) -> Option<pb::UiEvent> {
+    // Before the request is read: a lock between the two leaves the answer with a state that has
+    // passed.
+    let now = vault.snapshot();
+    // A lock moves the state before it clears the requests: one drafted under the old state must not
+    // be answered with the stamp of the new one.
+    if now.state != State::Unlocked {
+        return None;
+    }
+    read().map(|event| wire::message(event, &now))
+}
+
 /// A request that no longer waits, or one of before this start of the host, is not there.
 fn get(state: &HostState, ui: &UiHost, vault: &Vault, ctx: CallContext, req: pb::GetRequestRequest) -> RpcResult<pb::GetRequestResponse> {
     app_only(state, ctx)?;
     let missing = || rpc_error(&Error::new(Code::NotFound, "no request waits under this id"));
     let mut response = pb::GetRequestResponse::default();
-    // Before the request is read: a lock between the two drops the request, or leaves the answer
-    // with a state that has passed.
-    let now = vault.snapshot();
-    *response.event.get_or_insert_default() = wire::message(ui.service.asked(&req.request_id).ok_or_else(missing)?, &now);
+    *response.event.get_or_insert_default() = stamped(vault, || ui.service.asked(&req.request_id)).ok_or_else(missing)?;
     Ok(response)
 }
 

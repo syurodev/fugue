@@ -1250,7 +1250,8 @@ Differences from the Go host:
 - `ssh.config` takes no scope or save mode the Go screen refused, and its rules are those of a save.
 - `database.connection` takes no `auth`, `schema_filter`, `save_mode` or `scope`, which the Go screen did: the field list
   of the design does not. `warn_before_prod_writes` and `sensitive_columns` are answered `user_only_field`. A draft
-  leaves SSL off only for `127.0.0.1`, `::1` or `localhost` (Go: every loopback address).
+  leaves SSL off only for `127.0.0.1`, `::1` or `localhost` (Go: every loopback address), also when it names no mode and
+  the save's default would be off; a certificate or key path is refused while SSL is off, as a save would drop it.
 - The screen tools go to a session the user opened (role `assistant`). The Rust host has no lead session yet.
 - Arguments over the size limit of a tool are refused before they are read, and are not counted against the rate
   limit: nothing was parsed, and the RPC limit bounds them.

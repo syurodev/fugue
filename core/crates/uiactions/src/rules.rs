@@ -6,6 +6,12 @@ use crate::screen::{Field, Kind};
 use crate::text::is_clean;
 use crate::value::Value;
 
+/// Text in the one form a sent value has (NFC). A module compares a name of its own with a value of
+/// a draft in this form, or two spellings that look the same would differ.
+pub fn normalized(text: &str) -> String {
+    text.nfc().collect()
+}
+
 /// The value as normalised (NFC) text and as sent, or `None` when the field takes no such value.
 /// A host name must be ASCII as sent: normalisation would turn a look-alike into a letter and so
 /// name another host.
@@ -21,7 +27,7 @@ pub(crate) fn clean(field: &Field, raw: &Value) -> Option<(String, String)> {
     if field.kind == Kind::HostName && !text.is_ascii() {
         return None;
     }
-    let composed: String = text.nfc().collect();
+    let composed = normalized(&text);
     // Newline and tab are the two control characters a multiline value keeps.
     let shows = if multiline { composed.split(['\n', '\t']).all(is_clean) } else { is_clean(&composed) };
     shows.then_some((composed, sent))

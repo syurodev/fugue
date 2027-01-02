@@ -294,7 +294,8 @@ async fn every_field_refuses_its_bad_value_and_a_save_refuses_it_too() {
     let (name, comment) = ("é".repeat(100), "é".repeat(MAX_COMMENT_CHARS));
     let edge = [("name", text(&name)), ("comment", text(&comment)), ("port", Value::Int(65535)), ("database", text(""))];
     assert_eq!(f.new_form(&edge).await, None);
-    assert_eq!(f.new_form(&[("port", Value::Int(1)), ("host", text("::1")), ("ca_path", text("~/ca.pem"))]).await, None);
+    let local = [("port", Value::Int(1)), ("host", text("::1")), ("ssl_mode", text("require")), ("ca_path", text("~/ca.pem"))];
+    assert_eq!(f.new_form(&local).await, None);
     let mut draft = connection(&name, "db.internal", SslMode::Require, "");
     (draft.settings.comment, draft.port) = (comment, 65535);
     f.save(draft).await;

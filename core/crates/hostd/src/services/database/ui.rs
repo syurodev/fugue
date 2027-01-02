@@ -1,16 +1,21 @@
 //! The screen an agent may open and fill with a database connection (database-agent.mdx §5.4,
 //! agent-ui.mdx UIA-16). The values are judged by the rules of a save; nothing is saved or dialled
 //! here. How a screen is declared is at the head of `fugue-uiactions`.
+//!
+//! Accepted: from the refusals an agent may learn whether a connection it sees has a tunnel or SSL
+//! off.
 
 use std::sync::Arc;
 
 use fugue_database::{
-    ssh_scope_fits, validate_client_pair, validate_comment, validate_database, validate_host, validate_name, validate_path, validate_user,
-    Connection, Database, ScopeKind, MAX_COMMENT_CHARS, MAX_HOST_BYTES, MAX_IDENT_BYTES, MAX_NAME_CHARS, MAX_PATH_BYTES,
-    MAX_SCOPE_ID_BYTES,
+    default_ssl_mode, ssh_scope_fits, validate_client_pair, validate_comment, validate_database, validate_host, validate_name,
+    validate_path, validate_user, Connection, Database, ScopeKind, SslMode, MAX_COMMENT_CHARS, MAX_HOST_BYTES, MAX_IDENT_BYTES,
+    MAX_NAME_CHARS, MAX_PATH_BYTES, MAX_SCOPE_ID_BYTES,
 };
 use fugue_platform::errcode::{Code, Error};
-use fugue_uiactions::{Answer, At, Draft, Field, Found, Invalid, Kind, Load, Role, Saved, Screen, Target, TargetError, UiModule, Value};
+use fugue_uiactions::{
+    normalized, Answer, At, Draft, Field, Found, Invalid, Kind, Load, Role, Saved, Screen, Target, TargetError, UiModule, Value,
+};
 
 use crate::services::ssh::{Listing, SshConfigs};
 
@@ -109,7 +114,8 @@ impl DatabaseScreens {
         };
         let scope = |global: bool| if global { ScopeKind::Global } else { ScopeKind::Workspace };
         let connection = scope(saved.get("scope").and_then(Value::as_text) == Some(ScopeKind::Global.as_str()));
-        let mut named = configs.iter().filter(|config| config.name == name);
+        let name = normalized(name);
+        let mut named = configs.iter().filter(|config| normalized(&config.name) == name);
         match (named.next(), named.next()) {
             (Some(config), None) if ssh_scope_fits(connection, scope(config.scope.kind.as_str() == ScopeKind::Global.as_str())) => Ok(()),
             _ => Err(Invalid::Field("ssh_config")),
@@ -137,6 +143,15 @@ fn check_values(draft: &Draft, saved: &Saved) -> Result<(), Invalid> {
             return Err(Invalid::Field(name));
         }
     }
+    // The mode a save would take: the one the form holds, else its default for the host.
+    let off = match held("ssl_mode") {
+        "" => default_ssl_mode(held("host")) == SslMode::Disable,
+        mode => mode == "disable",
+    };
+    // With SSL off a save keeps no file, so a path sent then would be lost without a word.
+    if let Some(name) = ["ca_path", "cert_path", "key_path"].into_iter().find(|name| off && draft.contains_key(*name)) {
+        return Err(Invalid::Field(name));
+    }
     let (cert, key) = (held("cert_path"), held("key_path"));
     let pair_sent = draft.contains_key("cert_path") || draft.contains_key("key_path");
     if pair_sent && validate_client_pair(cert, key).is_err() {
@@ -147,7 +162,7 @@ fn check_values(draft: &Draft, saved: &Saved) -> Result<(), Invalid> {
     // a tunnel it is never this one.
     let placed = ["host", "ssh_config", "ssl_mode"].iter().any(|name| draft.contains_key(*name));
     let here = held("ssh_config").is_empty() && THIS_MACHINE.contains(&held("host"));
-    match placed && !here && held("ssl_mode") == "disable" {
+    match placed && !here && off {
         true => Err(Invalid::Field("ssl_mode")),
         false => Ok(()),
     }

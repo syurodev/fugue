@@ -24,6 +24,15 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
         })
 }
 
+/// The SSL mode a save takes when the draft names none.
+pub fn default_ssl_mode(host: &str) -> SslMode {
+    if is_loopback_host(host) {
+        SslMode::Disable
+    } else {
+        SslMode::Require
+    }
+}
+
 /// A control character or a format character such as a bidi override.
 pub(crate) fn hidden(c: char) -> bool {
     c.is_control() || get_general_category(c) == GeneralCategory::Format
@@ -204,8 +213,7 @@ pub(crate) fn normalize(draft: &Draft) -> Result<Connection, Error> {
     settings.sensitive_columns.retain(|e| !e.is_empty());
     let scope = validate_scope(draft.scope_kind, &draft.workspace_id)?;
     let ssl_mode = match draft.ssl_mode {
-        SslChoice::Default if is_loopback_host(&settings.host) => SslMode::Disable,
-        SslChoice::Default => SslMode::Require,
+        SslChoice::Default => default_ssl_mode(&settings.host),
         SslChoice::Mode(mode) => mode,
         SslChoice::Unknown => return Err(invalid("ssl mode must be disable, require, verify-ca or verify-full")),
     };

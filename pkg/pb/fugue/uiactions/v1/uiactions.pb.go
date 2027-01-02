@@ -524,7 +524,9 @@ type UiEvent struct {
 	ResultId string `protobuf:"bytes,13,opt,name=result_id,json=resultId,proto3" json:"result_id,omitempty"`
 	// The vault state the event was handed over in: the incarnation and revision that the status of
 	// the vault gives. An event may be on its way while the vault locks, and arrive after it opens
-	// again. The app drops one whose pair is not that of the status it holds.
+	// again, so the app compares the pair with the status it holds. An empty incarnation is a host
+	// without these fields: take the event. Another incarnation, or the same with a lower revision:
+	// drop it. A higher revision: read the status first, then decide. The same pair: take it.
 	VaultIncarnation string `protobuf:"bytes,14,opt,name=vault_incarnation,json=vaultIncarnation,proto3" json:"vault_incarnation,omitempty"`
 	VaultRevision    uint64 `protobuf:"varint,15,opt,name=vault_revision,json=vaultRevision,proto3" json:"vault_revision,omitempty"`
 	unknownFields    protoimpl.UnknownFields

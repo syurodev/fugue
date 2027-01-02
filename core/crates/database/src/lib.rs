@@ -73,7 +73,8 @@ pub use testconn::{StepEvent, TestInput, TestResult, TestStep, TestStepStatus, C
 // What a form is judged by before it is saved: the same rules as a save.
 pub use model::{MAX_COMMENT_CHARS, MAX_HOST_BYTES, MAX_IDENT_BYTES, MAX_NAME_CHARS, MAX_PATH_BYTES, MAX_SCOPE_ID_BYTES};
 pub use validate::{
-    ssh_scope_fits, validate_client_pair, validate_comment, validate_database, validate_host, validate_name, validate_path, validate_user,
+    default_ssl_mode, ssh_scope_fits, validate_client_pair, validate_comment, validate_database, validate_host, validate_name,
+    validate_path, validate_user,
 };
 
 #[cfg(test)]
