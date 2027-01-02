@@ -1,7 +1,7 @@
 //! The fixed words of the frames about an agent's request (FUG-515): the banner of a page it opened or filled, and the
-//! question asked before one of its drafts is shown. The only part of them that does not come from here is who asks:
-//! the session label the host made, which the caller hands over as one clean line. No word of a request's content is
-//! ever put into a frame.
+//! question asked before one of its drafts is shown. What does not come from here is who asks, the session label the
+//! host made, and at a place the names of the fields that moved, which the host's registry or the module gave; the
+//! caller hands both over as clean lines. No title or value of a request is ever put into a sentence.
 
 use crate::agent_requests::AskReason;
 
@@ -16,6 +16,20 @@ pub const ENDPOINT_MARK: &str = "Decides where the secret is sent";
 pub const MAY_MOVE_MARK: &str = "May change where the secret is sent";
 /// The mark of a field that decides what is trusted.
 pub const TRUST_ANCHOR_MARK: &str = "Trust anchor changed";
+
+/// That saving drops `secrets` stored secrets; `None` for none. `changed` names the fields that moved, for a place,
+/// which has no table to show them.
+pub fn secret_words(secrets: usize, changed: &[String]) -> Option<String> {
+    let words = match secrets {
+        0 => return None,
+        1 => SECRET_DROPPED,
+        _ => SECRETS_DROPPED,
+    };
+    if changed.is_empty() {
+        return Some(words.to_owned());
+    }
+    Some(format!("{}: {}.", words.trim_end_matches('.'), changed.join(", ")))
+}
 
 fn named(who: &str) -> &str {
     if who.trim().is_empty() {
@@ -95,5 +109,10 @@ mod tests {
         assert_eq!(asked[2], "Replace your unsaved changes and let Claude 2 change this saved item?");
         assert_eq!(asked[3], "Open what Claude 2 asked for in place of your unsaved changes?");
         assert_eq!((yes_label(true), yes_label(false)), ("Replace", "Open"));
+        let changed = ["Host".to_owned(), "Port".to_owned()];
+        assert_eq!(secret_words(0, &changed), None);
+        assert_eq!(secret_words(1, &[]).as_deref(), Some(SECRET_DROPPED));
+        let named = "The saved secrets will be removed, because where they are sent has changed: Host, Port.";
+        assert_eq!(secret_words(2, &changed).as_deref(), Some(named));
     }
 }

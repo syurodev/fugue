@@ -2322,11 +2322,14 @@ nothing by itself. This part serves every module.
    registry), `SLOT`, `show`, `holds`, `secrets`, `holds_unsaved`, `showing`, `lock`, and where they apply `saved` and
    `target_is_place`. The trait says what each owes. `show` is handed an `AgentFill`: check the request, set the form to
    the saved item or empty it, fill it from `request().draft`, keep the fill until a save has succeeded and give it back
-   from `showing` while the view holds that page (`request().screen` says which screen).
+   from `showing` while the view holds that page (`request().screen` says which screen). A screen that has to wait for a
+   read before it can fill sets the form to the saved item, or empties it, first.
 2. In the form: mark every field the agent filled (`ui_kit::FormField::filled_by_agent` or `ui_kit::agent_marker`, while
    `AgentFill::is_agents`), call `AgentFill::edited` when the user changes a value, and draw `ui_kit::secret_note` under
    a secret field with the place by the form's values now. Nothing makes the compiler ask for the mark: a review does.
-3. On Save, Test and Connect, drop each stored secret that `AgentScreen::drops_secret` says.
+3. On Save, Test and Connect, drop each stored secret that `AgentScreen::drops_secret` says. A form that is a child
+   entity of the registered view asks `AgentFill::drops_secret` with its own values instead: the trait method would read
+   the form while it is being updated, and gpui stops the app.
 4. Add one line to `table` in `fugue-app/src/agent_screens.rs`. A test fails when an id is registered twice.
 5. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 6. Call `fugue_store::agent_screen_contract` (feature `test-support`) on the view in a test of the module.
@@ -2381,9 +2384,9 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
 (`agent_fill.rs`, `agent_value.rs`, `agent_words.rs`).
 
 - **Banner**: "<session> opened this.", "<session> filled this form. Check it before you save." or, for a target that
-  is a place, "Check it before you run it." The session label, which the host makes, is the only thing in a frame that
-  did not come from the app: the request's title, labels and values are in no sentence. Dismiss hides it and keeps the
-  record.
+  is a place, "Check it before you run it." The session label, which the host makes, and at a place the names of the
+  fields that moved, are the only words in a sentence that did not come from the app: the request's title and values are
+  in none. Dismiss hides it and keeps the record.
 - **Question**: asked when the store says a yes is needed. It takes no focus and is not modal. "Replace" or "Open" gives
   the request to its screen; "Keep mine" drops it and mutes that screen and target for the session. Nothing is filled
   before the yes. The oldest question of a slot is asked first.
@@ -2391,13 +2394,14 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   nothing, and one within `MOVE_GUARD` of a question appearing or changing is ignored.
 - **A newer draft** that takes the place of one on screen says "<session> sent a newer draft." **A refusal** by the
   screen says "<session>'s draft could not be filled in.", and the page it had keeps its banner. One that comes after
-  the screen took the request (`AgentFill::refuse`) says the same sentence and leaves no banner.
+  the screen took the request (`AgentFill::refuse`) says the same sentence and leaves no banner; the screen gives the
+  refused fill until its page shows something else.
 - **Expiry**: the host's 30 s is for delivery. A question that is on screen waits for its answer; once answered the
   request has 30 s to reach its screen. One whose slot is not drawn (maximized away, closed, behind the gate) runs out as
   any request does, so a question hidden after its time is gone at once.
 - **Changes**: how many fields would change, then the fields of the fill that differ from the saved record as it reads
   now: trust anchors first, then where the secret goes, then the rest, with "not known" where the module gives no saved
-  value. A list is one field: an entry the other side has too, wherever it stands, is only counted (`similar`), the
+  value. A list is one field: an entry the other side has too, wherever it stands, is only counted, the
   others are written one line per attribute, those that decide first. At most 64 rows and 40 lines a side (the last line
   says how many are not shown, and how many of them decide), and no rows while the table is closed. The rows scroll,
   also by keyboard.
@@ -2405,11 +2409,14 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   fill that decides where it goes or what is trusted there differs from the saved value at that moment, whoever typed it
   last, and no new secret was typed (`AgentScreen::drops_secret`). A saved value that is not known differs. Every list
   decides; its row says "May change where the secret is sent" where nobody gave it that role. The frames say so only
-  where a secret is stored, also for a place.
+  where a secret is stored, also for a place, whose line names the fields that changed since it has no table. The
+  question compares the value as the agent sent it and errs towards removing.
 - **Values** are untrusted: one line each, control, bidi and invisible characters written as codes, spaces at the ends
   or beside each other made visible and a long run of them counted, cut with the cut shown (`ui_kit::one_line`, the
-  rule of the data grid's cells). In a deciding field whose saved value is plain ASCII, other letters are written as
-  their codes too, so that a look-alike host reads as one. A module's own inputs show what they hold.
+  rule of the data grid's cells). A value is written as it is spelled; where it and the saved one together have letters
+  of two scripts, a line under the row names one ("Contains the Cyrillic letter ..."), so that a look-alike host is
+  seen. Look-alikes inside one script, and signs that are no letters, are not marked. A module's own inputs show what
+  they hold.
 - **Cost**: what the frames say is worked out when a request, a question or a registered view changes, not on each
   frame, so a streaming transcript costs nothing here. A list of 100 entries of 8 attributes, all changed, took under
   1 ms a time in a debug build.
@@ -2417,4 +2424,4 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   what is leaving takes no press and no key.
 
 **Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
-`saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile` or `narrow`; `FUGUE_DEMO_SCALE=1.5` for large text.
+`saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script` or `narrow`; `FUGUE_DEMO_SCALE=1.5` for large text.

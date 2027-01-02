@@ -1,6 +1,7 @@
 //! The check a module's test runs on its `AgentScreen` (FUG-515). It drives the view as the frame and the user do:
-//! every deciding field, saves that fail and one that works, two fills in a row, two refusals and a lock. What it
-//! cannot check heads `agent_screen.rs`. For tests only.
+//! every deciding field, saves that fail and one that works, a saved record that changes after the fill, a newly typed
+//! secret, two fills in a row, refusals at once or later and a lock. What it cannot check heads `agent_screen.rs`. For
+//! tests only.
 //!
 //! Owner: the store crate. Callers: the tests of each module's screen.
 
@@ -46,6 +47,10 @@ pub struct ScreenCase<S> {
     pub save: fn(&mut S, bool, &mut Window, &mut Context<S>) -> Vec<bool>,
     /// Lets what the screen waits for happen: its reads and writes.
     pub settle: fn(&mut VisualTestContext),
+    /// Writes `value` into `field` of the saved record of the item, as another window or a newer read does.
+    pub resave: fn(&mut S, &str, &str, &mut Window, &mut Context<S>),
+    /// Types a new value into the secret at this place of `secrets`, as the user does.
+    pub type_secret: fn(&mut S, usize, &mut Window, &mut Context<S>),
 }
 
 struct Check<'a, S> {
@@ -133,7 +138,14 @@ impl<S: AgentScreen> Check<'_, S> {
         assert!(notified.get(), "the view does not notify after an edit of `{field}`");
     }
 
-    /// Saves, and checks that every stored secret with no new one typed is `dropped`, or that none is.
+    fn resave(&mut self, field: &str, value: &str) {
+        let (view, resave) = (self.view.clone(), self.case.resave);
+        self.cx.update(|window, cx| view.update(cx, |view, cx| resave(view, field, value, window, cx)));
+        (self.case.settle)(self.cx);
+    }
+
+    /// Saves, and checks that every stored secret with no new one typed is `dropped`, or that none is, and that no
+    /// newly typed one is.
     fn save(&mut self, fails: bool, dropped: bool, when: &str) {
         let probe = self.request("probe", &[]);
         let secrets = self.view.read_with(self.cx, |view, cx| view.secrets(&probe, cx));
@@ -141,9 +153,11 @@ impl<S: AgentScreen> Check<'_, S> {
         let told = self.cx.update(|window, cx| view.update(cx, |view, cx| save(view, fails, window, cx)));
         (self.case.settle)(self.cx);
         assert_eq!(told.len(), secrets.len(), "Save says one thing for each secret");
-        assert!(secrets.iter().any(|secret| secret.stored && !secret.typed), "the item of the case has its secrets stored");
+        assert!(secrets.iter().any(|secret| secret.stored), "the item of the case has its secrets stored");
         for (at, (secret, told)) in secrets.iter().zip(told).enumerate() {
-            if secret.stored && !secret.typed {
+            if secret.typed {
+                assert!(!told, "the new secret typed into {at} was dropped");
+            } else if secret.stored {
                 assert_eq!(told, dropped, "secret {at} {when}");
             }
         }
@@ -185,6 +199,50 @@ impl<S: AgentScreen> Check<'_, S> {
         self.save(true, false, "was dropped though the user typed the saved value back");
         self.edit(field, sent);
         self.save(true, true, "was kept though the user typed the other value");
+        self.resave(field, held);
+        self.save(true, false, "was dropped though the saved record now has that value");
+        self.resave(field, &saved);
+        self.save(true, true, "was kept though the saved record went back");
+    }
+
+    /// A new secret typed into the form is not the stored one: it stays while the others go.
+    fn typed_secrets(&mut self, moved: (&str, AgentFieldRole, &str)) {
+        let probe = self.request("probe", &[]);
+        let count = self.view.read_with(self.cx, |view, cx| view.secrets(&probe, cx).len());
+        for at in 0..count {
+            self.lock();
+            self.show("typed", &[moved]);
+            let (view, type_secret) = (self.view.clone(), self.case.type_secret);
+            self.cx.update(|window, cx| view.update(cx, |view, cx| type_secret(view, at, window, cx)));
+            (self.case.settle)(self.cx);
+            let typed = self.view.read_with(self.cx, |view, cx| view.secrets(&probe, cx).get(at).map(|secret| secret.typed));
+            assert_eq!(typed, Some(true), "`secrets` does not say that secret {at} was typed");
+            self.save(true, true, "was kept though another secret was typed");
+        }
+    }
+
+    /// Hands a request that the screen cannot take over the page of `earlier`. Refused at once, the page and its fill
+    /// stay as they were; refused after a wait, no draft is left in the form, neither its own nor an earlier one.
+    fn refusal(&mut self, request: Rc<AgentRequest>, earlier: &str) {
+        let case = self.case;
+        let fields = case.deciding.iter().map(|each| each.field).take(1).chain([case.plain.0]);
+        let before: Vec<(&str, Option<FieldValue>)> = fields.map(|field| (field, self.holds(field))).collect();
+        let id = request.request_id.clone();
+        self.hand(request);
+        let shown = self.showing();
+        let late = shown == Some((id.clone(), true));
+        let at_once = shown == Some((earlier.to_owned(), false));
+        assert!(late || at_once, "`{id}` was taken: a refused request leaves the page and its fill as they were");
+        for (field, before) in before {
+            let held = self.holds(field);
+            if late {
+                let saved = self.saved(field);
+                let clean = held.is_none() || held == Some("".into()) || held == Some(saved.into());
+                assert!(clean, "`{id}`: after a late refusal `{field}` still holds a value of a draft");
+            } else {
+                assert_eq!(held, before, "`{id}`: a refused draft reached the form");
+            }
+        }
     }
 }
 
@@ -207,19 +265,27 @@ pub fn agent_screen_contract<S: AgentScreen>(view: &Entity<S>, case: &ScreenCase
     assert_eq!(check.holds(first.field), Some(saved.as_str().into()), "an earlier draft is still in the form");
     assert_eq!(check.holds(plain), Some(renamed.into()));
 
-    // A refusal leaves the form as it was, whether the item or a value of the draft is what cannot be taken.
+    check.typed_secrets((first.field, first.role, first.sent));
+
+    // A refusal, for an item that is not there and for a value the form cannot take. First the refused draft says nothing
+    // of the field that an earlier draft moved; then it sets a field before what cannot be taken.
     let moved = (first.field, first.role, first.sent);
-    let mut gone = check.request("gone", &[moved]);
-    Rc::make_mut(&mut gone).target = case.refused.clone();
+    let changed = (plain, AgentFieldRole::None, renamed);
     let untakable = (case.untakable.0, AgentFieldRole::None, case.untakable.1);
-    for request in [gone, check.request("untakable", &[moved, untakable])] {
-        let id = request.request_id.clone();
-        check.hand(request);
-        let shown = check.showing();
-        let refused = shown == Some(("second".to_owned(), false)) || shown == Some((id.clone(), true));
-        assert!(refused, "`{id}` was taken: a refused request leaves the page and its fill as they were");
-        assert_eq!(check.holds(first.field), Some(saved.as_str().into()), "`{id}`: a refused draft reached the form");
-        assert_eq!(check.holds(plain), Some(renamed.into()), "`{id}`: a refused draft reached the form");
+    for (earlier, drafted) in [(moved, changed), (changed, moved)] {
+        for gone in [true, false] {
+            check.lock();
+            check.show("earlier", &[earlier]);
+            let mut draft = vec![drafted];
+            if !gone {
+                draft.push(untakable);
+            }
+            let mut request = check.request(if gone { "gone" } else { "untakable" }, &draft);
+            if gone {
+                Rc::make_mut(&mut request).target = case.refused.clone();
+            }
+            check.refusal(request, "earlier");
+        }
     }
 
     // A save that works drops as well.
@@ -228,3 +294,7 @@ pub fn agent_screen_contract<S: AgentScreen>(view: &Entity<S>, case: &ScreenCase
     check.save(false, true, "was kept by a save that worked");
     check.lock();
 }
+
+#[cfg(test)]
+#[path = "agent_screen_contract_tests.rs"]
+mod tests;

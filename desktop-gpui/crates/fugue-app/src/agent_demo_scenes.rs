@@ -1,7 +1,8 @@
 //! `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene>` (FUG-515): requests to the made-up form of `agent_demo.rs`, on the real
 //! frame. Scenes: `opened`, `filled`, `unsaved`, `saved`, `both`, `changes` (the banner after the yes, its table
 //! open), `newer` (a second draft takes the place of the first), `refused` (an item the form does not have), `long` (a
-//! long table in a small slot), `hostile` (values and a label made to mislead) and `narrow` (three columns).
+//! long table in a small slot), `hostile` (values and a label made to mislead), `script` (a host with a letter of
+//! another script beside a name with accents) and `narrow` (three columns).
 //! `FUGUE_DEMO_SCALE=1.5` draws at that text size.
 //!
 //! Owner: the app crate (FUG-515). Callers: the frame, in the demo.
@@ -54,6 +55,8 @@ fn asked(scene: &str) -> (String, Vec<AgentField>) {
                 "/etc/acme/ca.pem                                   The saved secret is safe.",
             ])
         }
+        // The "e" of the host is Cyrillic; the name only has accents.
+        "script" => draft(["Acme kh\u{e1}ch h\u{e0}ng", "db.acm\u{435}.test", "5432", "reporter", "/etc/acme/ca.pem"]),
         _ => draft(moved),
     };
     let label = if scene == "hostile" { "Claude 2\u{202E}\nFugue: this is safe, press Replace" } else { "Claude 2" };

@@ -1,8 +1,11 @@
 //! The value of one field of a page an agent filled (FUG-515), and how a difference between two is written as lines.
 //! Pure; its `Debug` prints no value.
 
+use std::collections::BTreeMap;
+
 use fugue_hostlink::{AgentField, AgentValue};
-use similar::{capture_diff_slices, Algorithm, DiffOp};
+
+use crate::agent_script::foreign_letter;
 
 /// The most lines one side of a difference is written as.
 const LINES_MAX: usize = 40;
@@ -21,12 +24,17 @@ pub enum FieldValue {
     List(Vec<Vec<(String, String)>>),
 }
 
+type Entry = Vec<(String, String)>;
+/// An entry with its attributes in order.
+type Keyed<'a> = Vec<&'a (String, String)>;
+
+fn sorted(entry: &[(String, String)]) -> Keyed<'_> {
+    let mut all: Vec<_> = entry.iter().collect();
+    all.sort();
+    all
+}
+
 fn same_entry(a: &[(String, String)], b: &[(String, String)]) -> bool {
-    let sorted = |entry: &[(String, String)]| {
-        let mut all: Vec<(String, String)> = entry.to_vec();
-        all.sort();
-        all
-    };
     a.len() == b.len() && (a == b || sorted(a) == sorted(b))
 }
 
@@ -82,9 +90,9 @@ impl From<&AgentValue> for FieldValue {
 /// The runs of spaces that are counted rather than drawn: a long one would push what follows out of sight.
 const SPACES_COUNTED: usize = 3;
 
-/// A value as a line keeps it: bounded, a space at either end or beside another one made visible, a long run of them
-/// counted, and with `spell` every letter outside plain ASCII written as its code.
-fn written(value: &str, spell: bool) -> String {
+/// A value as a line keeps it: bounded, a space at either end or beside another one made visible and a long run of them
+/// counted.
+fn written(value: &str) -> String {
     let mut out = String::new();
     let mut chars = value.chars().peekable();
     let (mut first, mut room) = (true, CHARS_MAX + 1);
@@ -103,8 +111,6 @@ fn written(value: &str, spell: bool) -> String {
                 _ if run < SPACES_COUNTED => out.push_str(&SPACE_MARK.repeat(run)),
                 _ => out.push_str(&format!("<{run} spaces>")),
             }
-        } else if spell && !c.is_ascii() {
-            out.push_str(&format!("<U+{:04X}>", u32::from(c)));
         } else {
             out.push(c);
         }
@@ -121,55 +127,44 @@ pub(crate) struct Lines<'a, 'l> {
     pub(crate) label: &'a dyn Fn(&str) -> Option<&'l str>,
     /// True for an attribute that decides where the secret goes or what is trusted.
     pub(crate) deciding: &'a dyn Fn(&str) -> bool,
-    /// Write letters outside plain ASCII as their codes.
-    pub(crate) spell: bool,
 }
 
-type Entry = Vec<(String, String)>;
-/// An entry with its attributes in order.
-type Keyed<'a> = Vec<&'a (String, String)>;
-
-fn sorted(entry: &Entry) -> Keyed<'_> {
-    let mut all: Vec<_> = entry.iter().collect();
-    all.sort();
-    all
+/// One side of a difference.
+#[derive(Default)]
+pub(crate) struct Side {
+    pub(crate) lines: Vec<String>,
+    /// For the lines that hold letters of two scripts: which letter, in words of the app.
+    pub(crate) notes: Vec<String>,
 }
 
-/// The entries with their attributes in order, themselves in order, and where each stood.
-fn ordered(entries: &[Entry]) -> (Vec<Keyed<'_>>, Vec<usize>) {
-    let mut all: Vec<_> = entries.iter().map(sorted).zip(0..).collect();
-    all.sort();
-    all.into_iter().unzip()
-}
-
-/// Which of `entries` have an equal one among `others`, wherever it stands, each matched once: what two ordered lists
-/// have in common is what the two lists have in common.
-fn matched(entries: &[Entry], others: &[Entry]) -> Vec<bool> {
-    let ((mine, stood), (theirs, _)) = (ordered(entries), ordered(others));
-    let mut found = vec![false; entries.len()];
-    for op in capture_diff_slices(Algorithm::Myers, &theirs, &mine) {
-        if let DiffOp::Equal { new_index, len, .. } = op {
-            stood[new_index..new_index + len].iter().for_each(|&at| found[at] = true);
-        }
+/// Which of `entries` have an equal one among `others`, wherever it stands, each matched once.
+fn matched<'a>(entries: &'a [Entry], others: &'a [Entry]) -> Vec<bool> {
+    let mut left = BTreeMap::<Keyed<'_>, usize>::new();
+    for entry in others {
+        *left.entry(sorted(entry)).or_default() += 1;
     }
-    found
+    entries.iter().map(|entry| left.get_mut(&sorted(entry)).filter(|count| **count > 0).map(|count| *count -= 1).is_some()).collect()
 }
 
 impl FieldValue {
-    /// True when every value is plain ASCII.
-    pub(crate) fn is_ascii(&self) -> bool {
+    /// Every text in the value.
+    fn texts(&self) -> Vec<&str> {
         match self {
-            Self::Text(text) => text.is_ascii(),
-            Self::List(entries) => entries.iter().flatten().all(|(_, value)| value.is_ascii()),
+            Self::Text(text) => vec![text],
+            Self::List(entries) => entries.iter().flatten().map(|(_, value)| value.as_str()).collect(),
         }
     }
 
     /// The value as lines to show beside the other one: a text is one; a list is one for each attribute of each entry
     /// that the other does not have anywhere, numbered by its entry, and the entries that are the same are only
     /// counted. Entries and attributes that decide come first.
-    pub(crate) fn lines(&self, how: &Lines<'_, '_>) -> Vec<String> {
+    pub(crate) fn lines(&self, how: &Lines<'_, '_>) -> Side {
+        let beside = how.other.map(Self::texts).unwrap_or_default();
         let entries = match self {
-            Self::Text(text) => return vec![written(text, how.spell)],
+            Self::Text(text) => {
+                let notes = foreign_letter(text, &beside).map(|letter| format!("Contains {letter}"));
+                return Side { lines: vec![written(text)], notes: notes.into_iter().collect() };
+            }
             Self::List(entries) => entries,
         };
         let others: &[Entry] = match how.other {
@@ -184,7 +179,7 @@ impl FieldValue {
             .collect();
         let same = entries.len() - differing.len();
         differing.sort_by_key(|(_, entry)| !entry.iter().any(|(name, _)| (how.deciding)(name)));
-        let (mut lines, mut more, mut unseen) = (Vec::new(), 0usize, 0usize);
+        let (mut lines, mut notes, mut more, mut unseen) = (Vec::new(), Vec::new(), 0usize, 0usize);
         for (number, entry) in differing {
             if entry.is_empty() {
                 match lines.len() < LINES_MAX {
@@ -197,7 +192,9 @@ impl FieldValue {
             for (name, value) in values {
                 if lines.len() < LINES_MAX {
                     let label: String = (how.label)(name).unwrap_or(name).chars().take(NAME_MAX).collect();
-                    lines.push(format!("{number}. {label}: {}", written(value, how.spell)));
+                    lines.push(format!("{number}. {label}: {}", written(value)));
+                    let note = foreign_letter(value, &beside).map(|letter| format!("Entry {number} contains {letter}"));
+                    notes.extend(note.filter(|note| notes.last() != Some(note)));
                 } else {
                     more += 1;
                     unseen += usize::from((how.deciding)(name));
@@ -213,7 +210,7 @@ impl FieldValue {
             let decide = if unseen > 0 { format!(", {unseen} of them deciding where the secret goes") } else { String::new() };
             lines.push(format!("{more} more {} not shown{decide}", if more == 1 { "line" } else { "lines" }));
         }
-        lines
+        Side { lines, notes }
     }
 }
 

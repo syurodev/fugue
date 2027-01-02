@@ -41,7 +41,7 @@ struct Page {
 
 impl Page {
     fn drops(&self, holds: impl Fn(&str) -> Option<FieldValue>) -> bool {
-        self.fill.moves_secret(holds, |name| self.saved.get(name).cloned())
+        self.fill.drops_secret(false, holds, |name| self.saved.get(name).cloned())
     }
 
     fn changes(&self, holds: impl Fn(&str) -> Option<FieldValue>, rows: usize) -> Changes {
@@ -112,9 +112,9 @@ fn a_new_item_has_no_changes_and_drops_nothing() {
     let new = AgentFill::new(request(None, vec![field("host", Endpoint, "evil")]), false);
     let saved = |_: &str| Some(FieldValue::from("db"));
     assert!(new.filled() && !new.saved_item());
-    assert!(new.changes(as_sent, saved, 10).total == 0 && !new.moves_secret(as_sent, saved));
+    assert!(new.changes(as_sent, saved, 10).total == 0 && !new.drops_secret(false, as_sent, saved));
     let opened = AgentFill::new(request(Some("7"), Vec::new()), false);
-    assert!(!opened.filled() && !opened.saved_item() && !opened.moves_secret(as_sent, |_| None));
+    assert!(!opened.filled() && !opened.saved_item() && !opened.drops_secret(false, as_sent, |_| None));
 }
 
 #[test]
@@ -122,8 +122,9 @@ fn a_place_has_no_changes_and_still_drops_the_secret_by_its_deciding_fields() {
     let place = AgentFill::new(request(Some("7"), vec![field("host", Endpoint, "evil")]), true);
     let saved = |_: &str| Some(FieldValue::from("db"));
     assert!(place.is_at_place() && place.filled() && !place.saved_item());
-    assert!(place.changes(as_sent, saved, 10).total == 0 && place.moves_secret(as_sent, saved));
-    assert!(!place.moves_secret(form(&[("host", "db")]), saved));
+    assert!(place.changes(as_sent, saved, 10).total == 0 && place.moved(as_sent, saved) == ["HOST"]);
+    assert!(!place.drops_secret(false, form(&[("host", "db")]), saved));
+    assert!(!place.drops_secret(true, as_sent, saved), "a new one is typed");
 }
 
 #[test]
@@ -235,14 +236,13 @@ fn a_list_whose_roles_nobody_said_drops_the_secret_and_says_only_that_it_may_mov
 }
 
 #[test]
-fn a_letter_that_looks_like_a_plain_one_is_written_as_its_code_where_it_decides() {
-    let draft = vec![field("host", Endpoint, "db.\u{430}cme.test"), field("name", Plain, "\u{430}cme")];
-    let changes = fill(draft.clone(), &[("host", "db.acme.test"), ("name", "acme")]).changes(as_sent, 10);
-    assert_eq!(changes.rows[0].new, ["db.<U+0430>cme.test"]);
-    assert_eq!(changes.rows[1].new, ["\u{430}cme"], "a name is left as it is spelled");
-    // A saved value with such letters of its own is compared as both are spelled.
-    let changes = fill(draft, &[("host", "db.\u{e9}cme.test"), ("name", "acme")]).changes(as_sent, 10);
+fn a_value_is_written_as_spelled_and_a_letter_of_another_script_is_said_in_words() {
+    let draft = vec![field("host", Endpoint, "db.\u{430}cme.test"), field("name", Plain, "kh\u{e1}ch_h\u{e0}ng")];
+    let changes = fill(draft, &[("host", "db.\u{e9}cme.test"), ("name", "khach_hang")]).changes(as_sent, 10);
     assert_eq!(changes.rows[0].new, ["db.\u{430}cme.test"]);
+    assert_eq!(changes.rows[0].notes, ["Contains the Cyrillic letter \"\u{430}\" (U+0430)"]);
+    assert_eq!(changes.rows[1].new, ["kh\u{e1}ch_h\u{e0}ng"]);
+    assert!(changes.rows[1].notes.is_empty(), "accents are not another script");
 }
 
 #[test]

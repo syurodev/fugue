@@ -213,6 +213,8 @@ fn a_draft_for_a_place_asks_only_for_unsaved_work_and_is_checked_before_it_is_ru
     assert_eq!(words(&mut rig), ["claude filled this in. Check it before you run it."]);
     assert!(bounds(&mut rig, "agent-changes").is_none());
     assert!(bounds(&mut rig, "warning-line").is_some(), "a deciding field at a place drops the secret too");
+    // With no table there, the line names what moved.
+    assert!(said_by_reader(&mut rig).contains("because where it is sent has changed: HOST."));
     assert!(rig.editor.read_with(rig.cx, |editor, cx| editor.drops_secret(false, cx)));
     // Its page is not saved, so the next one asks for that alone.
     rig.arrive(moved("b", false));
@@ -306,4 +308,17 @@ fn the_saved_side_of_the_table_is_read_anew_and_several_secrets_are_said_as_seve
     // Saved as the agent had it: nothing is left to drop.
     on_page(&mut rig, |editor| editor.saved_host = Some("evil.test".into()));
     assert!(bounds(&mut rig, "warning-line").is_none());
+}
+
+#[gpui::test]
+fn a_letter_of_another_script_is_said_under_its_row(cx: &mut TestAppContext) {
+    let mut rig = window(cx);
+    let mut request = moved("a", true);
+    request.draft = vec![field("host", AgentFieldRole::Endpoint, "db.t\u{435}st")];
+    rig.arrive(request);
+    settle(&mut rig);
+    click(&mut rig, "agent-changes");
+    settle(&mut rig);
+    let said = said_by_reader(&mut rig);
+    assert!(said.contains("new db.t\u{435}st. Decides where the secret is sent. Contains the Cyrillic letter"), "{said}");
 }

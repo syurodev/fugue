@@ -45,8 +45,8 @@ fugue-module-vault = { path = "crates/fugue-modules/vault" }
 fugue-module-settings = { path = "crates/fugue-modules/settings" }
 
 gpui = "=0.3.0"
-# Which entries of an agent's list the saved list has too (FUG-515). Already in the tree through the Kit.
-similar = "=2.7.0"
+# Which script a letter belongs to, to name a look-alike (FUG-515). Already in the tree through the Kit.
+unicode-script = "=0.5.9"
 # The tree-sitter grammars colour code in the transcript and the Code slot. Every grammar is a C library
 # added to the build: one more needs the owner's yes, and a row in `ui-kit/src/languages.rs`.
 # Bash and YAML are not taken from the Kit: its releases of the two can stop the process on some texts.

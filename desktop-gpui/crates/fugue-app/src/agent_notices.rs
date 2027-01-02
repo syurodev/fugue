@@ -1,8 +1,8 @@
 //! What the frame draws above the body of a slot about an agent's request (FUG-515), for every module: the question
 //! asked before a draft or an open is shown, and the banner of a page the agent opened or filled. A module writes
 //! nothing for them. The words are `fugue_store`'s, the values are the request's and the form's and are only ever drawn
-//! by the parts of `ui-kit` that write them as one plain line, and the only part of a frame that did not come from this
-//! app is the session label the host made.
+//! by the parts of `ui-kit` that write them as one plain line, and the only parts of a sentence that did not come from
+//! this app are the session label the host made and, at a place, the names of the fields that moved.
 //!
 //! Neither is modal and neither takes the keyboard. Both fold in and out (`ui_kit::fold`); what is leaving takes no
 //! press and no key. A question's buttons are those of its request and its reason: a press that began on another
@@ -17,8 +17,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use fugue_store::{
-    banner_words, newer_words, question_words, yes_label, AgentFill, AgentRequest, AskReason, FieldChange, FieldValue, Slot, SlotKind,
-    ENDPOINT_MARK, MAY_MOVE_MARK, MOVE_GUARD, TRUST_ANCHOR_MARK,
+    banner_words, newer_words, question_words, secret_words, yes_label, AgentFill, AgentRequest, AskReason, FieldChange, FieldValue, Slot,
+    SlotKind, ENDPOINT_MARK, MAY_MOVE_MARK, MOVE_GUARD, TRUST_ANCHOR_MARK,
 };
 use gpui::accesskit::Role;
 use gpui::prelude::*;
@@ -34,6 +34,8 @@ use crate::slot::HEADER_H;
 
 /// The host cuts a session label at this many characters; a longer one is cut here too.
 const WHO_MAX: usize = 40;
+/// The most a field's name takes in a sentence.
+const NAME_MAX: usize = 40;
 /// The most rows a table is given.
 const ROWS_MAX: usize = 64;
 /// A slot narrower than this stacks the old value over the new one.
@@ -66,8 +68,8 @@ pub(crate) struct Shown {
     /// How many fields would change; the rows of a banner whose table is closed are not made.
     pub(crate) total: usize,
     pub(crate) rows: Rc<[ChangeRow]>,
-    /// How many stored secrets saving would drop.
-    pub(crate) secrets: usize,
+    /// That saving drops a stored secret.
+    pub(crate) secret: Option<SharedString>,
     /// What the yes button of a question says; `None` for a banner.
     pub(crate) yes: Option<&'static str>,
 }
@@ -118,9 +120,17 @@ fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
         if change.endpoint {
             emphasis.push(if change.unsure { MAY_MOVE_MARK } else { ENDPOINT_MARK }.into());
         }
+        emphasis.extend(change.notes.into_iter().map(SharedString::from));
         ChangeRow { label: change.label.into(), old: change.old, new: change.new, emphasis }
     });
     rows.collect()
+}
+
+/// What is said of the `stored` secrets that saving would drop where the fields `moved` have moved. A place has no
+/// table, so its line names them.
+fn secret_line_words(fill: &AgentFill, moved: &[&str], stored: usize) -> Option<SharedString> {
+    let named = moved.iter().filter(|_| fill.is_at_place()).map(|name| one_line(name, NAME_MAX).0.into_owned());
+    secret_words(if moved.is_empty() { 0 } else { stored }, &named.collect::<Vec<_>>()).map(SharedString::from)
 }
 
 /// The question about `request`: nothing of it is in the form yet, so the values are the agent's as sent, and what the
@@ -131,7 +141,7 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
     let saved = |field: &str| (screen.saved)(request, field, cx);
     let changes = fill.changes(sent, saved, ROWS_MAX);
     let stored = (screen.secrets)(request, cx).iter().filter(|secret| secret.stored).count();
-    let secrets = if fill.moves_secret(sent, saved) { stored } else { 0 };
+    let secret = secret_line_words(&fill, &fill.moved(sent, saved), stored);
     Shown {
         request_id: request.request_id.clone(),
         reason,
@@ -139,7 +149,7 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
         newer: newer.then(|| newer_words(&who(request)).into()),
         total: changes.total,
         rows: change_rows(changes.rows),
-        secrets,
+        secret,
         yes: Some(yes_label(fill.filled())),
     }
 }
@@ -148,9 +158,10 @@ fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newe
 fn banner(screen: &Screen, fill: &AgentFill, newer: bool, open: bool, cx: &Context<AppFrame>) -> Shown {
     let request = fill.request();
     let holds = |field: &str| (screen.holds)(field, cx);
-    let changes = fill.changes(holds, |field| (screen.saved)(request, field, cx), if open { ROWS_MAX } else { 0 });
+    let saved = |field: &str| (screen.saved)(request, field, cx);
+    let changes = fill.changes(holds, saved, if open { ROWS_MAX } else { 0 });
     let untyped = (screen.secrets)(request, cx).iter().filter(|secret| secret.stored && !secret.typed).count();
-    let secrets = if (screen.drops)(false, cx) { untyped } else { 0 };
+    let secret = secret_line_words(fill, &fill.moved(holds, saved), untyped);
     Shown {
         request_id: request.request_id.clone(),
         reason: AskReason::default(),
@@ -158,7 +169,7 @@ fn banner(screen: &Screen, fill: &AgentFill, newer: bool, open: bool, cx: &Conte
         newer: newer.then(|| newer_words(&who(request)).into()),
         total: changes.total,
         rows: change_rows(changes.rows),
-        secrets,
+        secret,
         yes: None,
     }
 }

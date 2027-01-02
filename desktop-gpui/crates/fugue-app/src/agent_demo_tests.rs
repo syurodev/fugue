@@ -66,6 +66,7 @@ scene!(saved, "saved", ["Let Claude 2 change this saved item?"]);
 scene!(both, "both", ["Replace your unsaved changes and let Claude 2 change this saved item?"]);
 scene!(long, "long", ["Let Claude 2 change this saved item?"]);
 scene!(narrow, "narrow", ["Let Claude 2 change this saved item?"]);
+scene!(script, "script", ["Let Claude 2 change this saved item?"]);
 
 #[gpui::test]
 fn the_hostile_label_stays_one_short_line(cx: &mut TestAppContext) {
@@ -164,6 +165,12 @@ fn the_form_keeps_the_contract_of_a_screen(cx: &mut TestAppContext) {
         edit: typed,
         save: DemoForm::save,
         settle: |cx| cx.run_until_parked(),
+        resave: |form, name, value, _, cx| {
+            let at = FIELDS.iter().position(|field| field.0 == name).unwrap();
+            form.saved[at] = value.to_owned();
+            cx.notify();
+        },
+        type_secret: |form, at, window, cx| form.secrets[at].clone().update(cx, |state, cx| state.replace_all("new-secret", window, cx)),
     };
     agent_screen_contract(&form, &case, rig.cx);
 }

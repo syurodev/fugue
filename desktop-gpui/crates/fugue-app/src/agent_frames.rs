@@ -4,7 +4,7 @@
 //!
 //! Purpose: draw. Owner: the app crate (FUG-515). Callers: `agent_notices.rs`.
 
-use fugue_store::{SlotKind, KEEP_MINE, SECRETS_DROPPED, SECRET_DROPPED};
+use fugue_store::{SlotKind, KEEP_MINE};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{div, App, Context, ElementId, Pixels, SharedString, Stateful};
@@ -26,12 +26,7 @@ fn own(name: &str, shown: &Shown) -> ElementId {
 
 /// That saving drops a stored secret, or several.
 fn secret_line(shown: &Shown, cx: &App) -> Option<impl IntoElement> {
-    let words = match shown.secrets {
-        0 => return None,
-        1 => SECRET_DROPPED,
-        _ => SECRETS_DROPPED,
-    };
-    Some(warning_line(own("agent-secret", shown), words, cx))
+    Some(warning_line(own("agent-secret", shown), shown.secret.clone()?, cx))
 }
 
 /// The line that says a newer draft took the place of another.
@@ -97,7 +92,7 @@ pub(crate) fn banner_frame(
             })
             .ok();
     });
-    if shown.secrets == 0 && shown.total == 0 && shown.newer.is_none() {
+    if shown.secret.is_none() && shown.total == 0 && shown.newer.is_none() {
         return banner;
     }
     let control = (shown.total > 0).then(|| {

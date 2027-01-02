@@ -8,7 +8,7 @@
 //! fn show(&mut self, fill: AgentFill, window, cx) {
 //!     if !self.can_take(fill.request()) { return; }          // check everything before setting anything
 //!     self.reset_to_saved(&fill.request().target, window, cx); // or empty it: never over an earlier draft
-//!     self.put(&fill.request().draft, window, cx);
+//!     self.put(&fill.request().draft, window, cx);             // a read to wait for comes after the reset, never before
 //!     self.fill = Some(fill);                                  // until a save has succeeded
 //!     cx.notify();
 //! }
@@ -17,7 +17,7 @@
 //! // drawing it:
 //! FormField::new("Host", input).filled_by_agent(self.fill.as_ref().is_some_and(|f| f.is_agents("host")))
 //! // on Save, Test, Connect (all that send a stored secret with the form's values), for each secret:
-//! let drop = self.drops_secret(typed_a_new_one, cx);           // `AgentScreen`'s
+//! let drop = self.drops_secret(typed_a_new_one, cx);           // `AgentScreen`'s; a child form asks `AgentFill`'s
 //! ```
 //!
 //! Owner: the store crate. Callers: `fugue-app` and the modules' screens.
@@ -41,6 +41,8 @@ pub struct FieldChange {
     pub unsure: bool,
     /// It decides what is trusted there.
     pub trust_anchor: bool,
+    /// What cannot be seen in `new`, in words of the app: a letter of another script.
+    pub notes: Vec<String>,
 }
 
 /// What saving would change of a saved item.
@@ -99,19 +101,38 @@ impl Filled {
         self.endpoint || self.trust_anchor || self.unsure()
     }
 
+    /// What the field is called on the page.
+    fn title(&self) -> &str {
+        if self.label.is_empty() {
+            &self.name
+        } else {
+            &self.label
+        }
+    }
+
+    /// The value now and the saved one, where the two differ. A form that holds nothing yet counts as the agent sent.
+    fn differs(
+        &self,
+        holds: &impl Fn(&str) -> Option<FieldValue>,
+        saved: &impl Fn(&str) -> Option<FieldValue>,
+    ) -> Option<(FieldValue, Option<FieldValue>)> {
+        let (now, before) = (holds(&self.name).unwrap_or_else(|| self.theirs.clone()), saved(&self.name));
+        (before.as_ref() != Some(&now)).then_some((now, before))
+    }
+
     /// The row of this field, where `now` is not the saved value.
     fn change(&self, now: &FieldValue, saved: Option<&FieldValue>) -> FieldChange {
         let label = |name: &str| self.attributes.iter().find(|(attribute, _)| attribute == name).map(|(_, label)| label.as_str());
         let deciding = |name: &str| self.deciding.iter().any(|attribute| attribute == name);
-        // Letters that look like plain ones are written as their codes where the saved value has only plain ones.
-        let spell = self.decides() && saved.is_some_and(FieldValue::is_ascii) && !now.is_ascii();
+        let new = now.lines(&Lines { other: saved, label: &label, deciding: &deciding });
         FieldChange {
-            label: if self.label.is_empty() { self.name.clone() } else { self.label.clone() },
-            old: saved.map(|saved| saved.lines(&Lines { other: Some(now), label: &label, deciding: &deciding, spell: false })),
-            new: now.lines(&Lines { other: saved, label: &label, deciding: &deciding, spell }),
+            label: self.title().to_owned(),
+            old: saved.map(|saved| saved.lines(&Lines { other: Some(now), label: &label, deciding: &deciding }).lines),
+            new: new.lines,
             endpoint: self.endpoint || self.unsure(),
             unsure: self.unsure(),
             trust_anchor: self.trust_anchor,
+            notes: new.notes,
         }
     }
 }
@@ -162,7 +183,8 @@ impl AgentFill {
     }
 
     /// The request turned out, after `show`, to be one the screen cannot take (the item is gone when it was read).
-    /// Leave nothing of it in the form, notify, and keep giving the fill from `showing`: the frame then tells the user.
+    /// Leave nothing of it in the form, notify, and keep giving the fill from `showing` until the page shows something
+    /// else (another request, the user's own move, a lock): the frame tells the user once.
     pub fn refuse(&mut self) {
         self.refused = true;
     }
@@ -210,28 +232,36 @@ impl AgentFill {
         if !self.saved_item() {
             return Changes::default();
         }
-        let mut differing: Vec<(&Filled, FieldValue, Option<FieldValue>)> = self
-            .fields
-            .iter()
-            .filter_map(|field| {
-                let (now, before) = (holds(&field.name).unwrap_or_else(|| field.theirs.clone()), saved(&field.name));
-                (before.as_ref() != Some(&now)).then_some((field, now, before))
-            })
-            .collect();
+        let mut differing: Vec<(&Filled, FieldValue, Option<FieldValue>)> =
+            self.fields.iter().filter_map(|field| field.differs(&holds, &saved).map(|(now, before)| (field, now, before))).collect();
         differing.sort_by_key(|(field, ..)| (!field.trust_anchor, !field.decides()));
         let total = differing.len();
         let rows = differing.into_iter().take(rows).map(|(field, now, before)| field.change(&now, before.as_ref()));
         Changes { total, rows: rows.collect() }
     }
 
-    /// The secret rule: a field that decides differs from the saved value. It holds for a place too. A module asks
-    /// `AgentScreen::drops_secret`; the frame asks this before a draft is in any form.
-    pub fn moves_secret(&self, holds: impl Fn(&str) -> Option<FieldValue>, saved: impl Fn(&str) -> Option<FieldValue>) -> bool {
-        !self.request.target.is_empty()
-            && self.fields.iter().filter(|field| field.decides()).any(|field| {
-                let now = holds(&field.name).unwrap_or_else(|| field.theirs.clone());
-                saved(&field.name) != Some(now)
-            })
+    /// The names, as the page calls them, of the fields that decide and differ from the saved value now, whoever typed
+    /// them last. A saved value that is not known differs. It holds for a place too.
+    pub fn moved(&self, holds: impl Fn(&str) -> Option<FieldValue>, saved: impl Fn(&str) -> Option<FieldValue>) -> Vec<&str> {
+        if self.request.target.is_empty() {
+            return Vec::new();
+        }
+        let differs = |field: &&Filled| field.decides() && field.differs(&holds, &saved).is_some();
+        self.fields.iter().filter(differs).map(Filled::title).collect()
+    }
+
+    /// The secret rule: a stored secret goes when a field that decides has moved and no new one is `typed` for it.
+    /// `holds` and `saved` are as for `changes`. A form that is the registered view asks
+    /// `AgentScreen::drops_secret`; one that is a child of it asks here, with its own values. Before a draft is in a
+    /// form, the question compares the value as the agent sent it (its spaces and letter case too), so it may say a
+    /// secret goes that a save then keeps.
+    pub fn drops_secret(
+        &self,
+        typed: bool,
+        holds: impl Fn(&str) -> Option<FieldValue>,
+        saved: impl Fn(&str) -> Option<FieldValue>,
+    ) -> bool {
+        !typed && !self.moved(holds, saved).is_empty()
     }
 }
 

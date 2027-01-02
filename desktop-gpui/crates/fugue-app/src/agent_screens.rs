@@ -8,7 +8,8 @@
 //! 2. In the form, draw the mark beside every field the agent filled (`ui_kit::FormField::filled_by_agent` or
 //!    `ui_kit::agent_marker`, while `AgentFill::is_agents`), call `AgentFill::edited` when the user changes a value,
 //!    and under a secret field draw `ui_kit::secret_note` with the place by the values the form holds now.
-//! 3. On Save, Test and Connect, drop each stored secret that `AgentScreen::drops_secret` says.
+//! 3. On Save, Test and Connect, drop each stored secret that `AgentScreen::drops_secret` says; a form that is a child
+//!    of the registered view asks `AgentFill::drops_secret` instead.
 //! 4. Add one line to `table` below: `screen(&frame.<that view>)`.
 //! 5. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 //!    It is held to the same: with `read` false it reads nothing that reaches another machine.
@@ -49,7 +50,6 @@ type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<FieldValue>>;
 type Holds = Box<dyn Fn(&str, &App) -> Option<FieldValue>>;
 type Secrets = Box<dyn Fn(&AgentRequest, &App) -> Vec<SecretState>>;
 type Place = Box<dyn Fn(&AgentRequest, &App) -> bool>;
-type Drops = Box<dyn Fn(bool, &App) -> bool>;
 /// Hands the fill of the page the view holds, if it holds one, to the caller.
 type Showing = Box<dyn Fn(&App, &mut dyn FnMut(&AgentFill))>;
 type Follow = Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>;
@@ -65,8 +65,6 @@ pub(crate) struct Screen {
     pub(crate) holds: Holds,
     pub(crate) secrets: Secrets,
     pub(crate) place: Place,
-    /// `AgentScreen::drops_secret`, for the page the view holds.
-    pub(crate) drops: Drops,
     pub(crate) showing: Showing,
     lock: Lock,
     /// Calls `forget_unshown` when the view notifies.
@@ -76,7 +74,7 @@ pub(crate) struct Screen {
 pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
     let (shown, held, asked, locked) = (view.clone(), view.clone(), view.clone(), view.clone());
     let (showing, followed) = (view.clone(), view.clone());
-    let (holding, secret, placed, dropping) = (view.clone(), view.clone(), view.clone(), view.clone());
+    let (holding, secret, placed) = (view.clone(), view.clone(), view.clone());
     Rc::new(Screen {
         ids: S::IDS,
         kind: S::SLOT,
@@ -86,7 +84,6 @@ pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
         holds: Box::new(move |field, cx| holding.read(cx).holds(field, cx)),
         secrets: Box::new(move |request, cx| secret.read(cx).secrets(request, cx)),
         place: Box::new(move |request, cx| placed.read(cx).target_is_place(request, cx)),
-        drops: Box::new(move |typed, cx| dropping.read(cx).drops_secret(typed, cx)),
         showing: Box::new(move |cx, take| {
             if let Some(fill) = showing.read(cx).showing(cx) {
                 take(fill)

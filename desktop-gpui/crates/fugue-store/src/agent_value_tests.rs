@@ -9,7 +9,7 @@ fn list(entries: &[&[(&str, &str)]]) -> FieldValue {
 
 fn lines(value: &FieldValue, other: Option<&FieldValue>) -> Vec<String> {
     let label = |name: &str| (name == "host").then_some("Host");
-    value.lines(&Lines { other, label: &label, deciding: &|name| name == "host", spell: false })
+    value.lines(&Lines { other, label: &label, deciding: &|name| name == "host" }).lines
 }
 
 #[test]
@@ -72,4 +72,14 @@ fn a_long_value_and_a_long_list_are_bounded_before_they_are_written() {
     let long = lines(&list(&[entry; 100]), None);
     assert_eq!(long.len(), LINES_MAX + 1);
     assert_eq!(long[LINES_MAX], "160 more lines not shown");
+}
+
+#[test]
+fn a_letter_of_another_script_in_a_list_is_named_by_its_entry() {
+    let value = list(&[&[("host", "a")], &[("host", "db.\u{440}roxy"), ("note", "\u{440}roxy")]]);
+    let old = list(&[&[("host", "a")]]);
+    let side = value.lines(&Lines { other: Some(&old), label: &|_| None, deciding: &|name| name == "host" });
+    assert_eq!(side.lines, ["1 entry unchanged", "2. host: db.\u{440}roxy", "2. note: \u{440}roxy"]);
+    // Said once for an entry, not once for each of its values.
+    assert_eq!(side.notes, ["Entry 2 contains the Cyrillic letter \"\u{440}\" (U+0440)"]);
 }
