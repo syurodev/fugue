@@ -22,6 +22,19 @@ impl Database {
     /// Opens a dedicated PostgreSQL session with its own `TunnelForward`, outside the pool's 4.
     /// Holds a pool `Lease` for its whole life.
     pub async fn open_session(self: &Arc<Self>, conn_id: &str, workspace_id: &str, database: &str) -> Result<SessionInfo, Error> {
+        self.open_session_owned(conn_id, workspace_id, database, "").await
+    }
+
+    /// Opens a dedicated PostgreSQL session bound to `owner` (the host connection id).
+    /// When `owner` closes via [`Database::connection_closed`], the session is orphaned for
+    /// [`crate::SESSION_ORPHAN_GRACE`] before closing (FUG-313).
+    pub async fn open_session_owned(
+        self: &Arc<Self>,
+        conn_id: &str,
+        workspace_id: &str,
+        database: &str,
+        owner: &str,
+    ) -> Result<SessionInfo, Error> {
         self.require_open()?;
         let epoch = self.require_unlocked()?;
         let (conn, _) = self.load(conn_id, workspace_id).await?;
@@ -32,7 +45,7 @@ impl Database {
             return Err(session_unimplemented("sessions on another database are not yet implemented"));
         }
 
-        let reservation = self.sessions.reserve(conn_id)?;
+        let reservation = self.sessions.reserve(conn_id, owner)?;
         let open_cancel = reservation.cancel.clone();
 
         let lease = tokio::select! {
@@ -44,7 +57,7 @@ impl Database {
         if !database.is_empty() && database != spec.conn.settings.database {
             return Err(session_unimplemented("sessions on another database are not yet implemented"));
         }
-        let (stream, state, forward) = match db_conn.raw {
+        let (mut stream, state, forward) = match db_conn.raw {
             RawConn::Postgres { stream, state } => (stream, state, db_conn.forward),
             RawConn::MySql { .. } => {
                 return Err(session_unimplemented("MySQL sessions are not yet implemented"));
@@ -53,6 +66,7 @@ impl Database {
 
         // Re-check vault epoch and lease before registering the session (Rule 2).
         if open_cancel.is_cancelled() || lease.handle().is_cancelled() || self.parts.vault.with_unlocked(&epoch, || Ok(())).is_err() {
+            crate::pg::terminate_conn(&mut stream).await;
             return Err(locked_or_closed(&self.parts.vault, &epoch));
         }
 
@@ -61,6 +75,7 @@ impl Database {
         let cells = Arc::new(Mutex::new(CellStore::new(Arc::clone(&self.sessions.cell_budget))));
         let tx_state = TxAtomic::new(state.tx_status);
         let session_cancel = CancellationToken::new();
+        let owner_cancel = session_cancel.child_token();
         let handle = SessionHandle {
             conn_id: conn_id.to_owned(),
             workspace_id: workspace_id.to_owned(),
@@ -69,11 +84,13 @@ impl Database {
             cells: Arc::clone(&cells),
             tx_state: Arc::clone(&tx_state),
             session_cancel: session_cancel.clone(),
+            owner_cancel,
         };
         // Hold a tracker token across commit_open and spawn so Database::close cannot return before
         // the actor task exists.
         let spawn_token = self.sessions.tasks.token();
-        if !self.sessions.commit_open(reservation, session_id.clone(), handle) {
+        if !self.sessions.commit_open(reservation, session_id.clone(), handle, owner) {
+            crate::pg::terminate_conn(&mut stream).await;
             return Err(locked_or_closed(&self.parts.vault, &epoch));
         }
 
@@ -96,11 +113,38 @@ impl Database {
         Ok(SessionInfo { session_id, connection_id: conn_id.to_owned() })
     }
 
+    /// Reclaims an orphaned session for `owner` when it matches `workspace_id` and its connection
+    /// is still visible. While the current owner is connected, ownership does not change (FUG-313).
+    pub async fn reclaim_session(&self, session_id: &str, workspace_id: &str, owner: &str) {
+        if owner.is_empty() || self.require_unlocked().is_err() {
+            return;
+        }
+        let Some(handle) = self.sessions.get_live(session_id, self.parts.clock.now()) else { return };
+        if handle.workspace_id != workspace_id {
+            return;
+        }
+        if self.check_session_conn_visible(&handle.conn_id, workspace_id).await.is_err() {
+            return;
+        }
+        let _ = self.sessions.reclaim(session_id, workspace_id, owner, self.parts.clock.now());
+    }
+
+    /// Handles a closed host connection without blocking: drops its export grants, cancels its
+    /// opening sessions, interrupts running statements/counts/exports, and starts the orphan grace
+    /// countdown for its live sessions (FUG-313).
+    pub fn connection_closed(&self, owner: &str) {
+        if owner.is_empty() {
+            return;
+        }
+        self.grants.remove_owner(owner);
+        self.sessions.on_owner_closed(owner, self.parts.clock.now());
+    }
+
     /// Closes a session and waits for its task to send `CancelRequest` (if running) and exit.
     /// Closing an unknown session (or another workspace's session) succeeds (Rule 1).
     pub async fn close_session(&self, session_id: &str, workspace_id: &str) -> Result<(), Error> {
         let _epoch = self.require_unlocked()?;
-        let Some(handle) = self.sessions.get(session_id) else { return Ok(()) };
+        let Some(handle) = self.sessions.get_live(session_id, self.parts.clock.now()) else { return Ok(()) };
         if handle.workspace_id != workspace_id {
             return Ok(());
         }
@@ -220,7 +264,7 @@ impl Database {
     }
 
     pub(crate) async fn resolve_session(&self, session_id: &str, workspace_id: &str) -> Result<(SessionHandle, Connection), Error> {
-        let handle = self.sessions.get(session_id).ok_or_else(session_not_found)?;
+        let handle = self.sessions.get_live(session_id, self.parts.clock.now()).ok_or_else(session_not_found)?;
         if handle.workspace_id != workspace_id {
             return Err(session_not_found());
         }

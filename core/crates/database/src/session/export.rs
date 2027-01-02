@@ -260,6 +260,7 @@ impl Database {
         if input.sql.len() > MAX_SQL_BYTES {
             return Err(Error::new(Code::DatabaseSQLTooLarge, "the SQL is too large"));
         }
+        self.reclaim_session(&input.session_id, &input.workspace_id, &input.owner).await;
         let (handle, conn) = self.resolve_session(&input.session_id, &input.workspace_id).await?;
         if conn.engine != Engine::Postgres {
             return Err(session_unimplemented("MySQL export is not yet implemented"));

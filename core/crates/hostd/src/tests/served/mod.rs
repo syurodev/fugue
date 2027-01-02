@@ -92,6 +92,7 @@ pub(super) struct Setup {
 pub(super) struct Host {
     dir: PathBuf,
     pub(super) core: Arc<Core>,
+    pub(super) clock: Arc<FakeClock>,
     socket: PathBuf,
     /// Every method the host under test routes.
     procedures: Vec<String>,
@@ -168,7 +169,8 @@ impl Host {
                 .unwrap();
         }
         // Stands still, so that a backoff does not pass while a test looks at it.
-        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_793_613_600)));
+        let fake_clock = Arc::new(FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_793_613_600)));
+        let clock: Arc<dyn Clock> = Arc::clone(&fake_clock) as Arc<dyn Clock>;
         let keyring = SqlKeyringStore::new(Arc::clone(&store));
         let vault_of_host =
             setup.vault.unwrap_or_else(|| Vault::new(keyring, &Sequence::new("vault"), Arc::new(OsRandom), Arc::clone(&clock)).unwrap());
@@ -242,8 +244,15 @@ impl Host {
         let memory = memory::open(&store, Arc::clone(&workspaces), &hub, &logger).await.unwrap();
         let ssh = ssh::Ports::host(&store, &vault_of_host, &hub, &logger, transcripts.mask(), &env);
         let ssh = ssh::open(ssh::Ports { clock: Arc::clone(&clock), ids: Arc::new(Sequence::new("ssh")), ..ssh }).unwrap();
-        let database =
-            crate::services::database::open(&store, &vault_of_host, &logger, transcripts.mask(), Arc::clone(&ssh), dir.join("home"));
+        let database = crate::services::database::open(
+            &store,
+            &vault_of_host,
+            &logger,
+            transcripts.mask(),
+            Arc::clone(&ssh),
+            dir.join("home"),
+            Arc::clone(&clock),
+        );
         let app_state = appstate::AppState::open(Arc::clone(&store), Arc::clone(&hub), Arc::clone(&clock)).unwrap();
         let core = Arc::new(Core {
             state: Arc::clone(&state),
@@ -270,9 +279,9 @@ impl Host {
         let socket = dir.join("data/host.sock");
         let config = UnixServerBuilder::new().socket_path(&socket).drain_timeout(Duration::from_millis(100)).build().unwrap();
         let bound = BoundUnixServer::bind(config).unwrap();
-        let hooks = Arc::new(HostHooks::new(state, logger));
+        let hooks = HostHooks::for_core(&core);
         let server = tokio::spawn(async move { bound.serve(router, shutdown_seen, hooks).await.unwrap() });
-        Self { dir, core, socket, procedures, shutdown, server: Some(server), work_items }
+        Self { dir, core, clock: fake_clock, socket, procedures, shutdown, server: Some(server), work_items }
     }
 
     pub(super) fn path(&self, relative: &str) -> PathBuf {

@@ -2586,6 +2586,13 @@ Stricter than the Go host, or different:
 - A damaged record is listed with `prod_like` true. The contract has no field that marks it as damaged.
 - The expiry timer counts monotonic time, which stands still while the machine sleeps, so a secret nobody
   asks for may be held longer by as much. Every access compares the wall clock: none is given out late.
+- Each PostgreSQL user session belongs to the host connection that called `OpenSession` (FUG-313). When that
+  connection closes, the host drops its export grants, cancels any `OpenSession` still in flight, stops any
+  running statement, count or export immediately, and orphans the session for 30 seconds (`SESSION_ORPHAN_GRACE`).
+  During the grace period a leased app connection with the same session id and workspace reclaims it; calls from
+  another connection while the owner is connected do not change ownership. When the grace period ends, the
+  session is closed as `CloseSession` does so the server rolls back, and later calls get
+  `database.session_not_found`. The Go host never closed these sessions.
 
 
 ## `internal/sshconn` and the SSH part of `internal/app` to `core/crates/hostd` (FUG-671)

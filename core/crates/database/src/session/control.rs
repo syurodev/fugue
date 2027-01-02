@@ -109,6 +109,9 @@ impl<'a> RunControl<'a> {
                     self.canceled = true;
                     let _ = reply.send(Ok(true));
                 }
+                SessionCmd::Orphan => {
+                    self.canceled = true;
+                }
                 SessionCmd::Close { ack } => {
                     if let Some(ack) = ack {
                         actor.close_acks.push(ack);
@@ -161,6 +164,7 @@ fn handle_running_cmd(
             let _ = reply.send(Ok(true));
             true
         }
+        Some(SessionCmd::Orphan) => true,
         Some(SessionCmd::Close { ack }) => {
             if let Some(ack) = ack {
                 close_acks.push(ack);

@@ -69,7 +69,7 @@ fn send_departed(f: &Fixture, sid: &str, query_id: &str, page_rows: usize) -> on
     caller_cancel.cancel();
     let (reply, rx) = oneshot::channel();
     let cmd = SessionCmd::FetchPage { query_id: query_id.to_owned(), page_rows, caller_cancel, reply };
-    assert!(f.db.sessions.get(sid).unwrap().tx.send(cmd).is_ok());
+    assert!(f.db.sessions.get_live(sid, f.clock_now()).unwrap().tx.send(cmd).is_ok());
     rx
 }
 
@@ -106,7 +106,7 @@ async fn cancel_query_still_cancels_a_departed_fetch_page_in_tx() {
     // Both commands are queued before the actor runs again.
     let page = send_departed(&f, &sid, &out.query_id, 5);
     let (reply, canceled) = oneshot::channel();
-    assert!(f.db.sessions.get(&sid).unwrap().tx.send(SessionCmd::CancelQuery { reply }).is_ok());
+    assert!(f.db.sessions.get_live(&sid, f.clock_now()).unwrap().tx.send(SessionCmd::CancelQuery { reply }).is_ok());
     assert!(canceled.await.unwrap().unwrap());
     assert_eq!(page.await.unwrap().unwrap().error.unwrap().error_code, Code::Canceled);
     f.db.close().await;

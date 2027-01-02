@@ -313,6 +313,8 @@ mod export;
 mod list_databases;
 #[path = "database_rpc_mysql.rs"]
 mod mysql;
+#[path = "database_rpc_owner.rs"]
+mod owner;
 #[path = "database_rpc_paging.rs"]
 mod paging;
 #[path = "database_rpc_session.rs"]

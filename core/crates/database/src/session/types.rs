@@ -16,6 +16,10 @@ pub const MAX_SESSIONS_PER_CONNECTION: usize = 16;
 pub const SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// Poll interval for the idle deadline so an injected `FakeClock` can trigger expiry.
 pub(crate) const SESSION_IDLE_POLL: Duration = Duration::from_secs(10);
+/// Grace period a disconnected session stays orphaned before closing (FUG-313).
+pub const SESSION_ORPHAN_GRACE: Duration = Duration::from_secs(30);
+/// Poll interval for the orphan grace deadline so an injected `FakeClock` triggers expiry promptly.
+pub(crate) const SESSION_ORPHAN_POLL: Duration = Duration::from_millis(50);
 /// Maximum SQL size accepted by `RunQuery` (1 MiB, Rule 10).
 pub const MAX_SQL_BYTES: usize = 1 << 20;
 /// Maximum number of statements accepted by `RunQuery` (Rule 10).

@@ -90,6 +90,15 @@ pub(super) async fn close_cursor(actor: &mut SessionActor, password: &[u8], mut 
                         };
                         let _ = reply.send(Ok(canceled));
                     }
+                    Some(SessionCmd::Orphan) => match &mut close_for {
+                        CloseFor::IdleExpiry => {
+                            cancel_held_runs(&actor.held);
+                        }
+                        CloseFor::Run(canceled) => {
+                            **canceled = true;
+                        }
+                        CloseFor::TxEnd => {}
+                    },
                     Some(cmd) if matches!(close_for, CloseFor::IdleExpiry) => {
                         actor.held.push_back(cmd);
                         #[cfg(test)]

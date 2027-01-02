@@ -16,8 +16,8 @@ use fugue_rpc::{ConnectionId, ErrorCode, RpcError, RpcResult};
 use super::{query_wire, refused, wire};
 use crate::errors::{refusal, rpc_error};
 
-pub(super) async fn open_session(db: Arc<Database>, req: pb::OpenSessionRequest) -> RpcResult<pb::OpenSessionResponse> {
-    let info = db.open_session(&req.connection_id, &req.workspace_id, &req.database).await.map_err(|err| {
+pub(super) async fn open_session(db: Arc<Database>, conn: ConnectionId, req: pb::OpenSessionRequest) -> RpcResult<pb::OpenSessionResponse> {
+    let info = db.open_session_owned(&req.connection_id, &req.workspace_id, &req.database, &conn.0.to_string()).await.map_err(|err| {
         if is_session_unimplemented(&err) {
             RpcError::new(ErrorCode::Unimplemented, err.message())
         } else {
@@ -32,7 +32,8 @@ pub(super) async fn close_session(db: Arc<Database>, req: pb::CloseSessionReques
     Ok(pb::CloseSessionResponse::default())
 }
 
-pub(super) async fn run_query(db: Arc<Database>, req: pb::RunQueryRequest) -> RpcResult<pb::RunQueryResponse> {
+pub(super) async fn run_query(db: Arc<Database>, conn: ConnectionId, req: pb::RunQueryRequest) -> RpcResult<pb::RunQueryResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let input = RunInput {
         session_id: req.session_id,
         workspace_id: req.workspace_id,
@@ -54,13 +55,15 @@ pub(super) async fn run_query(db: Arc<Database>, req: pb::RunQueryRequest) -> Rp
     }
 }
 
-pub(super) async fn fetch_page(db: Arc<Database>, req: pb::FetchPageRequest) -> RpcResult<pb::FetchPageResponse> {
+pub(super) async fn fetch_page(db: Arc<Database>, conn: ConnectionId, req: pb::FetchPageRequest) -> RpcResult<pb::FetchPageResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let page_rows = usize::try_from(req.page_rows).unwrap_or(usize::MAX);
     let result = db.fetch_page(&req.session_id, &req.workspace_id, &req.query_id, page_rows).await.map_err(refused("fetch query page"))?;
     Ok(query_wire::fetch_page_output(result))
 }
 
-pub(super) async fn fetch_cell(db: Arc<Database>, req: pb::FetchCellRequest) -> RpcResult<pb::FetchCellResponse> {
+pub(super) async fn fetch_cell(db: Arc<Database>, conn: ConnectionId, req: pb::FetchCellRequest) -> RpcResult<pb::FetchCellResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let cell = db
         .fetch_cell(&req.session_id, &req.workspace_id, &req.query_id, req.result_index, req.row, req.column)
         .await
@@ -68,22 +71,30 @@ pub(super) async fn fetch_cell(db: Arc<Database>, req: pb::FetchCellRequest) -> 
     Ok(query_wire::fetch_cell_output(cell))
 }
 
-pub(super) async fn cancel_query(db: Arc<Database>, req: pb::CancelQueryRequest) -> RpcResult<pb::CancelQueryResponse> {
+pub(super) async fn cancel_query(db: Arc<Database>, conn: ConnectionId, req: pb::CancelQueryRequest) -> RpcResult<pb::CancelQueryResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let canceled = db.cancel_query(&req.session_id, &req.workspace_id).await.map_err(refused("cancel database query"))?;
     Ok(pb::CancelQueryResponse { canceled, ..Default::default() })
 }
 
-pub(super) async fn transaction_state(db: Arc<Database>, req: pb::TransactionStateRequest) -> RpcResult<pb::TransactionStateResponse> {
+pub(super) async fn transaction_state(
+    db: Arc<Database>,
+    conn: ConnectionId,
+    req: pb::TransactionStateRequest,
+) -> RpcResult<pb::TransactionStateResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let st = db.transaction_state(&req.session_id, &req.workspace_id).await.map_err(refused("read transaction state"))?;
     Ok(pb::TransactionStateResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
 }
 
-pub(super) async fn commit(db: Arc<Database>, req: pb::CommitRequest) -> RpcResult<pb::CommitResponse> {
+pub(super) async fn commit(db: Arc<Database>, conn: ConnectionId, req: pb::CommitRequest) -> RpcResult<pb::CommitResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let st = db.commit(&req.session_id, &req.workspace_id).await.map_err(refused("commit database transaction"))?;
     Ok(pb::CommitResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
 }
 
-pub(super) async fn rollback(db: Arc<Database>, req: pb::RollbackRequest) -> RpcResult<pb::RollbackResponse> {
+pub(super) async fn rollback(db: Arc<Database>, conn: ConnectionId, req: pb::RollbackRequest) -> RpcResult<pb::RollbackResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let st = db.rollback(&req.session_id, &req.workspace_id).await.map_err(refused("roll back database transaction"))?;
     Ok(pb::RollbackResponse { state: query_wire::tx_state(st).into(), ..Default::default() })
 }
@@ -102,7 +113,8 @@ fn browse_or_count_err(action: &'static str) -> impl Fn(Error) -> RpcError {
     }
 }
 
-pub(super) async fn browse_table(db: Arc<Database>, req: pb::BrowseTableRequest) -> RpcResult<pb::BrowseTableResponse> {
+pub(super) async fn browse_table(db: Arc<Database>, conn: ConnectionId, req: pb::BrowseTableRequest) -> RpcResult<pb::BrowseTableResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let fk_jump = req.fk_jump.into_option().map(query_wire::fk_jump_from_pb).transpose().map_err(refused("browse database table"))?;
     let input = BrowseInput {
         session_id: req.session_id,
@@ -120,7 +132,8 @@ pub(super) async fn browse_table(db: Arc<Database>, req: pb::BrowseTableRequest)
     Ok(query_wire::browse_output(out))
 }
 
-pub(super) async fn count_rows(db: Arc<Database>, req: pb::CountRowsRequest) -> RpcResult<pb::CountRowsResponse> {
+pub(super) async fn count_rows(db: Arc<Database>, conn: ConnectionId, req: pb::CountRowsRequest) -> RpcResult<pb::CountRowsResponse> {
+    db.reclaim_session(&req.session_id, &req.workspace_id, &conn.0.to_string()).await;
     let input =
         CountInput { session_id: req.session_id, workspace_id: req.workspace_id, schema: req.schema, table: req.table, filter: req.filter };
     let out = db.count_rows(input).await.map_err(browse_or_count_err("count table rows"))?;

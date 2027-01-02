@@ -101,6 +101,10 @@ impl ExportGrants {
         map.remove(&key).ok_or_else(err_grant_invalid)
     }
 
+    pub(crate) fn remove_owner(&self, owner: &str) {
+        self.map.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, g| g.owner != owner);
+    }
+
     pub(crate) fn clear(&self) {
         self.map.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
@@ -120,6 +124,7 @@ impl Database {
         if input.owner.is_empty() {
             return Err(Error::new(Code::InvalidArgument, "an export grant needs a connection"));
         }
+        self.reclaim_session(&input.session_id, &input.workspace_id, &input.owner).await;
         let (_handle, conn) = self.resolve_session(&input.session_id, &input.workspace_id).await?;
         if conn.engine != Engine::Postgres {
             return Err(session_unimplemented("MySQL export is not yet implemented"));
