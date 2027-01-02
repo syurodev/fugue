@@ -234,8 +234,8 @@ fn an_open_delete_question_is_work_and_its_yes_says_when_the_form_is_gone(cx: &m
     rig.cx.update(|window, cx| slot.update(cx, |slot, cx| slot.new_connection(window, cx)));
     rig.cx.run_until_parked();
     rig.sent();
-    let yes = rig.cx.debug_bounds("dialog-action").expect("the question is drawn").center();
-    rig.cx.simulate_click(yes, gpui::Modifiers::none());
+    let Some(yes) = rig.cx.debug_bounds("dialog-action") else { panic!("the question is not drawn") };
+    rig.cx.simulate_click(yes.center(), gpui::Modifiers::none());
     rig.cx.run_until_parked();
     assert!(rig.sent().is_empty(), "nothing is deleted");
     assert!(rig.cx.update(|window, cx| window.has_active_dialog(cx)), "the question stays to say why");
