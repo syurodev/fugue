@@ -106,27 +106,38 @@ fn load_roots(c: &Connection, home: &Path) -> Result<RootCertStore, Error> {
     Ok(store)
 }
 
-/// Extracts only `CERTIFICATE` PEM blocks so a combined cert+key file (including legacy encrypted
-/// keys with `Proc-Type`/`DEK-Info` headers or OpenSSH keys) parses cleanly without passing key
-/// bytes through `rustls-pki-types`.
+/// Extracts only `CERTIFICATE` PEM blocks as raw bytes so non-UTF-8 preambles, trailing marker
+/// whitespace, and combined cert+key files (including legacy encrypted keys with
+/// `Proc-Type`/`DEK-Info` headers or OpenSSH keys) parse cleanly without passing key bytes through
+/// `rustls-pki-types`.
 fn parse_client_certs(cert_pem: &[u8]) -> Result<Vec<CertificateDer<'static>>, Error> {
-    let text = std::str::from_utf8(cert_pem).map_err(|_| file_invalid("the client certificate cannot be parsed"))?;
+    const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    const END: &[u8] = b"-----END CERTIFICATE-----";
     let mut chain = Vec::new();
     let mut current: Option<usize> = None;
     let mut offset = 0usize;
-    for raw_line in text.split_inclusive('\n') {
-        let start = offset;
+    for raw_line in cert_pem.split_inclusive(|&b| b == b'\n') {
+        let line_start = offset;
         offset += raw_line.len();
-        let line = raw_line.trim_end_matches(['\r', '\n']);
-        if let Some(block_start) = current {
-            if line == "-----END CERTIFICATE-----" {
-                let cert = CertificateDer::from_pem_slice(&text.as_bytes()[block_start..offset])
-                    .map_err(|_| file_invalid("the client certificate cannot be parsed"))?;
+        let line = key::trim_ascii_end(raw_line);
+        if let Some(body_start) = current {
+            if line == END {
+                let body = &cert_pem[body_start..line_start];
+                let mut clean = Zeroizing::new(Vec::with_capacity(BEGIN.len() + body.len() + END.len() + 4));
+                clean.extend_from_slice(BEGIN);
+                clean.push(b'\n');
+                clean.extend_from_slice(body);
+                if !body.ends_with(b"\n") {
+                    clean.push(b'\n');
+                }
+                clean.extend_from_slice(END);
+                clean.push(b'\n');
+                let cert = CertificateDer::from_pem_slice(&clean).map_err(|_| file_invalid("the client certificate cannot be parsed"))?;
                 chain.push(cert);
                 current = None;
             }
-        } else if line == "-----BEGIN CERTIFICATE-----" {
-            current = Some(start);
+        } else if line == BEGIN {
+            current = Some(offset);
         }
     }
     if current.is_some() {

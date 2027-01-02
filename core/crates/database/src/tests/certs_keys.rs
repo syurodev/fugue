@@ -323,3 +323,70 @@ fn decrypt_error_names_both_causes_and_missing_password_stays_distinct() {
     assert!(ERR_KEY_DECRYPT_FAILED.contains("AES with SHA-256"));
     assert_eq!(ERR_KEY_PASSWORD_REQUIRED, "the client key needs its password");
 }
+
+fn trail_ws(pem: &str) -> String {
+    pem.lines().map(|l| if l.starts_with("-----") { format!("{l}  \t\n") } else { format!("{l}\n") }).collect()
+}
+
+fn write_bytes(dir: &TempCertDir, name: &str, bytes: &[u8]) -> String {
+    let p = dir.0.join(name);
+    fs::write(&p, bytes).unwrap();
+    p.to_string_lossy().into_owned()
+}
+
+#[test]
+fn pem_scanner_accepts_trailing_whitespace_and_non_utf8_preamble_and_refuses_leading_junk() {
+    let dir = TempCertDir::new("scanner");
+    let (ec_ssh, ec_kp) = generate_ecdsa_ssh_key();
+    let (_, _, ca_pem, ec_cert_pem) = make_ca_and_client(&ec_kp);
+    let ca_path = dir.write("ca.pem", &ca_pem);
+    let ec_pkcs8_der = russh::keys::pkcs8::encode_pkcs8(&ec_ssh).unwrap();
+    let ec_plain_pkcs8 = to_pem("PRIVATE KEY", &ec_pkcs8_der);
+    let ec_sec1_der = unwrap_pkcs8_private_key(&ec_pkcs8_der);
+    let ec_legacy_enc = encrypt_legacy_pem("EC PRIVATE KEY", "AES-256-CBC", ec_sec1_der, KEY_PW, [0x21; 16]);
+
+    // 1. Trailing spaces/tabs on BEGIN/END markers (plain cert, plain PKCS#8 key, legacy encrypted key).
+    let cert_ws = dir.write("cert_ws.crt", &trail_ws(&ec_cert_pem));
+    let key_ws = dir.write("key_ws.key", &trail_ws(&ec_plain_pkcs8));
+    assert!(build_config_blocking(&conn_with_paths(ca_path.clone(), cert_ws.clone(), key_ws), Path::new(""), b"").is_ok());
+    let legacy_ws = dir.write("legacy_ws.key", &trail_ws(&ec_legacy_enc));
+    assert!(build_config_blocking(&conn_with_paths(ca_path.clone(), cert_ws, legacy_ws), Path::new(""), KEY_PW).is_ok());
+
+    // 2. Non-UTF-8 (Latin-1) preamble before cert and key blocks.
+    let mut cert_latin1 = b"subject: caf\xe9\n".to_vec();
+    cert_latin1.extend_from_slice(ec_cert_pem.as_bytes());
+    let mut key_latin1 = b"subject: caf\xe9\n".to_vec();
+    key_latin1.extend_from_slice(ec_plain_pkcs8.as_bytes());
+    let c_lat = write_bytes(&dir, "cert_lat.crt", &cert_latin1);
+    let k_lat = write_bytes(&dir, "key_lat.key", &key_latin1);
+    assert!(build_config_blocking(&conn_with_paths(ca_path.clone(), c_lat, k_lat), Path::new(""), b"").is_ok());
+
+    // 3. CRLF files work.
+    let cert_crlf = dir.write("cert_crlf.crt", &ec_cert_pem.replace('\n', "\r\n"));
+    let key_crlf = dir.write("key_crlf.key", &ec_plain_pkcs8.replace('\n', "\r\n"));
+    assert!(build_config_blocking(&conn_with_paths(ca_path.clone(), cert_crlf.clone(), key_crlf.clone()), Path::new(""), b"").is_ok());
+
+    // 4. Leading spaces or UTF-8 BOM before BEGIN marker remain refused.
+    for (name, prefix) in [("lead_space", b" ".as_slice()), ("bom", b"\xEF\xBB\xBF".as_slice())] {
+        let mut bad_cert = prefix.to_vec();
+        bad_cert.extend_from_slice(ec_cert_pem.as_bytes());
+        let bc = write_bytes(&dir, &format!("{name}.crt"), &bad_cert);
+        assert_eq!(
+            build_config_blocking(&conn_with_paths(ca_path.clone(), bc, key_crlf.clone()), Path::new(""), b"").unwrap_err().code(),
+            Code::DatabaseFileInvalid
+        );
+        let mut bad_key = prefix.to_vec();
+        bad_key.extend_from_slice(ec_plain_pkcs8.as_bytes());
+        let bk = write_bytes(&dir, &format!("{name}.key"), &bad_key);
+        assert_eq!(
+            build_config_blocking(&conn_with_paths(ca_path.clone(), cert_crlf.clone(), bk), Path::new(""), b"").unwrap_err().code(),
+            Code::DatabaseFileInvalid
+        );
+    }
+
+    // 5. CERTIFICATE block with no END line -> "the client certificate cannot be parsed".
+    let unclosed = ec_cert_pem.lines().take_while(|l| !l.starts_with("-----END ")).collect::<Vec<_>>().join("\n");
+    let unclosed_path = dir.write("unclosed.crt", &unclosed);
+    let err = build_config_blocking(&conn_with_paths(ca_path, unclosed_path, key_crlf), Path::new(""), b"").unwrap_err();
+    assert_eq!((err.code(), err.message()), (Code::DatabaseFileInvalid, "the client certificate cannot be parsed"));
+}

@@ -52,70 +52,134 @@ pub(crate) struct LoadedKey {
     pub(crate) was_encrypted: bool,
 }
 
-fn is_supported_private_key_header(line: &str) -> bool {
-    matches!(line, BEGIN_PKCS8_ENC | BEGIN_OPENSSH | BEGIN_PKCS8 | BEGIN_RSA | BEGIN_EC)
+struct KeyBlockKind {
+    begin: &'static [u8],
+    end: &'static [u8],
+    begin_str: &'static str,
+    end_str: &'static str,
 }
 
-fn end_matches_begin(begin_line: &str, end_line: &str) -> bool {
-    let begin_label = begin_line.strip_prefix("-----BEGIN ").and_then(|s| s.strip_suffix("-----"));
-    let end_label = end_line.strip_prefix("-----END ").and_then(|s| s.strip_suffix("-----"));
-    begin_label.is_some() && begin_label == end_label
+const KEY_BLOCK_KINDS: [KeyBlockKind; 5] = [
+    KeyBlockKind {
+        begin: BEGIN_PKCS8_ENC.as_bytes(),
+        end: b"-----END ENCRYPTED PRIVATE KEY-----",
+        begin_str: BEGIN_PKCS8_ENC,
+        end_str: "-----END ENCRYPTED PRIVATE KEY-----",
+    },
+    KeyBlockKind {
+        begin: BEGIN_OPENSSH.as_bytes(),
+        end: b"-----END OPENSSH PRIVATE KEY-----",
+        begin_str: BEGIN_OPENSSH,
+        end_str: "-----END OPENSSH PRIVATE KEY-----",
+    },
+    KeyBlockKind {
+        begin: BEGIN_PKCS8.as_bytes(),
+        end: b"-----END PRIVATE KEY-----",
+        begin_str: BEGIN_PKCS8,
+        end_str: "-----END PRIVATE KEY-----",
+    },
+    KeyBlockKind {
+        begin: BEGIN_RSA.as_bytes(),
+        end: b"-----END RSA PRIVATE KEY-----",
+        begin_str: BEGIN_RSA,
+        end_str: "-----END RSA PRIVATE KEY-----",
+    },
+    KeyBlockKind {
+        begin: BEGIN_EC.as_bytes(),
+        end: b"-----END EC PRIVATE KEY-----",
+        begin_str: BEGIN_EC,
+        end_str: "-----END EC PRIVATE KEY-----",
+    },
+];
+
+/// Strips trailing ASCII whitespace only, leaving leading spaces and UTF-8 BOM intact.
+pub(crate) fn trim_ascii_end(mut line: &[u8]) -> &[u8] {
+    while let Some((&last, rest)) = line.split_last() {
+        if last.is_ascii_whitespace() {
+            line = rest;
+        } else {
+            break;
+        }
+    }
+    line
 }
 
-/// Scans `text` for the first supported private key PEM block, skipping preceding blocks such as
-/// `EC PARAMETERS` or `CERTIFICATE`.
-fn find_private_key_block(text: &str) -> Option<(&str, &str)> {
+/// Scans raw bytes for the first supported private key PEM block, skipping preceding blocks and
+/// non-UTF-8 text outside the matched block. Returns the block kind and its inner body bytes.
+fn find_private_key_block(pem: &[u8]) -> Option<(&'static KeyBlockKind, &[u8])> {
     let mut offset = 0usize;
-    let mut current: Option<(&str, usize)> = None;
-    for raw_line in text.split_inclusive('\n') {
+    let mut current: Option<(&'static KeyBlockKind, usize)> = None;
+    for raw_line in pem.split_inclusive(|&b| b == b'\n') {
         let line_start = offset;
         offset += raw_line.len();
-        let line = raw_line.trim_end_matches(['\r', '\n']);
-        if let Some((header, block_start)) = current {
-            if end_matches_begin(header, line) {
-                return Some((header, &text[block_start..offset]));
+        let line = trim_ascii_end(raw_line);
+        if let Some((kind, body_start)) = current {
+            if line == kind.end {
+                return Some((kind, &pem[body_start..line_start]));
             }
-        } else if is_supported_private_key_header(line) {
-            current = Some((line, line_start));
+        } else if let Some(kind) = KEY_BLOCK_KINDS.iter().find(|k| k.begin == line) {
+            current = Some((kind, offset));
         }
     }
     None
 }
 
+fn wrap_clean_block(kind: &KeyBlockKind, body: &[u8]) -> Zeroizing<Vec<u8>> {
+    let mut out = Zeroizing::new(Vec::with_capacity(kind.begin.len() + body.len() + kind.end.len() + 4));
+    out.extend_from_slice(kind.begin);
+    out.push(b'\n');
+    out.extend_from_slice(body);
+    if !body.ends_with(b"\n") {
+        out.push(b'\n');
+    }
+    out.extend_from_slice(kind.end);
+    out.push(b'\n');
+    out
+}
+
 /// Parses and optionally decrypts the first supported private key PEM block. Run on a blocking
 /// thread.
 pub(crate) fn load_client_key(key_pem: &[u8], key_password: &[u8]) -> Result<LoadedKey, Error> {
-    let text = std::str::from_utf8(key_pem).map_err(|_| file_invalid(ERR_KEY_UNPARSEABLE))?;
-    let (header, block_text) = find_private_key_block(text).ok_or_else(|| file_invalid(ERR_KEY_UNPARSEABLE))?;
-    let inner_lines = block_text.lines().map(|l| l.trim_end_matches('\r')).skip(1);
+    let (kind, body_bytes) = find_private_key_block(key_pem).ok_or_else(|| file_invalid(ERR_KEY_UNPARSEABLE))?;
+    let body_str = std::str::from_utf8(body_bytes).map_err(|_| file_invalid(ERR_KEY_UNPARSEABLE))?;
 
-    match header {
-        BEGIN_PKCS8_ENC => load_encrypted_pkcs8(inner_lines, key_password),
-        BEGIN_OPENSSH => load_openssh(block_text, key_password),
+    match kind.begin_str {
+        BEGIN_PKCS8_ENC => load_encrypted_pkcs8(body_str, key_password),
+        BEGIN_OPENSSH => {
+            let mut clean = Zeroizing::new(String::with_capacity(kind.begin_str.len() + body_str.len() + kind.end_str.len() + 4));
+            clean.push_str(kind.begin_str);
+            clean.push('\n');
+            clean.push_str(body_str);
+            if !body_str.ends_with('\n') {
+                clean.push('\n');
+            }
+            clean.push_str(kind.end_str);
+            clean.push('\n');
+            load_openssh(&clean, key_password)
+        }
         BEGIN_RSA | BEGIN_EC => {
-            let (headers, body) = split_pem_block(inner_lines)?;
+            let (headers, body) = split_pem_block(body_str)?;
             let is_encrypted = headers.iter().any(|l| l.starts_with("Proc-Type:") && l.contains("ENCRYPTED"));
             if is_encrypted {
-                load_legacy_encrypted(header, &headers, &body, key_password)
+                load_legacy_encrypted(kind.begin_str, &headers, &body, key_password)
             } else {
-                load_unencrypted(block_text.as_bytes())
+                let clean = wrap_clean_block(kind, body_bytes);
+                load_unencrypted(&clean)
             }
         }
-        BEGIN_PKCS8 => load_unencrypted(block_text.as_bytes()),
+        BEGIN_PKCS8 => {
+            let clean = wrap_clean_block(kind, body_bytes);
+            load_unencrypted(&clean)
+        }
         _ => Err(file_invalid(ERR_KEY_UNPARSEABLE)),
     }
 }
 
-fn split_pem_block<'a>(lines: impl Iterator<Item = &'a str>) -> Result<(Vec<&'a str>, String), Error> {
+fn split_pem_block(body_str: &str) -> Result<(Vec<&str>, String), Error> {
     let mut headers = Vec::new();
     let mut body = String::new();
     let mut in_headers = true;
-    let mut saw_end = false;
-    for line in lines {
-        if line.starts_with("-----END ") {
-            saw_end = true;
-            break;
-        }
+    for line in body_str.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             in_headers = false;
@@ -128,7 +192,7 @@ fn split_pem_block<'a>(lines: impl Iterator<Item = &'a str>) -> Result<(Vec<&'a 
             body.push_str(trimmed);
         }
     }
-    if !saw_end || body.is_empty() {
+    if body.is_empty() {
         return Err(file_invalid(ERR_KEY_UNPARSEABLE));
     }
     Ok((headers, body))
@@ -145,11 +209,11 @@ fn decode_b64_zeroizing(body: &str) -> Result<Zeroizing<Vec<u8>>, Error> {
     Ok(Zeroizing::new(decoded))
 }
 
-fn load_encrypted_pkcs8<'a>(lines: impl Iterator<Item = &'a str>, key_password: &[u8]) -> Result<LoadedKey, Error> {
+fn load_encrypted_pkcs8(body_str: &str, key_password: &[u8]) -> Result<LoadedKey, Error> {
     if key_password.is_empty() {
         return Err(file_invalid(ERR_KEY_PASSWORD_REQUIRED));
     }
-    let (_, body) = split_pem_block(lines)?;
+    let (_, body) = split_pem_block(body_str)?;
     let der = decode_b64_zeroizing(&body)?;
     let key = russh::keys::pkcs8::decode_pkcs8(&der, Some(key_password)).map_err(|_| file_invalid(ERR_KEY_DECRYPT_FAILED))?;
     let pkcs8 = Zeroizing::new(russh::keys::pkcs8::encode_pkcs8(&key).map_err(|_| file_invalid(ERR_KEY_TYPE_UNSUPPORTED))?);
