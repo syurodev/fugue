@@ -70,7 +70,11 @@ pub use session::{
     MAX_SESSION_CELL_BYTES, MAX_SQL_BYTES, MAX_STATEMENTS, SESSION_IDLE_TIMEOUT,
 };
 pub use testconn::{StepEvent, TestInput, TestResult, TestStep, TestStepStatus, CONNECT_TIMEOUT};
-pub use validate::validate_name;
+// What a form is judged by before it is saved: the same rules as a save.
+pub use model::{MAX_COMMENT_CHARS, MAX_HOST_BYTES, MAX_IDENT_BYTES, MAX_NAME_CHARS, MAX_PATH_BYTES, MAX_SCOPE_ID_BYTES};
+pub use validate::{
+    ssh_scope_fits, validate_client_pair, validate_comment, validate_database, validate_host, validate_name, validate_path, validate_user,
+};
 
 #[cfg(test)]
 mod tests;

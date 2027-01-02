@@ -144,7 +144,7 @@ async fn the_listing_is_short_for_all_and_full_for_one_and_bounded() {
     let s = session().await;
     let (all, _) = s.call(LIST, "{}").await;
     let modules: Vec<&str> = all["modules"].as_array().unwrap().iter().map(|module| module["module"].as_str().unwrap()).collect();
-    assert_eq!(modules, ["secrets", "ssh"]);
+    assert_eq!(modules, ["database", "secrets", "ssh"]);
     assert!(all.to_string().contains("ssh.config") && !all.to_string().contains("fields"), "{all}");
     let (one, _) = s.call(LIST, r#"{"module":"ssh"}"#).await;
     let screen = &one["screens"][0];

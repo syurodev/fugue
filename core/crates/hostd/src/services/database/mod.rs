@@ -33,7 +33,13 @@ mod calls;
 mod catalog_calls;
 mod query_calls;
 mod query_wire;
+mod ui;
+#[cfg(test)]
+#[path = "tests/ui.rs"]
+mod ui_tests;
 mod wire;
+
+pub(crate) use ui::ui_module;
 
 const SERVICE: &str = "fugue.database.v1.DatabaseService";
 /// The Go host's limit for the service: a statement of 1 MiB and its framing.
