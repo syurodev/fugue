@@ -42,7 +42,7 @@ async fn agent_test_peeks_never_save_password_and_falls_back_to_open_pool() {
     d.save_mode = Some(SaveMode::Never);
     let c = f.save(d, "").await.unwrap();
 
-    f.db.provide_secret(&c.id, WS, Secrets { password: Secret::new(b"one-time-pw".to_vec()), ..Secrets::default() }).await.unwrap();
+    f.db.provide_secret(&c.id, WS, Secrets { password: Secret::new(b"one-time-pw".to_vec()), ..Secrets::default() }, None).await.unwrap();
 
     // Test succeeds WITHOUT consuming the one-time password.
     let t1 = f.db.agent_test(&c.id, WS, AgentLimits::default(), None, CancellationToken::new()).await.unwrap();

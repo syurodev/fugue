@@ -87,7 +87,7 @@ async fn another_workspace_does_not_see_a_connection() {
         assert_eq!(code(f.db.list_history(&c.id, other, "", 0).await), Code::DatabaseNotFound);
         assert_eq!(code(f.db.clear_history(&c.id, other).await), Code::DatabaseNotFound);
         assert_eq!(
-            code(f.db.provide_secret(&c.id, other, crate::Secrets { password: super::secret("x"), ..Default::default() }).await),
+            code(f.db.provide_secret(&c.id, other, crate::Secrets { password: super::secret("x"), ..Default::default() }, None).await),
             Code::DatabaseNotFound
         );
         assert_eq!(names(f.db.list(other).await.unwrap()), Vec::<String>::new());
@@ -179,14 +179,14 @@ async fn a_locked_vault_names_the_connections_and_refuses_the_rest() {
     assert_eq!(code(f.db.list_history(&c.id, "", "", 0).await), locked);
     assert_eq!(code(f.db.clear_history(&c.id, "").await), locked);
     let secrets = crate::Secrets { password: super::secret(CANARY), ..Default::default() };
-    assert_eq!(code(f.db.provide_secret(&c.id, "", secrets).await), locked);
+    assert_eq!(code(f.db.provide_secret(&c.id, "", secrets, None).await), locked);
     assert_eq!(f.number("SELECT COUNT(*) FROM database_connections").await, 1);
 }
 
 #[tokio::test]
 async fn a_provided_password_is_not_an_empty_one() {
     let f = Fixture::new().await;
-    let refused = f.db.provide_secret("any", "", crate::Secrets::default()).await.unwrap_err();
+    let refused = f.db.provide_secret("any", "", crate::Secrets::default(), None).await.unwrap_err();
     let words = "database.invalid_connection: a secret must be between 1 and 4096 bytes";
     assert_eq!((refused.code(), refused.to_string().as_str()), (Code::DatabaseInvalidConnection, words));
 }

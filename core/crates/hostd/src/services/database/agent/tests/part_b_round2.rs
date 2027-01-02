@@ -19,7 +19,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
 
-use super::super::super::history::{HistoryArgs, TicketState, DB_HISTORY_TOOL};
+use super::super::super::history::{visible_control_bidi, HistoryArgs, TicketState, DB_HISTORY_TOOL};
 use super::super::super::schema_format::format_schema;
 use super::super::{caller, rig, save_draft};
 
@@ -316,4 +316,22 @@ async fn audit_refusal_only_writes_audit_without_charging_rate_limit() {
 
     let res = r.tools.call(&c, "fugue_db_connections", b"{}", CancellationToken::new()).await;
     assert_ne!(res.result_code, Code::DatabaseAgentRateLimited.as_str(), "audit_refusal_only must not charge rate limit: {res:?}");
+}
+
+#[test]
+fn visible_control_bidi_escapes_additional_format_and_tag_chars() {
+    let cases = [
+        ("\u{061C}", "\\u{061C}"),
+        ("\u{180E}", "\\u{180E}"),
+        ("\u{2060}\u{2061}\u{2062}\u{2063}\u{2064}", "\\u{2060}\\u{2061}\\u{2062}\\u{2063}\\u{2064}"),
+        ("\u{E0000}\u{E0001}\u{E0041}\u{E007F}", "\\u{E0000}\\u{E0001}\\u{E0041}\\u{E007F}"),
+        // Unchanged cases and adjacent non-target code points.
+        ("plain ascii 123 - café 日本語", "plain ascii 123 - café 日本語"),
+        ("\u{061B}", "\u{061B}"),
+        ("\u{2065}", "\u{2065}"),
+        ("\u{E0080}", "\u{E0080}"),
+    ];
+    for (input, expected) in cases {
+        assert_eq!(visible_control_bidi(input), expected, "input={input:?}");
+    }
 }

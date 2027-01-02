@@ -9,7 +9,7 @@ use fugue_storage::rusqlite::{params, Connection as Sqlite};
 use fugue_vault::{State, Vault};
 use tokio_util::sync::CancellationToken;
 
-use crate::agent::{mask_agent_text, AgentTextMask, AGENT_MAX_CELL_BYTES};
+use crate::agent::{mask_agent_text, unescape_sql_backslash, unescape_sql_single, AgentTextMask, AGENT_MAX_CELL_BYTES};
 use crate::history::{open_entry, prune, Cursor, HistoryEntry, HISTORY_PAGE, MAX_HISTORY_LIST};
 use crate::records;
 use crate::service::{locked, Database};
@@ -53,8 +53,17 @@ fn to_shown(mut entry: HistoryEntry, caller_session_id: &str, has_patterns: bool
     } else {
         (entry.sql, false)
     };
-    let masked = mask_agent_text(&lit_text, mask);
-    let mask_changed = masked != lit_text;
+    let mut masked = mask_agent_text(&lit_text, mask);
+    let mut mask_changed = masked != lit_text;
+    for unescape in [unescape_sql_single, unescape_sql_backslash] {
+        if let Some(form) = unescape(&masked) {
+            let re_masked = mask_agent_text(&form, mask);
+            if re_masked != form {
+                masked = re_masked;
+                mask_changed = true;
+            }
+        }
+    }
     let (cut, was_cut) = cut_utf8(&masked, AGENT_MAX_CELL_BYTES);
     entry.sql = cut.to_owned();
     entry.sql_truncated |= was_cut;

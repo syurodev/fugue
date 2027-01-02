@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 use crate::catalog::cache::CatalogCache;
 use crate::memory::{Memory, Pending, Slot};
-use crate::model::{Auth, Connection, Draft, Listed, Listing, SaveMode, Secrets, Settings, SslChoice, MAX_SECRET_BYTES};
+use crate::model::{Connection, Draft, Listed, Listing, SaveMode, Settings, SslChoice, MAX_SECRET_BYTES};
 use crate::pool::Pools;
 pub use crate::ports::{Host, SshConfigs};
 use crate::purge::Purger;
@@ -26,7 +26,6 @@ use crate::running::RunningTests;
 use crate::save::same_endpoint;
 use crate::session::Sessions;
 use crate::url;
-use crate::validate::invalid;
 
 /// What [`Database::new`] is built from.
 pub struct Parts {
@@ -74,7 +73,7 @@ pub struct Database {
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) catalog: Arc<CatalogCache>,
     pub(crate) agent_slots: Arc<tokio::sync::Semaphore>,
-    purger: Purger,
+    pub(crate) purger: Purger,
     guard: LockGuardId,
     /// Runs once, between the admission of a write and its start.
     #[cfg(test)]
@@ -306,35 +305,6 @@ impl Database {
         out.password_present = true;
         out.pending_id = handle;
         Ok(out)
-    }
-
-    /// Hands the secrets of a `NEVER` connection to its next connection attempt.
-    pub async fn provide_secret(&self, id: &str, workspace_id: &str, secrets: Secrets) -> Result<(), Error> {
-        let (password, key_password) = (secrets.password, secrets.key_password);
-        let lengths = [password.reveal().len(), key_password.reveal().len()];
-        if lengths == [0, 0] || lengths.iter().any(|length| *length > MAX_SECRET_BYTES) {
-            return Err(invalid("a secret must be between 1 and 4096 bytes"));
-        }
-        let _admitted = self.admit()?;
-        let epoch = self.require_unlocked()?;
-        // Not beside a save, which may be moving the connection elsewhere.
-        let _one = self.writes.lock().await;
-        let (c, _) = self.load(id, workspace_id).await?;
-        if c.save_mode != SaveMode::Never || c.auth == Auth::None {
-            return Err(invalid("only a connection with save_mode NEVER takes a provided secret"));
-        }
-        let held = [&password, &key_password].into_iter().filter(|secret| !secret.is_empty()).cloned().collect();
-        self.parts.host.secrets_held(held).await;
-        // Under the epoch of the check: a lock since then keeps nothing, and what a later unlock
-        // holds is not touched.
-        let kept = self.parts.vault.with_unlocked(&epoch, || {
-            self.memory.provide(id, Slot::Password, password, self.parts.clock.as_ref());
-            self.memory.provide(id, Slot::KeyPassword, key_password, self.parts.clock.as_ref());
-            Ok(())
-        });
-        kept.map_err(|_| locked())?;
-        self.purger.arm(&self.memory, &self.parts.clock);
-        Ok(())
     }
 
     /// One secret of the stored connection `c`, from where its save mode keeps it. A provided one

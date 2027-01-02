@@ -71,6 +71,10 @@ pub(crate) fn name_taken() -> Error {
     Error::new(Code::DatabaseNameTaken, "another connection in this scope already uses this name")
 }
 
+fn password_expired() -> Error {
+    Error::new(Code::DatabasePasswordExpired, "the password from the parsed URL is no longer held")
+}
+
 /// Whether the secrets of `old` may follow to `new`: the same engine, host, port, user,
 /// authentication, tunnel, CA and client certificate files, and an SSL mode that verifies at
 /// least as much (Go's `sameEndpoint`, and the authentication).
@@ -145,28 +149,23 @@ impl Database {
     }
 
     async fn save_now(&self, input: SaveInput) -> Result<Connection, Error> {
-        let SaveInput { draft, mut secrets, clear_password, clear_key_password, pending_id } = input;
+        let SaveInput { draft, secrets, clear_password, clear_key_password, pending_id } = input;
         let c = normalize(&draft)?;
         let epoch = self.require_unlocked()?;
         // Before the parsed password is taken, which one save gets.
         if [&secrets.password, &secrets.key_password].iter().any(|secret| secret.reveal().len() > MAX_SECRET_BYTES) {
             return Err(invalid("a secret must be at most 4096 bytes"));
         }
-        if secrets.password.is_empty() && !clear_password && !pending_id.is_empty() {
-            // One save gets the password of a parsed URL, whatever comes of it.
-            if let Some(password) = self.memory.take_pending(&pending_id, &c, self.parts.clock.as_ref())? {
-                secrets.password = password;
-            }
-        }
-        self.save_checked(c, secrets.password, secrets.key_password, [clear_password, clear_key_password], epoch).await
+        self.save_checked(c, secrets.password, secrets.key_password, [clear_password, clear_key_password], pending_id, epoch).await
     }
 
     async fn save_checked(
         &self,
         c: Connection,
-        password: Value,
+        mut password: Value,
         key_password: Value,
         clear: [bool; 2],
+        pending_id: String,
         epoch: Snapshot,
     ) -> Result<Connection, Error> {
         let _one = self.writes.lock().await;
@@ -178,10 +177,14 @@ impl Database {
         // Every check of the request comes before anything changes. A connection that moves keeps
         // none of its secrets.
         let [previous_password, previous_key] = if previous.moved { Default::default() } else { previous.references.clone() };
-        let mut plans = [
-            plan(Slot::Password, c.save_mode, password, clear[0], no_auth, previous_password)?,
-            plan(Slot::KeyPassword, c.save_mode, key_password, clear[1], no_auth || c.settings.ssl_key_path.is_empty(), previous_key)?,
-        ];
+        let key_plan =
+            plan(Slot::KeyPassword, c.save_mode, key_password, clear[1], no_auth || c.settings.ssl_key_path.is_empty(), previous_key)?;
+        if !no_auth && password.is_empty() && !clear[0] && !pending_id.is_empty() {
+            // Checked after prepare and key_plan so a refused name or key secret does not spend it.
+            password = self.memory.take_pending(&pending_id, &c, self.parts.clock.as_ref())?.ok_or_else(password_expired)?;
+        }
+        let password_plan = plan(Slot::Password, c.save_mode, password, clear[0], no_auth, previous_password)?;
+        let mut plans = [password_plan, key_plan];
         if previous.moved {
             self.detach(&c, previous.references, &epoch).await?;
         }

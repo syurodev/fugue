@@ -241,7 +241,14 @@ pub(crate) fn visible_control_bidi(s: &str) -> String {
         let code = u32::from(c);
         let is_bidi_or_fmt = matches!(
             code,
-            0x200B..=0x200F | 0x2028..=0x202E | 0x2066..=0x2069 | 0xFEFF
+            0x061C
+                | 0x180E
+                | 0x200B..=0x200F
+                | 0x2028..=0x202E
+                | 0x2060..=0x2064
+                | 0x2066..=0x2069
+                | 0xFEFF
+                | 0xE0000..=0xE007F
         );
         if c == '\\' {
             out.push_str(r"\\");

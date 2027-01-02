@@ -255,6 +255,10 @@ message ProvidePasswordRequest {
   bytes password = 3 [debug_redact = true];
   // key_password is the same for the client key password.
   bytes key_password = 4 [debug_redact = true];
+  // expected_updated_at, when set, must match the stored connection's
+  // updated_at under the write lock; otherwise the host refuses with
+  // database.connection_changed and keeps neither secret.
+  google.protobuf.Timestamp expected_updated_at = 5;
 }
 
 message ProvidePasswordResponse {}
