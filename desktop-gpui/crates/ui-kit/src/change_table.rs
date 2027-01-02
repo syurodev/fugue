@@ -33,11 +33,15 @@ const EMPTY: &str = "empty";
 /// The most of the width that the labels and the old values take; the new values have the rest.
 const LABEL_SHARE: f32 = 0.3;
 const OLD_SHARE: f32 = 0.36;
+/// Above and under a stacked row.
+const STACKED_PAD: f32 = 4.0;
 /// A line of a row, which the arrow is centred on.
 const LINE: f32 = 18.0;
-/// The space between the columns, and above a group that is not the first.
+/// The space between the columns.
 const COLUMN_GAP: f32 = 12.0;
-const GROUP_GAP: f32 = 8.0;
+/// From the words of one group to the caption of the next: a step more than between two rows. What stands over the
+/// list keeps the same between its words and the first caption.
+pub const CHANGE_GROUP_SPACE: f32 = 12.0;
 /// How far the ring of the list stands from the words in it. The list reaches that far out, so that the words stay in
 /// line with what is above and under it.
 const RING_ROOM: f32 = 6.0;
@@ -160,6 +164,8 @@ fn row(at: usize, line: Line, notes: &[SharedString], widths: Option<(f32, f32)>
             v_flex().w_full().min_w_0().child(name).child(values)
         }
     };
+    // A stacked row is several lines: it stands a little further from the next.
+    let pad = if widths.is_some() { (ROW_BUTTON - LINE) / 2.0 } else { STACKED_PAD };
     let note = |words: &SharedString| div().w_full().min_w_0().text_size(px(TEXT_CAPTION)).text_color(fg).child(words.clone());
     v_flex()
         .w_full()
@@ -168,7 +174,7 @@ fn row(at: usize, line: Line, notes: &[SharedString], widths: Option<(f32, f32)>
         .justify_center()
         // The small step of the kit's scale, which a table's rows take on a desktop.
         .min_h(px(ROW_BUTTON))
-        .py(px((ROW_BUTTON - LINE) / 2.0))
+        .py(px(pad))
         // The scrollbar lies over this room.
         .pr(px(H_SCROLL_BAR_H))
         .gap(px(GAP_TIGHT))
@@ -183,9 +189,11 @@ fn row(at: usize, line: Line, notes: &[SharedString], widths: Option<(f32, f32)>
 }
 
 fn caption(words: &SharedString, first: bool, cx: &App) -> Div {
-    let muted = Tokens::of(cx).fg_muted;
-    let words = div().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(words.clone());
-    div().w_full().min_w_0().flex_shrink_0().pb(px(GAP_TIGHT)).when(!first, |el| el.pt(px(GROUP_GAP))).child(words)
+    let fg = Tokens::of(cx).fg;
+    let words = div().text_size(px(TEXT_CAPTION)).font_weight(FontWeight::MEDIUM).text_color(fg).child(words.clone());
+    // The row above keeps a part of the space under its words already.
+    let space = px(CHANGE_GROUP_SPACE - (ROW_BUTTON - LINE) / 2.0);
+    div().w_full().min_w_0().flex_shrink_0().pb(px(GAP_TIGHT)).when(!first, |el| el.pt(space)).child(words)
 }
 
 /// What stands above the rows: how many fields change, and how many of them are below.

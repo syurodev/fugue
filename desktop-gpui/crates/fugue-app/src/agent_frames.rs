@@ -13,8 +13,8 @@ use gpui::{div, App, Context, ElementId, Pixels, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    button, in_sight, px, unfold, warning_line, Banner, BannerTone, ButtonKind, ChangeRow, ChangeTable, ControlSize, Press, Tokens,
-    GAP_TIGHT, TEXT_SM,
+    button, disclosure_button, in_sight, px, unfold, warning_line, Banner, BannerTone, ButtonKind, ChangeRow, ChangeTable, ControlSize,
+    Press, Tokens, CHANGE_GROUP_SPACE, GAP_TIGHT, TEXT_SM,
 };
 
 use crate::agent_notices::Shown;
@@ -47,6 +47,8 @@ pub(crate) fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
     rows.collect()
 }
 
+/// What the first line of a quiet banner keeps under its words.
+const WORDS_ROOM: f32 = 4.0;
 /// The least width of a question's buttons, so that the two are of one size.
 const ANSWER_W: f32 = 96.0;
 
@@ -61,6 +63,14 @@ fn newer_line(shown: &Shown, cx: &App) -> Option<Stateful<gpui::Div>> {
     let colour = Tokens::of(cx).fg;
     let line = div().id(own("agent-newer", shown)).role(Role::Label).aria_label(words.clone()).w_full().min_w_0();
     Some(line.text_size(px(TEXT_SM)).text_color(colour).debug_selector(|| "agent-newer".into()).child(words))
+}
+
+/// The list, set down from the words over it as far as one of its groups stands from the next. `under_lines` where
+/// lines are said about the block; with none, the words of the block keep some room under themselves already. The ring
+/// of the list, drawn or not, takes a pixel.
+fn over_table(table: ChangeTable, under_lines: bool) -> gpui::Div {
+    let kept = if under_lines { 1.0 } else { WORDS_ROOM + 1.0 };
+    div().w_full().min_w_0().pt(px(CHANGE_GROUP_SPACE - kept)).child(table)
 }
 
 /// What is said right under the words of a block: that a newer draft came, and what saving would cost.
@@ -102,7 +112,9 @@ pub(crate) fn question_frame(
         let table = ChangeTable::new(own("agent-asked", shown), shown.rows.clone(), table_h);
         table.total(shown.total).stacked(stacked).live(live)
     });
-    let body = v_flex().w_full().min_w_0().gap_3().children(lines).children(table).child(buttons);
+    let under = lines.is_some();
+    let top = v_flex().w_full().min_w_0().children(lines).children(table.map(|table| over_table(table, under)));
+    let body = v_flex().w_full().min_w_0().gap_3().child(top).child(buttons);
     Banner::new(BannerTone::Warning, "").title(shown.words.clone()).quiet().body(body).inert(!live)
 }
 
@@ -134,7 +146,7 @@ pub(crate) fn banner_frame(
     let control = (shown.total > 0).then(|| {
         let id = shown.request_id.clone();
         let label = if open { "Hide changes" } else { "Show changes" };
-        let button = button(own("agent-changes", shown), label, ButtonKind::Ghost, ControlSize::Compact).aria_expanded(open);
+        let button = disclosure_button(own("agent-changes", shown), label, open, press, ControlSize::Compact);
         let button =
             button.tab_stop(live).when(live, |el| el.on_click(cx.listener(move |this, _, _, cx| this.toggle_agent_table(kind, &id, cx))));
         div().debug_selector(|| "agent-changes".into()).child(button)
@@ -142,13 +154,15 @@ pub(crate) fn banner_frame(
     if let Some(control) = control {
         banner = banner.trailing(control);
     }
+    let lines = said(shown, cx);
+    let under = lines.is_some();
     let table = (!shown.rows.is_empty() && in_sight(open, press)).then(|| {
         let table = ChangeTable::new(own("agent-filled", shown), shown.rows.clone(), table_h);
-        unfold(own("agent-table", shown), open, table.total(shown.total).stacked(stacked).live(live && open), press)
+        let table = over_table(table.total(shown.total).stacked(stacked).live(live && open), under);
+        unfold(own("agent-table", shown), open, table, press)
     });
-    let lines = said(shown, cx);
     if lines.is_none() && table.is_none() {
         return banner;
     }
-    banner.body(v_flex().w_full().min_w_0().gap_2().children(lines).children(table))
+    banner.body(v_flex().w_full().min_w_0().children(lines).children(table))
 }

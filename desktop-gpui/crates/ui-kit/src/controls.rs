@@ -9,6 +9,7 @@ use gpui::prelude::*;
 use gpui::{div, App, ClickEvent, ElementId, Pixels, SharedString, Window};
 use gpui_component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_component::checkbox::Checkbox;
+use gpui_component::h_flex;
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use gpui_component::searchable_list::{SearchableListDelegate, SearchableListItem};
 use gpui_component::select::{Select, SelectState};
@@ -17,7 +18,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Icon, Selectable as _, 
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::rows::{running_dot, ACTION_REST_OPACITY};
-use crate::state_change::{presence, SwapIcon};
+use crate::state_change::{chevron_slot, presence, Press, SwapIcon};
 use crate::theme::{Tokens, RADIUS_CONTROL, ROW_BUTTON};
 use crate::widgets::{lucide, ICON_MD, ICON_SM};
 use crate::{px, screen_px};
@@ -97,6 +98,23 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, k: Butto
         .rounded(px(RADIUS_CONTROL))
         .accessibility_label(label.clone())
         .child(div().text_size(px(size.text_size())).child(label))
+}
+
+/// A quiet text button that opens and closes what is under it: the chevron before its words turns with the state, so
+/// that it reads as a control at rest. A screen reader is told whether it is open. Add `.on_click(..)`; `press` is the
+/// last one, which the chevron turns from.
+pub fn disclosure_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    open: bool,
+    press: Option<Press>,
+    size: ControlSize,
+) -> Button {
+    let label: SharedString = label.into();
+    let words = h_flex().gap_1().items_center().child(chevron_slot(open, press));
+    let words = words.child(div().text_size(px(size.text_size())).child(label.clone()));
+    let button = kind(Button::new(id), ButtonKind::Ghost).h(px(size.height())).px(px(size.padding_x())).rounded(px(RADIUS_CONTROL));
+    button.accessibility_label(label).aria_expanded(open).child(words)
 }
 
 /// A button with a small leading icon and its label ("Stop", "Steer"): the icon follows the kind's text colour, and

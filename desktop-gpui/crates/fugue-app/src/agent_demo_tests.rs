@@ -85,6 +85,11 @@ fn the_mark_goes_with_the_users_edit_and_the_secret_is_kept_only_once_the_place_
     let marked = |rig: &mut Rig<'_>, name: &str| form.read_with(rig.cx, |form, _| form.fill.as_ref().unwrap().is_agents(name));
     assert!(marked(&mut rig, "host") && marked(&mut rig, "port") && marked(&mut rig, "ca"));
     assert!(drawn(&mut rig, "agent-marker") && drawn(&mut rig, "secret-note") && drawn(&mut rig, "warning-line"));
+    // The mark is an icon: its words are for the tooltip and a screen reader.
+    rig.cx.simulate_accessibility_activation();
+    rig.cx.update(|window, cx| window.draw(cx).clear(cx));
+    let read = rig.cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+    assert!(read.contains("Filled by the agent"));
     let edit = |rig: &mut Rig<'_>, name: &str, value: &str| {
         rig.cx.update(|window, cx| form.update(cx, |form, cx| typed(form, name, value, window, cx)));
         settle(rig);

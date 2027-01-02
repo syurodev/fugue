@@ -1,6 +1,7 @@
 //! `Banner::quiet` (FUG-732): the banner on the surface of the app's other cards, for one that stands over a form for
 //! as long as the form does. Only its icon has the tone's colour. The first line holds the words and, at the trailing
-//! end, the actions; they go under the words only where there is no room beside them.
+//! end, the actions: long words wrap beside them, and the actions go under only where the words would be left narrower
+//! than `WORDS_MIN`.
 //!
 //! Owner: the Kit layer. Callers: `banner.rs`.
 
@@ -19,6 +20,8 @@ use gpui_kit_assets::IconName as Lucide;
 const LINE: f32 = 20.0;
 /// From the top edge to the middle of the first line, with or without a button on it.
 const PAD: f32 = 12.0;
+/// What the words keep beside the actions.
+const WORDS_MIN: f32 = 220.0;
 /// Between the words and what is under them.
 const UNDER: f32 = 4.0;
 
@@ -44,7 +47,14 @@ pub(super) fn draw(banner: Banner, cx: &App) -> AnyElement {
     let actions: Vec<AnyElement> = action.into_iter().chain(banner.trailing).chain(dismiss).collect();
     // A button is taller than a line: the words and the icon are set down to its middle, and the block up.
     let set = if actions.is_empty() { 0.0 } else { (CONTROL_H_COMPACT - LINE) / 2.0 };
-    let words = v_flex().flex_grow(1.0).min_w_0().py(px(set)).text_size(px(TEXT_BODY)).line_height(px(LINE)).text_color(fg);
+    let words = v_flex()
+        .flex_grow(1.0)
+        .flex_basis(px(WORDS_MIN))
+        .min_w_0()
+        .py(px(set))
+        .text_size(px(TEXT_BODY))
+        .line_height(px(LINE))
+        .text_color(fg);
     let words = words
         .children(banner.title.map(|title| div().font_weight(FontWeight::MEDIUM).child(title)))
         .when(!banner.message.is_empty(), |el| el.child(banner.message));

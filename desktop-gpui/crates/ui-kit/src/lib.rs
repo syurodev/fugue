@@ -116,7 +116,7 @@ pub use attachment::{
 };
 pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
-pub use change_table::{ChangeRow, ChangeTable};
+pub use change_table::{ChangeRow, ChangeTable, CHANGE_GROUP_SPACE};
 pub use checklist::{CheckRow, CheckState};
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
@@ -136,9 +136,9 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, check_mark, checkbox, form_textarea, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows,
-    row_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize,
-    CONTROL_H, CONTROL_H_COMPACT,
+    button, check_mark, checkbox, disclosure_button, form_textarea, header_copy_button, icon_button, jump_to_latest, labeled_icon_button,
+    over_rows, row_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind,
+    ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use data_grid::DataGrid;
 pub use data_grid_source::{

@@ -2446,12 +2446,16 @@ is read for a request reads no server.
 - **A change is one line** (`ChangeTable`): the label, the old value, an arrow and the new value, the new one the
   strongest. The label and old columns are as wide as their longest entry, at most 30 % and 36 % of the list, and longer
   ones wrap in their column. A caption ("What is trusted", "Where the secret is sent", "May change where the secret is
-  sent", "Other changes") is said once over its rows; with no field that decides there is none. A screen reader hears it
-  with each row. Under 520 px of slot the label stands over "old, arrow, new".
+  sent", "Other changes") is said once over its rows, in the colour of the text; with no field that decides there is
+  none. A screen reader hears it with each row. A group stands as far from the one before it as the first from the lines
+  said about the block (`CHANGE_GROUP_SPACE`). Under 520 px of slot the label stands over "old, arrow, new".
 - **One column** (`ui_kit::form_column`, `FORM_MAX_W`): the blocks and the form under them share their left and right
   edges. A module's form stands in the same column, or keeps `FORM_MAX_W`, 12 px side padding and the 6 px of room for its
   scrollbar as the Database form does.
-- **Buttons** are at the trailing edge, "Keep mine" then "Replace", of one size and neither primary.
+- **Buttons** are at the trailing edge, "Keep mine" then "Replace", of one size and neither primary. "Show changes" has
+  the kit's chevron before it, which turns with the state (`disclosure_button`).
+- **A filled field** has the agent's icon after its label, with "Filled by the agent" as its tooltip and for a screen
+  reader (`agent_marker`): the banner says it once in words.
 
 **Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
 `saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script`, `narrow` or `low` (a window 600 high);
