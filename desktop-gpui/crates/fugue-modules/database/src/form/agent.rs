@@ -72,7 +72,7 @@ impl Form {
     }
 
     /// Whether the form has held an agent's fill, saved since or not.
-    pub(crate) fn from_agent(&self) -> bool {
+    pub(crate) fn held_a_fill(&self) -> bool {
         self.agent.held_one
     }
 

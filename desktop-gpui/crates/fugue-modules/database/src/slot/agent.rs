@@ -26,7 +26,7 @@ pub(super) struct Waiting {
 
 enum Ready {
     /// The saved record, or nothing for a new connection.
-    Now(Option<DbConnection>),
+    Now(Option<Box<DbConnection>>),
     Wait,
     Never,
 }
@@ -66,7 +66,7 @@ impl DatabaseSlot {
         let record = match item(request) {
             None => None,
             Some(id) => match state.detailed(workspace, id) {
-                Some(record) => Some(record.clone()),
+                Some(record) => Some(Box::new(record.clone())),
                 None if state.is_deleted(workspace, id) => return Ready::Never,
                 None => match state.list_status(workspace) {
                     DbStatus::NotRead | DbStatus::Loading => return Ready::Wait,
@@ -149,7 +149,7 @@ impl DatabaseSlot {
         };
         let Some(Waiting { mut fill, _reads: reads }) = self.waiting.take() else { return };
         if let Some(record) = record {
-            match self.put(record, fill, window, cx) {
+            match self.put(record.map(|held| *held), fill, window, cx) {
                 Ok(()) => return,
                 Err(refused) => fill = *refused,
             }
@@ -187,7 +187,7 @@ impl AgentScreen for DatabaseSlot {
         }
         match self.ready(fill.request(), cx) {
             // A fill the form cannot take is dropped here, with nothing changed.
-            Ready::Now(record) => drop(self.put(record, fill, window, cx)),
+            Ready::Now(record) => drop(self.put(record.map(|held| *held), fill, window, cx)),
             Ready::Wait => self.wait(fill, window, cx),
             Ready::Never => {}
         }
@@ -233,13 +233,13 @@ impl AgentScreen for DatabaseSlot {
     fn lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.waiting, self.leaving, self.failure) = (None, None, None);
         if let Some(form) = self.form_shown().cloned() {
-            let from_agent = form.read(cx).from_agent();
-            form.update(cx, |form, cx| match from_agent {
+            let filled = form.read(cx).held_a_fill();
+            form.update(cx, |form, cx| match filled {
                 true => form.put_away(window, cx),
                 false => form.forget_secrets(Lost::Locked, window, cx),
             });
             // Nothing of a request stays in an input, saved since or not.
-            if from_agent {
+            if filled {
                 self.page = Page::Start;
                 self.form_events.clear();
             }

@@ -230,7 +230,7 @@ impl DatabaseSlot {
         let told = cx.subscribe_in(&form, window, Self::form_told);
         // The window asks the slot what an agent's form holds, so it hears of every change of that form.
         let changed = cx.observe(&form, |_, form, cx| {
-            if form.read(cx).from_agent() {
+            if form.read(cx).held_a_fill() {
                 cx.notify();
             }
         });
