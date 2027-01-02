@@ -121,7 +121,7 @@ pub enum GridEvent {
     NearEnd,
     /// The sort mark of a column was pressed (or Enter while columns are selected).
     Sort { col: usize },
-    /// The foreign-key jump arrow of a cell was pressed.
+    /// The foreign-key jump arrow of a cell was pressed, or Ctrl/Cmd+Enter on that cell.
     Jump { row: usize, col: usize },
     /// The selected cells changed.
     Selected(Option<GridRect>),

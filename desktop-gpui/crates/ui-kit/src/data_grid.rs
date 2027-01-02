@@ -16,7 +16,8 @@
 //! ```
 //!
 //! Keys, while the grid has the focus: arrows, Shift to extend, Ctrl/Cmd to jump to the edge; Home/End, with Ctrl/Cmd
-//! to the first and last cell; PageUp/PageDown; Ctrl/Cmd+A and +C; Escape; Enter; Shift+F10 or Menu; Ctrl+Space and
+//! to the first and last cell; PageUp/PageDown; Ctrl/Cmd+A and +C; Escape; Enter; Ctrl/Cmd+Enter on a cell with a jump
+//! arrow to follow it; Shift+F10 or Menu; Ctrl+Space and
 //! Shift+Space for the column and the row; with columns selected, Alt+Left and Alt+Right to narrow and widen them,
 //! Alt+Enter to fit them, Enter to sort. With no rows, Left and Right move the headers. Nothing moves on scroll, resize
 //! or selection.
