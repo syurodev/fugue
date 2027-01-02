@@ -2407,9 +2407,9 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
 - **Expiry**: the host's 30 s is for delivery. A question that is on screen waits for its answer; once answered the
   request has 30 s to reach its screen. One whose slot is not drawn (maximized away, closed, behind the gate) runs out as
   any request does, so a question hidden after its time is gone at once.
-- **Changes**: how many fields would change, then the fields of the fill that differ from the saved record as it reads
-  now: trust anchors first, then where the secret goes, then the rest, with "not known" where the module gives no saved
-  value. A list is one field: an entry the other side has too, wherever it stands, is only counted ("in another order"
+- **Changes**: the fields of the fill that differ from the saved record as it reads now: trust anchors first, then
+  where the secret goes, then the lists that may move it, then the rest, with "not known" where the module gives no saved
+  value. How many there are is said on screen only where rows are left out. A list is one field: an entry the other side has too, wherever it stands, is only counted ("in another order"
   where those that both have do not keep their order), the others are written one line per attribute, those that decide first. At most 64 rows and 40 lines a side (the last line
   says how many are not shown, and how many of them decide), and no rows while the table is closed. The rows scroll,
   also by keyboard.
@@ -2437,6 +2437,32 @@ whole and goes into a new form; the SSL floor and an SSH name are judged again a
 Test that would send a stored password to a changed place does not run; a moved connection asks for its environment
 label again; SSL off that an agent set does not stay once the host or the tunnel would not start that way; and what
 is read for a request reads no server.
+
+### The look of the question and the banner (FUG-732)
+
+- **One surface** (`Banner::quiet`): the fill, hairline and radius of the app's cards. Nothing inside has a fill of its
+  own; only the blocks of the list and its ring, while it has the keyboard, have a border. The tone is on the icon alone;
+  the words carry the status.
+- **One block a group** (`ui_kit::grouped_rows`, the Kit's outlined `GroupBox`): the rows that belong together share one
+  hairline border with the four outer corners rounded, one step less than the card's, and one hairline divides two rows.
+  The caption stands over its block. The list is wider than its column by `CHANGE_LIST_REACH` before and
+  `CHANGE_LIST_REACH_END` after, where the ring and the scrollbar stand clear of the blocks; whoever holds it takes the
+  same as negative margins outside anything that clips.
+- **A change is one line** (`ChangeTable`): the label, the old value, an arrow and the new value, the new one the
+  strongest. The label and old columns are as wide as their longest entry, at most 25 % and 30 % of a row, so that the
+  new value is never the narrower one, and longer ones wrap in their column. A tab and the arrow sign are written as
+  their codes here, and ligatures are off, so that no value can pass for "old, arrow, new". "3 changes" is said over the list only where rows
+  are left out or out of sight. A caption ("What is trusted", "Where the secret is sent", "May change where the secret is
+  sent", "Other changes") is said once over its rows, in the colour of the text; with no field that decides there is
+  none. A screen reader hears it with each row. A group stands as far from the one before it as the first from the lines
+  said about the block (`CHANGE_GROUP_SPACE`). Under 520 px of slot the label stands over "old, arrow, new".
+- **One column** (`ui_kit::form_column`): the blocks and the form under them share their left and right edges. A
+  module's form stands in the same column; a part that pads its own sides, as the Database form's header and foot do,
+  takes `ui_kit::form_width`.
+- **Buttons** are at the trailing edge, "Keep mine" then "Replace", of one size and neither primary. "Show changes" has
+  the kit's chevron before it, which turns with the state (`disclosure_button`).
+- **A filled field** has the agent's icon after its label, with "Filled by the agent" as its tooltip and for a screen
+  reader (`agent_marker`): the banner says it once in words.
 
 **Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
 `saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script`, `narrow` or `low` (a window 600 high);

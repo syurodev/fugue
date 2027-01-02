@@ -6,7 +6,7 @@ use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, Entity, KeyDownEvent, Render, SharedString, Window};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{px, scale, scrollbar_for, watch_width, Banner, BannerTone, SegmentedTabs, TabItem, Tokens};
+use ui_kit::{form_column, form_width, scale, scrollbar_for, watch_width, Banner, BannerTone, SegmentedTabs, TabItem, Tokens};
 
 use super::Form;
 use crate::fields::Tab;
@@ -18,8 +18,6 @@ const CHANGED: &str = "This connection was changed elsewhere. Saving replaces it
 
 /// Under this width, in design pixels, fields stand one under the other.
 const STACK_BELOW: f32 = 480.0;
-/// The widest the form is drawn, in the middle of a wider slot.
-const FORM_MAX_W: f32 = 640.0;
 
 const TABS: [(Tab, &str, &str); 4] = [
     (Tab::General, "database-tab-general", "General"),
@@ -27,11 +25,6 @@ const TABS: [(Tab, &str, &str); 4] = [
     (Tab::Schemas, "database-tab-schemas", "Schemas"),
     (Tab::Advanced, "database-tab-advanced", "Advanced"),
 ];
-
-/// A fixed part of the form, as wide as the fields under it.
-fn centred(part: AnyElement) -> impl IntoElement {
-    div().w_full().flex_shrink_0().pr_1p5().child(div().w_full().max_w(px(FORM_MAX_W)).mx_auto().child(part))
-}
 
 fn keep_width(form: Entity<Form>) -> impl IntoElement {
     watch_width(move |width, cx| {
@@ -102,10 +95,10 @@ impl Render for Form {
             Tab::Advanced => self.advanced(),
         };
         let line = Tokens::of(cx).border_subtle;
-        let column = v_flex().w_full().max_w(px(FORM_MAX_W)).mx_auto().gap_3().px_3().pt_1().pb_4();
-        let column = column.children(notices).child(tab).children(self.test_panel(cx));
-        // The room on the right is the scrollbar's, which lies over the fields; the fixed parts keep it too.
-        let column = div().w_full().pr_1p5().child(column);
+        let column = v_flex().w_full().gap_3().pt_1().pb_4().children(notices).child(tab).children(self.test_panel(cx));
+        // The kit's column keeps room on the right for the scrollbar, which lies over the fields; the fixed parts keep
+        // it too.
+        let column = form_column(column);
         let body = div().id("database-form-body").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(column);
         v_flex()
             .size_full()
@@ -119,10 +112,10 @@ impl Render for Form {
                 }
             }))
             .child(keep_width(cx.entity()))
-            .child(centred(header))
-            .child(centred(tabs))
+            .child(form_width(header))
+            .child(form_width(tabs))
             .child(div().flex_1().min_h_0().child(scrollbar_for(body, &self.scroll).h_full()))
-            .child(div().w_full().flex_shrink_0().border_t_1().border_color(line).child(centred(self.footer(cx))))
+            .child(div().w_full().flex_shrink_0().border_t_1().border_color(line).child(form_width(self.footer(cx))))
             .child(self.menu.clone())
     }
 }

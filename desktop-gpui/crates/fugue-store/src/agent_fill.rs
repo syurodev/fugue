@@ -50,7 +50,7 @@ pub struct FieldChange {
 pub struct Changes {
     /// How many fields, also those with no row.
     pub total: usize,
-    /// Those that decide what is trusted first, then where the secret goes, then the rest.
+    /// Those that decide what is trusted first, then where the secret goes, then the lists that may, then the rest.
     pub rows: Vec<FieldChange>,
 }
 
@@ -99,6 +99,16 @@ impl Filled {
 
     fn decides(&self) -> bool {
         self.endpoint || self.trust_anchor || self.unsure()
+    }
+
+    /// Where its row stands, so that the rows of one caption stand together.
+    fn rank(&self) -> u8 {
+        match (self.trust_anchor, self.endpoint, self.unsure()) {
+            (true, ..) => 0,
+            (_, true, _) => 1,
+            (_, _, true) => 2,
+            _ => 3,
+        }
     }
 
     /// What the field is called on the page.
@@ -234,7 +244,7 @@ impl AgentFill {
         }
         let mut differing: Vec<(&Filled, FieldValue, Option<FieldValue>)> =
             self.fields.iter().filter_map(|field| field.differs(&holds, &saved).map(|(now, before)| (field, now, before))).collect();
-        differing.sort_by_key(|(field, ..)| (!field.trust_anchor, !field.decides()));
+        differing.sort_by_key(|(field, ..)| field.rank());
         let total = differing.len();
         let rows = differing.into_iter().take(rows).map(|(field, now, before)| field.change(&now, before.as_ref()));
         Changes { total, rows: rows.collect() }

@@ -1,6 +1,6 @@
 //! The short lines about a value that something else put in a form (FUG-515): the mark beside the label of a field whose
 //! value is still the agent's, where a secret will go by the values the form holds now, and what saving would cost. Each
-//! has an icon and words, so none rests on colour, and is read out by a screen reader.
+//! says it in words, so none rests on colour, and is read out by a screen reader.
 //!
 //! Owner: the Kit layer. Callers: `fugue-app`.
 
@@ -8,11 +8,12 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{div, App, Div, ElementId, Hsla, SharedString, Stateful};
 use gpui_component::h_flex;
+use gpui_component::tooltip::Tooltip;
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::one_line::one_line;
 use crate::px;
-use crate::theme::{Tokens, TEXT_CAPTION, TEXT_SM};
+use crate::theme::{Tokens, TEXT_SM};
 use crate::widgets::{lucide, ICON_SM};
 
 /// What the mark of a filled field says.
@@ -20,8 +21,9 @@ const AGENT_MARK: &str = "Filled by the agent";
 /// The most characters a place takes: a host name and a port fit whole.
 const PLACE_MAX: usize = 280;
 
-/// The mark beside the label of a field whose value is still the agent's. The form draws it only while that is so.
-/// `id` names it among its siblings.
+/// The mark beside the label of a field whose value is still the agent's: the agent's icon, with the words as its
+/// tooltip and for a screen reader, since the banner over the form says them once. The form draws it only while that is
+/// so. `id` names it among its siblings.
 pub fn agent_marker(id: impl Into<ElementId>, cx: &App) -> impl IntoElement {
     let colour = Tokens::of(cx).tone_info.fg;
     h_flex()
@@ -30,12 +32,9 @@ pub fn agent_marker(id: impl Into<ElementId>, cx: &App) -> impl IntoElement {
         .aria_label(AGENT_MARK)
         .debug_selector(|| "agent-marker".into())
         .flex_shrink_0()
-        .gap_1()
         .items_center()
-        .text_size(px(TEXT_CAPTION))
-        .text_color(colour)
+        .tooltip(|window, cx| Tooltip::new(AGENT_MARK).build(window, cx))
         .child(lucide(Lucide::Bot, ICON_SM, cx).text_color(colour))
-        .child(AGENT_MARK)
 }
 
 /// The words of a secret note, or `None` where the form has no place yet. `name` is the module's word for the secret
@@ -63,11 +62,12 @@ pub fn secret_note(id: impl Into<ElementId>, name: &str, place: &str, cx: &App) 
     Some(line(id.into(), words, Lucide::KeyRound, colour, cx).debug_selector(|| "secret-note".into()))
 }
 
-/// A consequence the user should see before going on: an icon and the words, in the warning tone. `id` names it among
-/// its siblings.
+/// A consequence the user should see before going on, said in a block under its words, which a question and the banner
+/// of a filled form both are: words alone, in the colour of the text, which carry it. `id` names it among its siblings.
 pub fn warning_line(id: impl Into<ElementId>, words: impl Into<SharedString>, cx: &App) -> Stateful<Div> {
-    let colour = Tokens::of(cx).tone_warning.fg;
-    line(id.into(), words.into(), Lucide::TriangleAlert, colour, cx).debug_selector(|| "warning-line".into())
+    let (id, words, colour): (ElementId, SharedString, _) = (id.into(), words.into(), Tokens::of(cx).fg);
+    let line = div().id(id).role(Role::Label).aria_label(words.clone()).w_full().min_w_0();
+    line.text_size(px(TEXT_SM)).text_color(colour).debug_selector(|| "warning-line".into()).child(words)
 }
 
 #[cfg(test)]

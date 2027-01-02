@@ -85,6 +85,11 @@ fn the_mark_goes_with_the_users_edit_and_the_secret_is_kept_only_once_the_place_
     let marked = |rig: &mut Rig<'_>, name: &str| form.read_with(rig.cx, |form, _| form.fill.as_ref().unwrap().is_agents(name));
     assert!(marked(&mut rig, "host") && marked(&mut rig, "port") && marked(&mut rig, "ca"));
     assert!(drawn(&mut rig, "agent-marker") && drawn(&mut rig, "secret-note") && drawn(&mut rig, "warning-line"));
+    // The mark is an icon: its words are for the tooltip and a screen reader.
+    rig.cx.simulate_accessibility_activation();
+    rig.cx.update(|window, cx| window.draw(cx).clear(cx));
+    let read = rig.cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+    assert!(read.contains("Filled by the agent"));
     let edit = |rig: &mut Rig<'_>, name: &str, value: &str| {
         rig.cx.update(|window, cx| form.update(cx, |form, cx| typed(form, name, value, window, cx)));
         settle(rig);
@@ -317,4 +322,21 @@ fn a_typed_secret_on_an_opened_page_asks_before_the_agent_clears_it(cx: &mut Tes
     send(&mut rig, "one", &[("name", "x")], AgentLoad::Auto);
     assert_eq!(rig.asking().len(), 1, "a session that opened the page cleared a typed secret without a question");
     assert_eq!(form.read_with(rig.cx, |form, cx| form.secrets[0].read(cx).value().to_string()), "typed-by-hand");
+}
+
+/// The question and the form under it stand in one column, to the pixel, in a wide slot, a usual one and a narrow one.
+#[gpui::test]
+fn the_question_and_the_form_share_their_edges_in_any_slot(cx: &mut TestAppContext) {
+    let (mut rig, _) = play("saved", cx);
+    let mut widths = Vec::new();
+    for window in [2200.0, 1500.0, 1001.0, 700.0] {
+        rig.cx.simulate_resize(gpui::size(ui_kit::screen_px(window), ui_kit::screen_px(900.0)));
+        settle(&mut rig);
+        assert!(drawn(&mut rig, "agent-question") && drawn(&mut rig, "demo-fields"));
+        let (card, fields) = (rig.cx.debug_bounds("agent-question").unwrap(), rig.cx.debug_bounds("demo-fields").unwrap());
+        // The form's own side padding is inside `demo-fields`, as the card's edges are inside its column.
+        assert_eq!((card.left(), card.right()), (fields.left(), fields.right()), "window {window}");
+        widths.push(f32::from(card.size.width));
+    }
+    assert!(widths[0] > widths[2] && widths[1] > widths[3], "the slot did not change: {widths:?}");
 }

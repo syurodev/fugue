@@ -236,8 +236,8 @@ pub use agent_screen_contract::{agent_screen_contract, Deciding, ScreenCase};
 pub use agent_store::{AgentEvent, AgentStore};
 pub use agent_value::FieldValue;
 pub use agent_words::{
-    banner_words, newer_words, question_words, refused_words, secret_words, yes_label, ENDPOINT_MARK, KEEP_MINE, MAY_MOVE_MARK,
-    SECRETS_DROPPED, SECRET_DROPPED, TRUST_ANCHOR_MARK,
+    banner_words, newer_words, question_words, refused_words, secret_words, yes_label, ALSO_SENT_NOTE, ENDPOINT_MARK, KEEP_MINE,
+    MAY_MOVE_MARK, OTHER_MARK, SECRETS_DROPPED, SECRET_DROPPED, TRUST_ANCHOR_MARK,
 };
 pub use approvals::ApprovalsStore;
 pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};

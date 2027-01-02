@@ -4,14 +4,17 @@
 //!
 //! Purpose: draw. Owner: the app crate (FUG-515). Callers: `agent_notices.rs`.
 
-use fugue_store::{SlotKind, KEEP_MINE};
+use std::rc::Rc;
+
+use fugue_store::{FieldChange, SlotKind, ALSO_SENT_NOTE, ENDPOINT_MARK, KEEP_MINE, MAY_MOVE_MARK, OTHER_MARK, TRUST_ANCHOR_MARK};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{div, App, Context, ElementId, Pixels, SharedString, Stateful};
 use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 use ui_kit::{
-    button, in_sight, px, unfold, warning_line, Banner, BannerTone, ButtonKind, ChangeTable, ControlSize, Press, Tokens, TEXT_SM,
+    button, disclosure_button, in_sight, px, unfold, warning_line, Banner, BannerTone, ButtonKind, ChangeRow, ChangeTable, ControlSize,
+    Press, Tokens, CHANGE_GROUP_SPACE, CHANGE_LIST_REACH, CHANGE_LIST_REACH_END, GAP_TIGHT, TEXT_SM,
 };
 
 use crate::agent_notices::Shown;
@@ -24,6 +27,30 @@ fn own(name: &str, shown: &Shown) -> ElementId {
     let (unsaved, saved_item) = (u8::from(shown.reason.unsaved), u8::from(shown.reason.saved_item));
     ElementId::from(SharedString::from(format!("{name}:{}:{unsaved}{saved_item}", shown.request_id)))
 }
+
+/// The rows of the list, each under the caption of what it decides.
+pub(crate) fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
+    // With no field that decides, the rows are one group, which needs no caption.
+    let grouped = changes.iter().any(|change| change.trust_anchor || change.endpoint);
+    let rows = changes.into_iter().map(|change| {
+        let sent = if change.unsure { MAY_MOVE_MARK } else { ENDPOINT_MARK };
+        let group = match (change.trust_anchor, change.endpoint) {
+            (true, _) => Some(TRUST_ANCHOR_MARK),
+            (false, true) => Some(sent),
+            (false, false) => grouped.then_some(OTHER_MARK),
+        };
+        // A row stands under one caption: what else it decides is said under it.
+        let also = (change.trust_anchor && change.endpoint).then_some(ALSO_SENT_NOTE);
+        let notes = also.map(SharedString::from).into_iter().chain(change.notes.into_iter().map(SharedString::from)).collect();
+        ChangeRow { label: change.label.into(), old: change.old, new: change.new, group: group.map(Into::into), notes }
+    });
+    rows.collect()
+}
+
+/// What the first line of a quiet banner keeps under its words.
+const WORDS_ROOM: f32 = 4.0;
+/// The least width of a question's buttons, so that the two are of one size.
+const ANSWER_W: f32 = 96.0;
 
 /// That saving drops a stored secret, or several.
 fn secret_line(shown: &Shown, cx: &App) -> Option<impl IntoElement> {
@@ -38,6 +65,26 @@ fn newer_line(shown: &Shown, cx: &App) -> Option<Stateful<gpui::Div>> {
     Some(line.text_size(px(TEXT_SM)).text_color(colour).debug_selector(|| "agent-newer".into()).child(words))
 }
 
+/// The list, set down from the words over it as far as one of its groups stands from the next. `under_lines` where
+/// lines are said about the block; with none, the words of the block keep some room under themselves already. The list
+/// keeps its reach around its blocks.
+fn over_table(table: ChangeTable, under_lines: bool) -> gpui::Div {
+    let kept = CHANGE_LIST_REACH + if under_lines { 0.0 } else { WORDS_ROOM };
+    div().w_full().min_w_0().pt(px(CHANGE_GROUP_SPACE - kept)).child(table)
+}
+
+/// What holds the list, wider than its column by the list's reach at each side, so that the blocks are in line with the
+/// words and neither the ring nor the scrollbar is cut. Outside the box that rolls the list in and out, which clips.
+fn reaching_out(content: impl IntoElement) -> gpui::Div {
+    div().min_w_0().ml(px(-CHANGE_LIST_REACH)).mr(px(-CHANGE_LIST_REACH_END)).child(content)
+}
+
+/// What is said right under the words of a block: that a newer draft came, and what saving would cost.
+fn said(shown: &Shown, cx: &App) -> Option<gpui::Div> {
+    let (newer, secret) = (newer_line(shown, cx), secret_line(shown, cx));
+    (newer.is_some() || secret.is_some()).then(|| v_flex().w_full().min_w_0().gap(px(GAP_TIGHT)).children(newer).children(secret))
+}
+
 pub(crate) fn question_frame(
     kind: SlotKind,
     shown: &Shown,
@@ -50,7 +97,7 @@ pub(crate) fn question_frame(
     let answer = |name: &str, label: &'static str, said: bool, cx: &mut Context<AppFrame>| {
         let (id, reason) = (shown.request_id.clone(), shown.reason);
         let at = usize::from(!said);
-        let button = button(own(name, shown), label, ButtonKind::Bordered, ControlSize::Compact).tab_stop(live);
+        let button = button(own(name, shown), label, ButtonKind::Bordered, ControlSize::Compact).min_w(px(ANSWER_W)).tab_stop(live);
         let button = button.when(live, |el| {
             el.track_focus(&answers.handles[at]).on_click(cx.listener(move |this, _, _, cx| this.answer_agent(kind, &id, reason, said, cx)))
         });
@@ -63,15 +110,22 @@ pub(crate) fn question_frame(
             .child(button)
             .children(live.then(|| answers.seek(at)).flatten())
     };
-    let yes = shown.yes.unwrap_or_default();
-    let buttons = h_flex().flex_wrap().gap_2().child(answer("agent-yes", yes, true, cx)).child(answer("agent-keep", KEEP_MINE, false, cx));
-    let secret = secret_line(shown, cx);
+    // Neither is primary: to replace is a choice that loses something, and one the user did not set out to make.
+    let (keep, yes) = (answer("agent-keep", KEEP_MINE, false, cx), answer("agent-yes", shown.yes.unwrap_or_default(), true, cx));
+    let buttons = h_flex().w_full().flex_wrap().justify_end().gap_2().child(keep).child(yes);
+    let lines = said(shown, cx);
     let table = (!shown.rows.is_empty()).then(|| {
         let table = ChangeTable::new(own("agent-asked", shown), shown.rows.clone(), table_h);
         table.total(shown.total).stacked(stacked).live(live)
     });
-    let body = v_flex().w_full().min_w_0().gap_2().children(newer_line(shown, cx)).children(secret).children(table).child(buttons);
-    Banner::new(BannerTone::Warning, shown.words.clone()).body(body).inert(!live)
+    let under = lines.is_some();
+    let top = v_flex()
+        .w_full()
+        .min_w_0()
+        .children(lines)
+        .children(table.map(|table| reaching_out(over_table(table, under)).mb(px(-CHANGE_LIST_REACH))));
+    let body = v_flex().w_full().min_w_0().gap_3().child(top).child(buttons);
+    Banner::new(BannerTone::Warning, "").title(shown.words.clone()).quiet().body(body).inert(!live)
 }
 
 pub(crate) fn banner_frame(
@@ -87,7 +141,7 @@ pub(crate) fn banner_frame(
         Some((id, open, press)) if *id == shown.request_id => (*open, Some(*press)),
         _ => (false, None),
     };
-    let mut banner = Banner::new(BannerTone::Info, shown.words.clone()).icon(Lucide::Bot).inert(!live);
+    let mut banner = Banner::new(BannerTone::Info, shown.words.clone()).icon(Lucide::Bot).quiet().inert(!live);
     let id = shown.request_id.clone();
     let frame = cx.weak_entity();
     banner = banner.on_dismiss(own("agent-dismiss", shown), "Dismiss", move |_, _, cx| {
@@ -99,22 +153,28 @@ pub(crate) fn banner_frame(
             })
             .ok();
     });
-    if shown.secret.is_none() && shown.total == 0 && shown.newer.is_none() {
-        return banner;
-    }
     let control = (shown.total > 0).then(|| {
         let id = shown.request_id.clone();
         let label = if open { "Hide changes" } else { "Show changes" };
-        let button = button(own("agent-changes", shown), label, ButtonKind::Bordered, ControlSize::Compact).aria_expanded(open);
+        let button = disclosure_button(own("agent-changes", shown), label, open, press, ControlSize::Compact);
         let button =
             button.tab_stop(live).when(live, |el| el.on_click(cx.listener(move |this, _, _, cx| this.toggle_agent_table(kind, &id, cx))));
-        h_flex().child(div().debug_selector(|| "agent-changes".into()).child(button))
+        div().debug_selector(|| "agent-changes".into()).child(button)
     });
+    if let Some(control) = control {
+        banner = banner.trailing(control);
+    }
+    let lines = said(shown, cx);
+    let under = lines.is_some();
     let table = (!shown.rows.is_empty() && in_sight(open, press)).then(|| {
         let table = ChangeTable::new(own("agent-filled", shown), shown.rows.clone(), table_h);
-        unfold(own("agent-table", shown), open, table.total(shown.total).stacked(stacked).live(live && open), press)
+        let table = over_table(table.total(shown.total).stacked(stacked).live(live && open), under);
+        unfold(own("agent-table", shown), open, table, press)
     });
-    let secret = secret_line(shown, cx);
-    let body = v_flex().w_full().min_w_0().gap_2().children(newer_line(shown, cx)).children(secret).children(control).children(table);
-    banner.body(body)
+    if lines.is_none() && table.is_none() {
+        return banner;
+    }
+    // Under the last block as far as from its sides: the card keeps more than the list's reach under it.
+    let table = table.map(|table| reaching_out(table).when(open, |el| el.mb(px(-(CHANGE_LIST_REACH - 1.0)))));
+    banner.body(v_flex().w_full().min_w_0().children(lines).children(table))
 }

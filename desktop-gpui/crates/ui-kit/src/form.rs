@@ -16,6 +16,21 @@ use crate::px;
 use crate::theme::{Tokens, TEXT_SM};
 use crate::widgets::{lucide, ICON_SM};
 
+/// The widest a form is drawn, in the middle of a wider place, its side padding included.
+const FORM_MAX_W: f32 = 640.0;
+
+/// `content` as wide as a form is drawn, in the middle of what is left of the place beside the room a scrollbar lies
+/// over: for a part that pads its own sides, as a form's header and foot do.
+pub fn form_width(content: impl IntoElement) -> Div {
+    div().w_full().flex_shrink_0().pr_1p5().child(div().w_full().max_w(px(FORM_MAX_W)).mx_auto().child(content))
+}
+
+/// `content` in the column a form's fields stand in: `form_width` with the form's side padding. What stands above a
+/// form is put in the same column, so that their edges agree.
+pub fn form_column(content: impl IntoElement) -> Div {
+    form_width(div().w_full().px_3().child(content))
+}
+
 /// The height of a line of an error, which its icon is centred on.
 const ERROR_LINE: f32 = 16.0;
 

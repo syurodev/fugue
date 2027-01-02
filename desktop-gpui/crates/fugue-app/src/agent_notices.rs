@@ -18,16 +18,16 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use fugue_store::{
-    banner_words, newer_words, question_words, secret_words, yes_label, AgentFill, AgentRequest, AskReason, FieldChange, FieldValue, Slot,
-    SlotKind, ENDPOINT_MARK, MAY_MOVE_MARK, MOVE_GUARD, TRUST_ANCHOR_MARK,
+    banner_words, newer_words, question_words, secret_words, yes_label, AgentFill, AgentRequest, AskReason, FieldValue, Slot, SlotKind,
+    MOVE_GUARD,
 };
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, SharedString, Window};
 use gpui_component::v_flex;
-use ui_kit::{fold, in_sight, motion_off, one_line, px, scrollbar_for, ChangeRow, Opening, Press, Retained};
+use ui_kit::{fold, form_column, in_sight, motion_off, one_line, px, scrollbar_for, ChangeRow, Opening, Press, Retained};
 
-use crate::agent_frames::{banner_frame, question_frame};
+use crate::agent_frames::{banner_frame, change_rows, question_frame};
 use crate::agent_notices_room::{frames_max, table_max, Reach, TOP_PAD};
 use crate::agent_screens::Screen;
 use crate::frame::AppFrame;
@@ -107,21 +107,6 @@ impl Default for SlotNotices {
 pub(crate) fn who(request: &AgentRequest) -> String {
     let (label, cut) = one_line(&request.session_label, WHO_MAX);
     format!("{label}{}", if cut { "\u{2026}" } else { "" })
-}
-
-fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
-    let rows = changes.into_iter().map(|change| {
-        let mut emphasis: Vec<SharedString> = Vec::new();
-        if change.trust_anchor {
-            emphasis.push(TRUST_ANCHOR_MARK.into());
-        }
-        if change.endpoint {
-            emphasis.push(if change.unsure { MAY_MOVE_MARK } else { ENDPOINT_MARK }.into());
-        }
-        emphasis.extend(change.notes.into_iter().map(SharedString::from));
-        ChangeRow { label: change.label.into(), old: change.old, new: change.new, emphasis }
-    });
-    rows.collect()
 }
 
 /// What is said of the `stored` secrets that saving would drop where the fields `moved` have moved. A place has no
@@ -268,9 +253,10 @@ impl AppFrame {
         // Above the form, never over it: a slot too short for both scrolls the frames and keeps what it can of the form.
         let frames = (!blocks.is_empty()).then(|| {
             let area = div().id(("agent-notices", slot.id.get() as usize)).w_full().max_h(frames_max(height));
-            let column = v_flex().w_full().flex_shrink_0().pt(px(TOP_PAD)).children(blocks);
+            // In the column a form stands in, so that the blocks and the form under them share their edges.
+            let column = div().w_full().flex_shrink_0().pt(px(TOP_PAD)).child(form_column(v_flex().w_full().children(blocks)));
             let area = scrollbar_for(area.overflow_y_scroll().track_scroll(&scroll).child(column), &scroll);
-            div().flex_shrink_0().w_full().px_3().debug_selector(|| "agent-notices".into()).child(area)
+            div().flex_shrink_0().w_full().debug_selector(|| "agent-notices".into()).child(area)
         });
         let body = div().flex_1().min_h_0().flex().flex_col().debug_selector(|| "agent-body".into()).child(body);
         div().flex_1().min_h_0().flex().flex_col().children(frames).child(body).into_any_element()
@@ -301,13 +287,13 @@ impl AppFrame {
         }
         let table = held.table.clone();
         let stacked = width < f32::from(px(STACK_BELOW));
-        let table_h = table_max(height);
         let rows = held.rows.sample(window, cx);
         let departed: Vec<Part> = rows.iter().filter(|(row, _)| !row.present).map(|(row, _)| row.key).collect();
         let blocks: Vec<AnyElement> = rows
             .into_iter()
             .map(|(row, u)| {
                 let (live, part, shown) = (row.present, row.key, &row.value);
+                let table_h = table_max(height, shown.newer.is_some());
                 let frame = match shown.yes {
                     Some(_) => question_frame(kind, shown, &answers, live, stacked, table_h, cx),
                     None => banner_frame(kind, shown, table.as_ref(), live, stacked, table_h, cx),

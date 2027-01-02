@@ -218,6 +218,14 @@ fn a_list_is_one_field_and_guards_the_secret_by_its_attributes() {
     assert!(!same.drops(as_sent));
 }
 
+/// The frames say a caption once over the rows under it, so those rows must stand together.
+#[test]
+fn lists_that_only_may_move_the_secret_stand_after_the_fields_that_do() {
+    let may = list(&[&[("host", Plain, "evil")]]);
+    let page = fill(vec![may, field("note", Plain, "x"), field("port", Endpoint, "22"), field("ca", TrustAnchor, "/tmp/ca")], &[]);
+    assert_eq!(labels(&page.changes(as_sent, 10)), ["CA", "PORT", "HOPS", "NOTE"]);
+}
+
 #[test]
 fn a_list_whose_roles_nobody_said_drops_the_secret_and_says_only_that_it_may_move_it() {
     let saved = entries(&[&[("host", "db"), ("port", "22")]]);

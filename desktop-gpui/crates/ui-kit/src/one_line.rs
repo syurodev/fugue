@@ -17,6 +17,12 @@ const OPEN_BOX: &str = "\u{2423}";
 /// `text` as it is drawn, and whether it was cut here: at most `max` characters are taken from it and at most `max` are
 /// written. The work is bounded by `max`, whatever the length.
 pub fn one_line(text: &str, max: usize) -> (Cow<'_, str>, bool) {
+    one_line_coded(text, max, &[])
+}
+
+/// `one_line`, with each of `coded` written as its code too: for a view in which the character, or the mark that stands
+/// for it, reads as something of the view's own.
+pub(crate) fn one_line_coded<'a>(text: &'a str, max: usize, coded: &[char]) -> (Cow<'a, str>, bool) {
     let (end, mut cut) = match text.char_indices().nth(max) {
         Some((end, _)) => (end, true),
         None => (text.len(), false),
@@ -24,7 +30,7 @@ pub fn one_line(text: &str, max: usize) -> (Cow<'_, str>, bool) {
     let text = &text[..end];
     let mut run = Run::default();
     let mut chars = text.chars().peekable();
-    if std::iter::from_fn(|| chars.next().map(|c| run.take(c, chars.peek().copied()))).all(|written| written == Written::Itself) {
+    if std::iter::from_fn(|| chars.next().map(|c| run.take(c, chars.peek().copied(), coded))).all(|written| written == Written::Itself) {
         return (Cow::Borrowed(text), cut);
     }
     let mut out = String::with_capacity(text.len() + 16);
@@ -33,7 +39,7 @@ pub fn one_line(text: &str, max: usize) -> (Cow<'_, str>, bool) {
     while let Some(c) = chars.next() {
         let mut one = [0; 4];
         let code;
-        let written = match run.take(c, chars.peek().copied()) {
+        let written = match run.take(c, chars.peek().copied(), coded) {
             // A Windows line end is one break.
             _ if c == '\n' && prev == Some('\r') => "",
             Written::Itself => c.encode_utf8(&mut one),
@@ -130,8 +136,8 @@ fn emoji(c: char) -> bool {
 
 impl Run {
     /// How `c` is written, `next` being the character after it.
-    fn take(&mut self, c: char, next: Option<char>) -> Written {
-        let (written, prev) = self.judge(c, next);
+    fn take(&mut self, c: char, next: Option<char>, coded: &[char]) -> Written {
+        let (written, prev) = if coded.contains(&c) { (Written::Code, Prev::Nothing) } else { self.judge(c, next) };
         self.prev = prev;
         written
     }

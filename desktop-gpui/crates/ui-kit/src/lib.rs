@@ -62,6 +62,7 @@ mod fonts;
 mod form;
 mod glide;
 mod grammars;
+mod grouped_rows;
 mod grow;
 mod guess;
 mod h_scroll;
@@ -116,7 +117,7 @@ pub use attachment::{
 };
 pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
-pub use change_table::{ChangeRow, ChangeTable};
+pub use change_table::{ChangeRow, ChangeTable, CHANGE_GROUP_SPACE, CHANGE_LIST_REACH, CHANGE_LIST_REACH_END};
 pub use checklist::{CheckRow, CheckState};
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
@@ -136,9 +137,9 @@ pub use composer::{
 };
 pub use context_menu::{is_menu_key, ContextMenu};
 pub use controls::{
-    button, check_mark, checkbox, form_textarea, header_copy_button, icon_button, jump_to_latest, labeled_icon_button, over_rows,
-    row_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind, ControlSize,
-    CONTROL_H, CONTROL_H_COMPACT,
+    button, check_mark, checkbox, disclosure_button, form_textarea, header_copy_button, icon_button, jump_to_latest, labeled_icon_button,
+    over_rows, row_icon_button, search_input, select, swap_icon_button, switch, text_input, textarea, toggle_icon_button, ButtonKind,
+    ControlSize, CONTROL_H, CONTROL_H_COMPACT,
 };
 pub use data_grid::DataGrid;
 pub use data_grid_source::{
@@ -149,10 +150,11 @@ pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, show
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
 pub use field_note::{agent_marker, secret_note, warning_line};
 pub use fonts::{load_fonts, FONT_FILES};
-pub use form::{field_error, field_row, FormField};
+pub use form::{field_error, field_row, form_column, form_width, FormField};
 pub use glide::{glide, Glide};
 /// The Kit's slider state, which the owner of a `step_slider` keeps.
 pub use gpui_base::slider::{SliderEvent, SliderState};
+pub use grouped_rows::grouped_rows;
 pub use grow::{given_up, grow, Grow};
 pub use h_scroll::{h_scroll, HScroll};
 pub use languages::{grammar_of_file, grammar_of_tag};

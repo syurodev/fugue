@@ -15,7 +15,9 @@ use crate::slot::HEADER_H;
 
 /// What a question takes beside its table, and what of the form stays in sight beside it, by which the table's height
 /// is set.
-const QUESTION_H: f32 = 184.0;
+const QUESTION_H: f32 = 176.0;
+/// What the line about a newer draft adds to it.
+const NEWER_H: f32 = 22.0;
 const FORM_H: f32 = 96.0;
 const TABLE_MIN_H: f32 = 64.0;
 /// The most of a slot's body that the frames take, where that is enough for a question.
@@ -41,9 +43,11 @@ pub(crate) fn frames_max(height: f32) -> Pixels {
     screen_px(most.max(f32::from(px(FRAMES_MIN_H))).min(body))
 }
 
-/// The most a change table takes there: it gives way first, down to a few rows.
-pub(crate) fn table_max(height: f32) -> Pixels {
-    let left = height - f32::from(px(HEADER_H + QUESTION_H + FORM_H));
+/// The most a change table takes there: it gives way first, down to a few rows. `newer` where the block also says
+/// that a newer draft came.
+pub(crate) fn table_max(height: f32, newer: bool) -> Pixels {
+    let said = if newer { NEWER_H } else { 0.0 };
+    let left = height - f32::from(px(HEADER_H + QUESTION_H + FORM_H + said));
     screen_px(left.clamp(f32::from(px(TABLE_MIN_H)), f32::from(px(SCROLL_MAX_LIST))))
 }
 
