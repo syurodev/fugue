@@ -13,6 +13,11 @@ pub enum DbOp {
     Password,
     Test,
     ParseUrl,
+    OpenSession,
+    Describe,
+    Browse,
+    Page,
+    Count,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +45,11 @@ fn sentence(code: &str) -> Option<&'static str> {
         "database.unreachable" => "Could not reach the server. Check the host, the port and the network.",
         "database.query_failed" => "The server refused the request. Check what this user may see.",
         "database.session_limit" => "Too many database sessions are open. Close one, then try again.",
+        "database.session_not_found" => "Session closed. Reload to open a new session.",
+        "database.cursor_expired" => "Results expired after 5 minutes of inactivity. Reload to read again.",
+        "database.invalid_filter" => "The filter is not valid. Check the WHERE condition and try again.",
+        "database.warning_required" => "Confirm before running this on a protected connection.",
+        "database.session_busy" => "Another query is still running on this session.",
         "ssh.host_key_unknown" => "The SSH server is not trusted yet. Trust its key in SSH, then try again.",
         "ssh.host_key_changed" => "The key of the SSH server changed. Check it in SSH before you connect.",
         "ssh.host_key_revoked" => "The key of the SSH server is revoked. Check it in SSH before you connect.",
@@ -74,8 +84,19 @@ pub(crate) fn failure(code: &str, op: DbOp) -> DbFailure {
         DbOp::Password => "Could not hand over the password. Try again.",
         DbOp::Test => "Could not run the test. Try again.",
         DbOp::ParseUrl => "Could not read the URL. Try again.",
+        DbOp::OpenSession => "Could not open a table session. Try again.",
+        DbOp::Describe => "Could not read the table details. Reload to try again.",
+        DbOp::Browse => "Could not read rows. Reload to try again.",
+        DbOp::Page => "Could not load more rows. Try again.",
+        DbOp::Count => "Could not count rows. Try again.",
     });
     DbFailure { code: code.to_owned(), message }
+}
+
+pub(crate) const MYSQL_UNSUPPORTED: &str = "MySQL is not supported yet.";
+
+pub(crate) fn table_failure(code: &str, op: DbOp) -> DbFailure {
+    failure(code, op)
 }
 
 /// The sentence for a failed step of a test. The tunnel's own code says more than the database's when it is the

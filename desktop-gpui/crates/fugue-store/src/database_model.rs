@@ -21,6 +21,7 @@ use crate::database::DatabaseEvent;
 use crate::database_actions::{DbTestRun, DbWrite};
 use crate::database_errors::{failure, DbOp};
 use crate::database_read::{DbNodeKey, DbRead, DbStatus};
+use crate::database_table::{DbTableKey, DbTableSession};
 
 /// What was read for a workspace left long ago goes. Must stay above the number of windows the app opens
 /// (`window_pool::MAX_WINDOWS`), or an idle window could lose the tree it shows.
@@ -68,6 +69,7 @@ impl DbWorkspace {
 pub struct DatabaseState {
     pub(crate) workspaces: HashMap<String, DbWorkspace>,
     pub(crate) refreshes: HashMap<u64, (String, DbNodeKey)>,
+    pub(crate) tables: HashMap<DbTableKey, DbTableSession>,
     pub(crate) test: Option<DbTestRun>,
     pub(crate) busy: Option<DbWrite>,
     pub(crate) parsing: HashSet<u64>,
@@ -282,6 +284,7 @@ impl DatabaseState {
         self.busy.is_some()
             || !self.parsing.is_empty()
             || !self.refreshes.is_empty()
+            || !self.tables.is_empty()
             || self.test.as_ref().is_some_and(|run| *run.status() == DbStatus::Loading)
             || self.workspaces.values().any(reading)
             || reading_form
@@ -309,6 +312,7 @@ impl DatabaseState {
         }
         self.refreshes.clear();
         self.end_writes_and_test();
+        self.disconnect_tables();
         true
     }
 
@@ -331,6 +335,12 @@ impl DatabaseState {
             DatabaseUpdate::UrlParsed { ticket, result } => self.url_parsed(ticket, result),
             DatabaseUpdate::TestStep { ticket, step } => self.test_step(ticket, step),
             DatabaseUpdate::TestDone { ticket, result } => self.test_done(ticket, result),
+            DatabaseUpdate::SessionOpened { ticket, result } => self.session_opened(ticket, result),
+            DatabaseUpdate::SessionClosed { .. } | DatabaseUpdate::QueryCanceled { .. } => false,
+            DatabaseUpdate::TableDescribed { ticket, result } => self.table_described(ticket, result),
+            DatabaseUpdate::TableBrowsed { ticket, result } => self.table_browsed(ticket, result),
+            DatabaseUpdate::PageFetched { ticket, result } => self.page_fetched(ticket, result),
+            DatabaseUpdate::RowsCounted { ticket, result } => self.rows_counted(ticket, result),
         }
     }
 }

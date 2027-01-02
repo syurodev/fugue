@@ -162,7 +162,7 @@ impl GridSource for Page {
             return GridCell::new(long[(row + col) % long.len()].as_str(), CellTone::Normal);
         }
         let (_, tone, cut) = value(row, col);
-        GridCell { text: self.held(row, col).into(), tone, cut }
+        GridCell { text: self.held(row, col).into(), tone, cut, jump: false }
     }
 
     fn status(&self) -> GridStatus {
@@ -259,6 +259,7 @@ impl Demo {
                 }
                 GridEvent::Selected(Some(rect)) => format!("Selected {} x {}", rect.rows.len(), rect.cols.len()),
                 GridEvent::Selected(None) => "Nothing selected".to_owned(),
+                GridEvent::Jump { row, col } => format!("Jump to ({row}, {col})"),
             }
             .into();
             cx.notify();

@@ -13,10 +13,12 @@ use gpui::{div, AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Ren
 use ui_kit::{screen_px, Leaves, Swap};
 
 use crate::form::{Form, FormEvent};
+use crate::table::{TableTabs, TableTabsEvent, TableTarget};
 
 enum Page {
     Start,
     Form(Entity<Form>),
+    Tables(Entity<TableTabs>),
 }
 
 impl Page {
@@ -24,6 +26,7 @@ impl Page {
         match (self, other) {
             (Self::Start, Self::Start) => true,
             (Self::Form(form), Self::Form(other)) => form == other,
+            (Self::Tables(tables), Self::Tables(other)) => tables == other,
             _ => false,
         }
     }
@@ -35,6 +38,7 @@ pub(crate) enum Ask {
     New,
     Edit(String),
     Duplicate(String),
+    OpenTable(TableTarget),
 }
 
 /// What the slot tells the window.
@@ -51,6 +55,8 @@ pub struct DatabaseSlot {
     /// The workspace the slot was opened from: its id and name, both empty with none.
     pub(crate) workspace: (String, SharedString),
     page: Page,
+    tables: Option<Entity<TableTabs>>,
+    _tables_sub: Option<Subscription>,
     /// The change of page that is still drawn, and the page that leaves, if one does.
     leaving: Option<(Swap, Option<Page>)>,
     /// The slot is in the grid.
@@ -79,6 +85,8 @@ impl DatabaseSlot {
             store,
             workspace: Default::default(),
             page: Page::Start,
+            tables: None,
+            _tables_sub: None,
             leaving: None,
             open: false,
             locked: false,
@@ -127,6 +135,10 @@ impl DatabaseSlot {
             // A fill that waits is of the workspace that was left.
             (self.failure, self.waiting) = (None, None);
             self.drop_untouched_form(cx);
+            if let Some(tables) = &self.tables {
+                let ws = self.workspace.0.clone();
+                tables.update(cx, |tables, cx| tables.set_workspace(ws, cx));
+            }
         }
         // Closed, or given to another module: the form waits as it was, without its secrets.
         if std::mem::replace(&mut self.open, open) != open {
@@ -174,8 +186,34 @@ impl DatabaseSlot {
     pub fn is_composing(&self, cx: &App) -> bool {
         match &self.page {
             Page::Form(form) => form.read(cx).is_composing(cx),
+            Page::Tables(tables) => tables.read(cx).is_composing(cx),
             Page::Start => false,
         }
+    }
+
+    /// Opens or focuses a table, view, or materialized view data tab.
+    pub fn open_table(&mut self, target: TableTarget, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask(Ask::OpenTable(target), window, cx);
+    }
+
+    pub(crate) fn show_table(&mut self, target: TableTarget, window: &mut Window, cx: &mut Context<Self>) {
+        let tables = match &self.tables {
+            Some(existing) => existing.clone(),
+            None => {
+                let (store, ws) = (self.store.clone(), self.workspace.0.clone());
+                let entity = cx.new(|cx| TableTabs::new(store, ws, cx));
+                let sub = cx.subscribe_in(&entity, window, |this, _, event: &TableTabsEvent, window, cx| {
+                    if matches!(event, TableTabsEvent::Empty) {
+                        this.back_to_start(true, window, cx);
+                    }
+                });
+                self.tables = Some(entity.clone());
+                self._tables_sub = Some(sub);
+                entity
+            }
+        };
+        tables.update(cx, |tables, cx| tables.open(target, None, window, cx));
+        self.show(Page::Tables(tables), true, window, cx);
     }
 
     /// Opens the form of a new connection.
@@ -312,6 +350,7 @@ impl DatabaseSlot {
         Some(match page {
             Page::Start => self.start(cx),
             Page::Form(form) => form.clone().into_any_element(),
+            Page::Tables(tables) => tables.clone().into_any_element(),
         })
     }
 }

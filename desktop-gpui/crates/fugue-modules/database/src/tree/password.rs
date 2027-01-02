@@ -41,11 +41,36 @@ fn field(label: SharedString, input: &Entity<InputState>, busy: bool, cx: &App) 
 
 /// `record` is the connection as it is when asked.
 pub(crate) fn ask(
+    store: Entity<fugue_store::DatabaseStore>,
     tree: WeakEntity<DatabaseTree>,
     workspace: String,
     record: DbConnection,
     window: &mut Window,
     cx: &mut Context<DatabaseTree>,
+) {
+    ask_with(
+        store,
+        workspace,
+        record,
+        move |ticket, ws, cx| {
+            tree.update(cx, |tree, _| {
+                tree.writes.insert(ticket, ws);
+            })
+            .ok();
+        },
+        window,
+        cx,
+    );
+}
+
+/// Shared password dialog reused by both the tree and table tabs.
+pub(crate) fn ask_with(
+    store: Entity<fugue_store::DatabaseStore>,
+    workspace: String,
+    record: DbConnection,
+    on_ticket: impl Fn(u64, String, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
 ) {
     let (takes_key, id) = (takes_key(&record), record.id.clone());
     let mut masked = || cx.new(|cx| InputState::new(window, cx).masked(true));
@@ -75,24 +100,20 @@ pub(crate) fn ask(
         let typed = |input: &Entity<InputState>, cx: &App| Some(secret_of(input, cx)).filter(|secret: &SecretText| !secret.is_empty());
         let secrets = DbSecrets { password: typed(&password, cx), key_password: typed(&key, cx), pending_id: String::new() };
         // `None`: the server is not the one the dialog named, or the record is not there any more.
-        let sent = tree.update(cx, |tree, cx| {
-            let now = tree.store.read(cx).state().detailed(&workspace, &id);
-            now.is_some_and(|now| still_the_server(&record, now)).then(|| {
-                let sent = tree.store.update(cx, |store, cx| store.provide_password(&workspace, &id, secrets, cx));
-                sent.map(|ticket| {
-                    tree.writes.insert(ticket, workspace.clone());
-                })
-            })
-        });
+        let same = store.read(cx).state().detailed(&workspace, &id).is_some_and(|now| still_the_server(&record, now));
+        let sent = same.then(|| store.update(cx, |store, cx| store.provide_password(&workspace, &id, secrets, cx)));
+        if let Some(Ok(ticket)) = &sent {
+            on_ticket(*ticket, workspace.clone(), cx);
+        }
         // Nothing was sent, so the fields keep what they hold.
-        if let Ok(Some(Err(failure))) = &sent {
+        if let Some(Err(failure)) = &sent {
             return Task::ready(Err(failure.message.into()));
         }
         for input in [&password, &key] {
             input.update(cx, |input, cx| input.set_value("", window, cx));
         }
         Task::ready(match sent {
-            Ok(None) => Err(MOVED.into()),
+            None => Err(MOVED.into()),
             _ => Ok(()),
         })
     };

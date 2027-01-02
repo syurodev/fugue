@@ -74,6 +74,8 @@ mod shortcuts;
 #[cfg(feature = "shots")]
 mod shots;
 #[cfg(feature = "shots")]
+mod shots_database_table;
+#[cfg(feature = "shots")]
 mod shots_detail;
 #[cfg(feature = "shots")]
 mod shots_images;

@@ -12,6 +12,8 @@ use super::client::HostClient;
 use super::database::{DbConnection, DbListing, DbParsedUrl, DbSshChoice};
 use super::database_calls::{DbNodeRead, DbSave, DbSecrets};
 use super::database_catalog::{DbNodeContent, DbTestResult, DbTestStep};
+use super::database_schema::DbTableDescription;
+use super::database_table::{DbBrowseRequest, DbBrowseResponse, DbCountResult, DbResult};
 use super::error::LinkError;
 use super::vault::SecretText;
 use super::worker::Updates;
@@ -75,6 +77,52 @@ pub enum DatabaseCommand {
         database: String,
         schema: String,
     },
+    OpenSession {
+        ticket: u64,
+        workspace_id: String,
+        connection_id: String,
+        database: String,
+    },
+    CloseSession {
+        ticket: u64,
+        workspace_id: String,
+        session_id: String,
+    },
+    DescribeTable {
+        ticket: u64,
+        workspace_id: String,
+        id: String,
+        database: String,
+        schema: String,
+        table: String,
+    },
+    BrowseTable {
+        ticket: u64,
+        workspace_id: String,
+        request: Box<DbBrowseRequest>,
+    },
+    FetchPage {
+        ticket: u64,
+        workspace_id: String,
+        session_id: String,
+        query_id: String,
+        page_rows: u32,
+    },
+    /// Runs until `stop` resolves: dropping the sender cancels the count on the host.
+    CountRows {
+        ticket: u64,
+        workspace_id: String,
+        session_id: String,
+        schema: String,
+        table: String,
+        filter: String,
+        stop: oneshot::Receiver<()>,
+    },
+    CancelQuery {
+        ticket: u64,
+        workspace_id: String,
+        session_id: String,
+    },
 }
 
 /// The answers. No `Debug`: nothing of them is for a log.
@@ -115,6 +163,34 @@ pub enum DatabaseUpdate {
     Refreshed {
         ticket: u64,
         result: Result<(), RpcFailure>,
+    },
+    SessionOpened {
+        ticket: u64,
+        result: Result<String, RpcFailure>,
+    },
+    SessionClosed {
+        ticket: u64,
+        result: Result<(), RpcFailure>,
+    },
+    TableDescribed {
+        ticket: u64,
+        result: Result<Box<DbTableDescription>, RpcFailure>,
+    },
+    TableBrowsed {
+        ticket: u64,
+        result: Result<Box<DbBrowseResponse>, RpcFailure>,
+    },
+    PageFetched {
+        ticket: u64,
+        result: Result<Box<DbResult>, RpcFailure>,
+    },
+    RowsCounted {
+        ticket: u64,
+        result: Result<DbCountResult, RpcFailure>,
+    },
+    QueryCanceled {
+        ticket: u64,
+        result: Result<bool, RpcFailure>,
     },
 }
 
@@ -179,6 +255,37 @@ pub fn dispatch(client: &HostClient, updates: &Updates, command: DatabaseCommand
                 let result = client.refresh_db_schema(workspace_id, id, database, schema).await;
                 U::Refreshed { ticket, result: result.map_err(RpcFailure::from) }
             }
+            C::OpenSession { ticket, workspace_id, connection_id, database } => {
+                let result = client.open_db_session(workspace_id, connection_id, database).await;
+                U::SessionOpened { ticket, result: result.map_err(RpcFailure::from) }
+            }
+            C::CloseSession { ticket, workspace_id, session_id } => {
+                let result = client.close_db_session(workspace_id, session_id).await;
+                U::SessionClosed { ticket, result: result.map_err(RpcFailure::from) }
+            }
+            C::DescribeTable { ticket, workspace_id, id, database, schema, table } => {
+                let result = client.describe_db_table(workspace_id, id, database, schema, table).await.map(Box::new);
+                U::TableDescribed { ticket, result: result.map_err(RpcFailure::from) }
+            }
+            C::BrowseTable { ticket, workspace_id, request } => {
+                let result = client.browse_db_table(workspace_id, *request).await.map(Box::new);
+                U::TableBrowsed { ticket, result: result.map_err(RpcFailure::from) }
+            }
+            C::FetchPage { ticket, workspace_id, session_id, query_id, page_rows } => {
+                let result = client.fetch_db_page(workspace_id, session_id, query_id, page_rows).await.map(Box::new);
+                U::PageFetched { ticket, result: result.map_err(RpcFailure::from) }
+            }
+            C::CountRows { ticket, workspace_id, session_id, schema, table, filter, stop } => {
+                let count = client.count_db_rows(workspace_id, session_id, schema, table, filter);
+                tokio::select! {
+                    result = count => U::RowsCounted { ticket, result: result.map_err(RpcFailure::from) },
+                    _ = stop => return,
+                }
+            }
+            C::CancelQuery { ticket, workspace_id, session_id } => {
+                let result = client.cancel_db_query(workspace_id, session_id).await;
+                U::QueryCanceled { ticket, result: result.map_err(RpcFailure::from) }
+            }
         };
         reply(&updates, update);
     });
@@ -201,6 +308,13 @@ pub fn refuse(updates: &Updates, command: DatabaseCommand) {
         C::Node { ticket, .. } => U::Node { ticket, result: Err(failure()) },
         C::SshChoices { ticket, .. } => U::SshChoices { ticket, result: Err(failure()) },
         C::Refresh { ticket, .. } => U::Refreshed { ticket, result: Err(failure()) },
+        C::OpenSession { ticket, .. } => U::SessionOpened { ticket, result: Err(failure()) },
+        C::CloseSession { ticket, .. } => U::SessionClosed { ticket, result: Err(failure()) },
+        C::DescribeTable { ticket, .. } => U::TableDescribed { ticket, result: Err(failure()) },
+        C::BrowseTable { ticket, .. } => U::TableBrowsed { ticket, result: Err(failure()) },
+        C::FetchPage { ticket, .. } => U::PageFetched { ticket, result: Err(failure()) },
+        C::CountRows { ticket, .. } => U::RowsCounted { ticket, result: Err(failure()) },
+        C::CancelQuery { ticket, .. } => U::QueryCanceled { ticket, result: Err(failure()) },
     };
     reply(updates, update);
 }

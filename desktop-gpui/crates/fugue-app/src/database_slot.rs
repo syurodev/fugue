@@ -88,6 +88,7 @@ impl AppFrame {
             TreeEvent::New => slot.new_connection(window, cx),
             TreeEvent::Edit(id) => slot.edit_connection(id.clone(), window, cx),
             TreeEvent::Duplicate(id) => slot.duplicate_connection(id.clone(), window, cx),
+            TreeEvent::OpenTable(target) => slot.open_table(target.clone(), window, cx),
         });
     }
 

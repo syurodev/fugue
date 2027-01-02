@@ -45,7 +45,14 @@ pub(crate) fn ticket(command: &DatabaseCommand) -> u64 {
         | C::Test { ticket, .. }
         | C::Node { ticket, .. }
         | C::SshChoices { ticket, .. }
-        | C::Refresh { ticket, .. } => *ticket,
+        | C::Refresh { ticket, .. }
+        | C::OpenSession { ticket, .. }
+        | C::CloseSession { ticket, .. }
+        | C::DescribeTable { ticket, .. }
+        | C::BrowseTable { ticket, .. }
+        | C::FetchPage { ticket, .. }
+        | C::CountRows { ticket, .. }
+        | C::CancelQuery { ticket, .. } => *ticket,
     }
 }
 

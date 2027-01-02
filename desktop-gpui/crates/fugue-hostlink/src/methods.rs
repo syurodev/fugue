@@ -6,18 +6,19 @@
 use std::marker::PhantomData;
 
 use super::allowlist::{
-    ANSWER, AUTHENTICATE_SESSION_MCP, BACKGROUND_SESSION_TASK, CANCEL_LOGIN, CANCEL_QUEUED_PROMPTS, CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS,
-    CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, DELETE_CONNECTION, DELETE_SECRET, DUPLICATE_CONNECTION,
-    FIND_WORKSPACE_FILES, GET_COMMAND_MENU, GET_COMPOSER_STATE, GET_CONNECTION, GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER,
-    GET_EFFECTIVE_CONFIG, GET_PREFERENCES, GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS,
-    LIST_CONNECTIONS, LIST_DATABASES, LIST_OBJECTS, LIST_PENDING, LIST_SCHEMAS, LIST_SECRETS, LIST_SESSION_PULLS, LIST_SESSION_TREE,
-    LIST_SSH_CONFIGS, LIST_WINDOWS, LIST_WORKSPACES, LIST_WORKSPACE_DIR, PARSE_CONNECTION_URL, PROVIDE_PASSWORD, PUT_PREFERENCES,
-    PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT, READ_LOCAL_FILE, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT, READ_REMOTE_IMAGE,
-    RECONNECT_SESSION_MCP, REFRESH_SCHEMA, REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SAVE_CONNECTION, SEND, SEND_WAITING_NOW,
-    SET_OPEN_FILES, SET_SESSION_EFFORT, SET_SESSION_MODE, SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK,
-    SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK, SUBSCRIBE, TEST_CONNECTION, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM,
-    TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS, TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG,
-    VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK, VAULT_UNLOCK_WITH_RECOVERY,
+    ANSWER, AUTHENTICATE_SESSION_MCP, BACKGROUND_SESSION_TASK, BROWSE_TABLE, CANCEL_LOGIN, CANCEL_QUERY, CANCEL_QUEUED_PROMPTS,
+    CANCEL_SESSION_QUEUED, CHECK_ACCOUNTS, CHECK_ATTACHMENTS, CLOSE_SESSION, CONFIRM_WORKSPACE_CONFIG, COUNT_ROWS, DB_CLOSE_SESSION,
+    DELETE_CONNECTION, DELETE_SECRET, DESCRIBE_TABLE, DUPLICATE_CONNECTION, FETCH_PAGE, FIND_WORKSPACE_FILES, GET_COMMAND_MENU,
+    GET_COMPOSER_STATE, GET_CONNECTION, GET_CONTEXT_USAGE, GET_DRAFT_COMPOSER, GET_EFFECTIVE_CONFIG, GET_PREFERENCES,
+    GET_SESSION_MCP_STATUS, GET_WORKSPACE, HELLO, HOST_STATUS, INTERRUPT, LIST_ACCOUNTS, LIST_CONNECTIONS, LIST_DATABASES, LIST_OBJECTS,
+    LIST_PENDING, LIST_SCHEMAS, LIST_SECRETS, LIST_SESSION_PULLS, LIST_SESSION_TREE, LIST_SSH_CONFIGS, LIST_WINDOWS, LIST_WORKSPACES,
+    LIST_WORKSPACE_DIR, OPEN_SESSION, PARSE_CONNECTION_URL, PROVIDE_PASSWORD, PUT_PREFERENCES, PUT_SECRET, PUT_WINDOW, QUEUE_PROMPT,
+    READ_LOCAL_FILE, READ_LOCAL_IMAGE, READ_MESSAGE_ATTACHMENT, READ_REMOTE_IMAGE, RECONNECT_SESSION_MCP, REFRESH_SCHEMA,
+    REJECT_WORKSPACE_CONFIG, RESUME_SESSION, SAVE_CONNECTION, SEND, SEND_WAITING_NOW, SET_OPEN_FILES, SET_SESSION_EFFORT, SET_SESSION_MODE,
+    SET_SESSION_MODEL, START_LOGIN, START_SESSION, STEER, STOP_SESSION_TASK, SUBMIT_LOGIN_CODE, SUBMIT_SESSION_MCP_OAUTH_CALLBACK,
+    SUBSCRIBE, TEST_CONNECTION, TOGGLE_SESSION_MCP, TRANSCRIPT_ITEM, TRANSCRIPT_ITEM_DETAIL, TRANSCRIPT_ROWS, TRANSCRIPT_SUBAGENTS,
+    TRANSCRIPT_SUBAGENT_ROWS, UPDATE_WORKSPACE_CONFIG, VALIDATE_CONFIG, VAULT_GET_STATUS, VAULT_LOCK, VAULT_SETUP, VAULT_UNLOCK,
+    VAULT_UNLOCK_WITH_RECOVERY,
 };
 use super::allowlist::{GET_UI_REQUEST, MUTE_UI_SESSION, WATCH_UI};
 use super::pb::accounts::{
@@ -69,11 +70,14 @@ use super::pb::workspace::{
 };
 
 use super::pb::database::{
-    DeleteConnectionRequest, DeleteConnectionResponse, DuplicateConnectionRequest, DuplicateConnectionResponse, GetConnectionRequest,
-    GetConnectionResponse, ListConnectionsRequest, ListConnectionsResponse, ListDatabasesRequest, ListDatabasesResponse,
-    ListObjectsRequest, ListObjectsResponse, ListSchemasRequest, ListSchemasResponse, ParseConnectionUrlRequest,
-    ParseConnectionUrlResponse, ProvidePasswordRequest, ProvidePasswordResponse, RefreshSchemaRequest, RefreshSchemaResponse,
-    SaveConnectionRequest, SaveConnectionResponse, TestConnectionRequest, TestConnectionResponse,
+    BrowseTableRequest, BrowseTableResponse, CancelQueryRequest, CancelQueryResponse, CloseSessionRequest as DbCloseSessionRequest,
+    CloseSessionResponse as DbCloseSessionResponse, CountRowsRequest, CountRowsResponse, DeleteConnectionRequest, DeleteConnectionResponse,
+    DescribeTableRequest, DescribeTableResponse, DuplicateConnectionRequest, DuplicateConnectionResponse, FetchPageRequest,
+    FetchPageResponse, GetConnectionRequest, GetConnectionResponse, ListConnectionsRequest, ListConnectionsResponse, ListDatabasesRequest,
+    ListDatabasesResponse, ListObjectsRequest, ListObjectsResponse, ListSchemasRequest, ListSchemasResponse, OpenSessionRequest,
+    OpenSessionResponse, ParseConnectionUrlRequest, ParseConnectionUrlResponse, ProvidePasswordRequest, ProvidePasswordResponse,
+    RefreshSchemaRequest, RefreshSchemaResponse, SaveConnectionRequest, SaveConnectionResponse, TestConnectionRequest,
+    TestConnectionResponse,
 };
 use super::pb::ssh;
 
@@ -174,7 +178,14 @@ pub const PROVIDE_PASSWORD_RPC: Unary<ProvidePasswordRequest, ProvidePasswordRes
 pub const LIST_DATABASES_RPC: Unary<ListDatabasesRequest, ListDatabasesResponse> = Unary::new(LIST_DATABASES);
 pub const LIST_SCHEMAS_RPC: Unary<ListSchemasRequest, ListSchemasResponse> = Unary::new(LIST_SCHEMAS);
 pub const LIST_OBJECTS_RPC: Unary<ListObjectsRequest, ListObjectsResponse> = Unary::new(LIST_OBJECTS);
+pub const DESCRIBE_TABLE_RPC: Unary<DescribeTableRequest, DescribeTableResponse> = Unary::new(DESCRIBE_TABLE);
 pub const REFRESH_SCHEMA_RPC: Unary<RefreshSchemaRequest, RefreshSchemaResponse> = Unary::new(REFRESH_SCHEMA);
+pub const OPEN_SESSION_RPC: Unary<OpenSessionRequest, OpenSessionResponse> = Unary::new(OPEN_SESSION);
+pub const DB_CLOSE_SESSION_RPC: Unary<DbCloseSessionRequest, DbCloseSessionResponse> = Unary::new(DB_CLOSE_SESSION);
+pub const BROWSE_TABLE_RPC: Unary<BrowseTableRequest, BrowseTableResponse> = Unary::new(BROWSE_TABLE);
+pub const FETCH_PAGE_RPC: Unary<FetchPageRequest, FetchPageResponse> = Unary::new(FETCH_PAGE);
+pub const COUNT_ROWS_RPC: Unary<CountRowsRequest, CountRowsResponse> = Unary::new(COUNT_ROWS);
+pub const CANCEL_QUERY_RPC: Unary<CancelQueryRequest, CancelQueryResponse> = Unary::new(CANCEL_QUERY);
 pub const LIST_SSH_CONFIGS_RPC: Unary<ssh::ListRequest, ssh::ListResponse> = Unary::new(LIST_SSH_CONFIGS);
 pub const LIST_PENDING_RPC: Unary<ListPendingRequest, ListPendingResponse> = Unary::new(LIST_PENDING);
 pub const ANSWER_RPC: Unary<AnswerRequest, AnswerResponse> = Unary::new(ANSWER);
@@ -281,7 +292,14 @@ mod tests {
             LIST_DATABASES_RPC.path,
             LIST_SCHEMAS_RPC.path,
             LIST_OBJECTS_RPC.path,
+            DESCRIBE_TABLE_RPC.path,
             REFRESH_SCHEMA_RPC.path,
+            OPEN_SESSION_RPC.path,
+            DB_CLOSE_SESSION_RPC.path,
+            BROWSE_TABLE_RPC.path,
+            FETCH_PAGE_RPC.path,
+            COUNT_ROWS_RPC.path,
+            CANCEL_QUERY_RPC.path,
             LIST_SSH_CONFIGS_RPC.path,
             GET_UI_REQUEST_RPC.path,
             MUTE_UI_SESSION_RPC.path,

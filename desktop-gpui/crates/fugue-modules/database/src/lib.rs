@@ -31,10 +31,12 @@ mod sending;
 mod slot;
 mod start;
 mod steps;
+mod table;
 mod tree;
 mod url;
 mod validate;
 mod words;
 
 pub use slot::{DatabaseSlot, SlotEvent};
+pub use table::{TableGridSource, TableTabs, TableTarget};
 pub use tree::{DatabaseTree, TreeEvent, TreeTarget};

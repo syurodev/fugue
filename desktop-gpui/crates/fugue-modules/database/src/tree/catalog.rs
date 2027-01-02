@@ -235,13 +235,32 @@ impl<'a> Catalog<'a> {
         }
         self.unfolding(row, &node, found, show, |catalog, show| {
             if let Some(DbNodeContent::Objects { objects, warnings }) = catalog.content(record, &node, depth + 1, show) {
-                catalog.objects(&node, &schema.name.display, objects, warnings, depth + 1, show);
+                catalog.objects(&node, &schema.name, objects, warnings, depth + 1, show);
             }
         });
     }
 
-    fn objects(&mut self, schema: &DbNodeKey, shown: &str, objects: &[DbObject], warnings: &[DbWarning], depth: u16, show: Show) {
+    fn objects(
+        &mut self,
+        schema: &DbNodeKey,
+        schema_ident: &DbIdent,
+        objects: &[DbObject],
+        warnings: &[DbWarning],
+        depth: u16,
+        show: Show,
+    ) {
+        let shown = schema_ident.display.as_str();
         let DbNodeKey::Schema { id, database, schema: exact } = schema else { return };
+        let db_ident = match self
+            .state
+            .node(self.workspace, &DbNodeKey::Database { id: id.clone(), database: database.clone() })
+            .and_then(|r| r.value())
+        {
+            Some(DbNodeContent::Schemas { database_name, .. }) if database.is_empty() && !database_name.name.is_empty() => {
+                database_name.clone()
+            }
+            _ => DbIdent::of(database.clone()),
+        };
         // A warning that names an object is of its row. There may be as many as there are objects.
         let mut of_object: HashMap<&str, Vec<DbWarningCode>> = HashMap::new();
         for warning in warnings.iter().filter(|w| !w.object.is_empty() && w.code != DbWarningCode::Truncated) {
@@ -273,7 +292,7 @@ impl<'a> Catalog<'a> {
                     }
                     let key = object_key([id, database, exact], kind, &object.name.name, *again);
                     let note = of_object.get(object.name.display.as_str()).and_then(|codes| joined(codes.iter().copied()));
-                    let object = Object { id: id.clone(), kind, name, note };
+                    let object = Object { id: id.clone(), database: db_ident.clone(), schema: schema_ident.clone(), kind, name, note };
                     catalog.rows.push(Row { key, depth: depth + 1, open: None, kind: Kind::Object(object) });
                 }
             });

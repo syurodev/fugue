@@ -18,12 +18,13 @@
 
 #[cfg(feature = "test-support")]
 use fugue_hostlink::DatabaseCommand;
-use fugue_hostlink::{Command, DatabaseUpdate, DbConnection, DbParsedUrl, DbSave, DbSecrets, Handle, SecretText};
+use fugue_hostlink::{Command, DatabaseUpdate, DbConnection, DbFkJump, DbParsedUrl, DbSave, DbSecrets, Handle, SecretText};
 use gpui::{Context, EventEmitter};
 
 use crate::database_errors::{DbFailure, DbOp};
 use crate::database_model::DatabaseState;
 use crate::database_read::DbNodeKey;
+use crate::database_table::DbTableKey;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DatabaseEvent {
@@ -174,6 +175,46 @@ impl DatabaseStore {
     /// Reads every schema of a saved connection's server, hidden ones too.
     pub fn read_all_schemas(&mut self, workspace_id: &str, id: &str, database: &str, cx: &mut Context<Self>) {
         self.run_if_changed(cx, |s| s.read_all_schemas(workspace_id, id, database));
+    }
+
+    pub fn open_table(&mut self, key: DbTableKey, fk_jump: Option<DbFkJump>, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.open_table(key, fk_jump));
+    }
+
+    pub fn close_table(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.close_table(key));
+    }
+
+    pub fn reload_table(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.reload_table(key));
+    }
+
+    pub fn browse_table(&mut self, key: &DbTableKey, filter: String, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.browse_table(key, filter));
+    }
+
+    pub fn sort_table(&mut self, key: &DbTableKey, column_index: u32, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.sort_table(key, column_index));
+    }
+
+    pub fn fetch_next_page(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.fetch_next_page(key));
+    }
+
+    pub fn acknowledge_warning(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.acknowledge_warning(key));
+    }
+
+    pub fn dismiss_warning(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.dismiss_warning(key));
+    }
+
+    pub fn count_rows(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run(cx, |s| s.count_rows(key));
+    }
+
+    pub fn cancel_count(&mut self, key: &DbTableKey, cx: &mut Context<Self>) {
+        self.run_if_changed(cx, |s| s.cancel_count(key));
     }
 
     /// Folds in what the link reported.
