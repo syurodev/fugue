@@ -146,6 +146,24 @@ fn matched<'a>(entries: &'a [Entry], others: &'a [Entry]) -> Vec<bool> {
     entries.iter().map(|entry| left.get_mut(&sorted(entry)).filter(|count| **count > 0).map(|count| *count -= 1).is_some()).collect()
 }
 
+/// True where the entries that both lists have stand in another order: the longest run of them that both keep in the
+/// same order is shorter than what they have in common. Entries that were added or taken out do not move the others.
+fn reordered(entries: &[Entry], others: &[Entry]) -> bool {
+    let theirs: Vec<Keyed<'_>> = others.iter().map(|entry| sorted(entry)).collect();
+    // The length of the longest common sequence, one row of its table at a time.
+    let mut row = vec![0usize; theirs.len() + 1];
+    for entry in entries.iter().map(|entry| sorted(entry)) {
+        let mut before = 0;
+        for (at, other) in theirs.iter().enumerate() {
+            let above = row[at + 1];
+            row[at + 1] = if entry == *other { before + 1 } else { above.max(row[at]) };
+            before = above;
+        }
+    }
+    let common = matched(entries, others).into_iter().filter(|found| *found).count();
+    row[theirs.len()] < common
+}
+
 impl FieldValue {
     /// Every text in the value.
     fn texts(&self) -> Vec<&str> {
@@ -202,7 +220,7 @@ impl FieldValue {
             }
         }
         if same > 0 {
-            let moved = same == entries.len() && same == others.len() && how.other != Some(self);
+            let moved = reordered(entries, others);
             let order = if moved { ", in another order" } else { "" };
             lines.insert(0, format!("{same} {} unchanged{order}", if same == 1 { "entry" } else { "entries" }));
         }

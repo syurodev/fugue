@@ -167,7 +167,7 @@ fn the_form_keeps_the_contract_of_a_screen(cx: &mut TestAppContext) {
         settle: |cx| cx.run_until_parked(),
         resave: |form, name, value, _, cx| {
             let at = FIELDS.iter().position(|field| field.0 == name).unwrap();
-            form.saved[at] = value.to_owned();
+            form.records[0].values[at] = value.to_owned();
             cx.notify();
         },
         type_secret: |form, at, window, cx| form.secrets[at].clone().update(cx, |state, cx| state.replace_all("new-secret", window, cx)),
@@ -219,7 +219,7 @@ fn a_new_secret_typed_in_the_same_save_is_kept_and_the_other_goes(cx: &mut TestA
         secret.update(cx, |state, cx| state.replace_all("new-token", window, cx));
     });
     assert_eq!(save(&mut rig, &form), [true, false]);
-    assert_eq!(form.read_with(rig.cx, |form, _| form.stored), [false, true]);
+    assert_eq!(form.read_with(rig.cx, |form, _| form.records[0].stored), [false, true]);
 }
 
 #[gpui::test]
@@ -228,7 +228,7 @@ fn save_says_that_the_stored_password_went_and_it_is_not_stored_after(cx: &mut T
     send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::Auto);
     assert_eq!(save(&mut rig, &form), [true, true]);
     settle(&mut rig);
-    form.read_with(rig.cx, |form, _| assert_eq!((form.said, form.stored, form.dirty), (Some(SAVED_WITHOUT), [false; 2], false)));
+    form.read_with(rig.cx, |form, _| assert_eq!((form.said, form.records[0].stored, form.dirty), (Some(SAVED_WITHOUT), [false; 2], false)));
     assert!(!drawn(&mut rig, "agent-banner"), "a saved page is no longer the agent's");
 }
 
@@ -237,7 +237,7 @@ fn with_load_on_click_nothing_is_opened_before_the_click(cx: &mut TestAppContext
     let (mut rig, form) = play("opened", cx);
     send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::OnClick);
     assert_eq!((held(&mut rig, &form, "name"), held(&mut rig, &form, "host")), (String::new(), String::new()));
-    assert!(form.read_with(rig.cx, |form, _| form.waiting && !form.open && form.dirty));
+    assert!(form.read_with(rig.cx, |form, _| form.waiting && form.open.is_none() && form.dirty));
     rig.cx.update(|window, cx| {
         form.update(cx, |form, cx| {
             let fill = form.fill.take().unwrap();
@@ -254,7 +254,7 @@ fn with_load_on_click_nothing_is_opened_before_the_click(cx: &mut TestAppContext
 fn an_item_that_is_not_there_is_refused_and_said(cx: &mut TestAppContext) {
     let (mut rig, form) = play("refused", cx);
     assert_eq!(rig.said(), ["Claude 2's draft could not be filled in."]);
-    assert!(words(&mut rig).is_empty() && form.read_with(rig.cx, |form, _| form.fill.is_none() && form.open));
+    assert!(words(&mut rig).is_empty() && form.read_with(rig.cx, |form, _| form.fill.is_none() && form.open.is_some()));
 }
 
 #[gpui::test]
@@ -291,4 +291,30 @@ fn a_lock_empties_the_made_up_form(cx: &mut TestAppContext) {
             assert_eq!((input.state.read(cx).value().as_ref(), input.put.as_str()), ("", ""), "{}", input.name);
         }
     });
+}
+
+#[gpui::test]
+fn saving_a_new_item_writes_it_and_keeps_it_in_the_form(cx: &mut TestAppContext) {
+    let (mut rig, form) = play("filled", cx);
+    assert_eq!(save(&mut rig, &form), [false, false], "a new item has no stored secret to drop");
+    settle(&mut rig);
+    assert_eq!(held(&mut rig, &form, "host"), "db.staging.acme.test");
+    form.read_with(rig.cx, |form, _| {
+        assert_eq!((form.records.len(), form.open, form.dirty, form.said), (2, Some(1), false, Some(SAVED)));
+        assert_eq!(form.records[1].values[..2], ["Acme staging".to_owned(), "db.staging.acme.test".to_owned()]);
+        assert_eq!(form.records[0].values[1], "db.acme.test", "the saved item is left as it was");
+        assert!(form.fill.is_none());
+    });
+}
+
+#[gpui::test]
+fn a_typed_secret_on_an_opened_page_asks_before_the_agent_clears_it(cx: &mut TestAppContext) {
+    let (mut rig, form) = on_item(cx);
+    rig.cx.update(|window, cx| {
+        let secret = form.read(cx).secrets[0].clone();
+        secret.update(cx, |state, cx| state.replace_all("typed-by-hand", window, cx));
+    });
+    send(&mut rig, "one", &[("name", "x")], AgentLoad::Auto);
+    assert_eq!(rig.asking().len(), 1, "a session that opened the page cleared a typed secret without a question");
+    assert_eq!(form.read_with(rig.cx, |form, cx| form.secrets[0].read(cx).value().to_string()), "typed-by-hand");
 }

@@ -2,7 +2,8 @@
 //! frame. Scenes: `opened`, `filled`, `unsaved`, `saved`, `both`, `changes` (the banner after the yes, its table
 //! open), `newer` (a second draft takes the place of the first), `refused` (an item the form does not have), `long` (a
 //! long table in a small slot), `hostile` (values and a label made to mislead), `script` (a host with a letter of
-//! another script beside a name with accents) and `narrow` (three columns).
+//! another script beside a name with accents), `narrow` (three columns) and `low` (`both` in a slot as low as a slot
+//! can be made; take it in a window 600 high).
 //! `FUGUE_DEMO_SCALE=1.5` draws at that text size.
 //!
 //! Owner: the app crate (FUG-515). Callers: the frame, in the demo.
@@ -86,12 +87,15 @@ impl AppFrame {
                 None => self.press_for_agent(SlotKind::Database, window, cx),
             }
         }
+        if scene == "low" {
+            self.lower_demo(cx);
+        }
         let Some(form) = self.agent.demo_form.clone() else { return };
         form.update(cx, |form, cx| {
             if !matches!(scene, "opened" | "filled" | "unsaved") {
                 form.open_item(window, cx);
             }
-            if matches!(scene, "unsaved" | "both") {
+            if matches!(scene, "unsaved" | "both" | "low") {
                 form.dirty = true;
                 let name = "Acme (my edit)";
                 if let Some(input) = form.inputs.first() {
@@ -99,6 +103,16 @@ impl AppFrame {
                 }
             }
         });
+    }
+
+    /// Gives the form's slot the least height a slot can have.
+    fn lower_demo(&mut self, cx: &mut Context<Self>) {
+        let Some(form) = self.grid.slots().into_iter().find(|slot| slot.kind == SlotKind::Database) else { return };
+        self.split_slot(form.id, fugue_store::Split::Down, cx);
+        if let Some((column, _)) = self.grid.position(form.id) {
+            let _ = self.grid.resize_rows(column, 0, 0.0);
+            self.grid_changed(cx);
+        }
     }
 
     /// The request of the scene arrives.

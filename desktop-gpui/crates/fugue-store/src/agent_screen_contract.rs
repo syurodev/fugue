@@ -163,6 +163,11 @@ impl<S: AgentScreen> Check<'_, S> {
         }
     }
 
+    fn unsaved(&mut self) -> bool {
+        let probe = self.request("probe", &[]);
+        self.view.read_with(self.cx, |view, cx| view.holds_unsaved(&probe, cx))
+    }
+
     fn lock(&mut self) {
         let view = self.view.clone();
         self.cx.update(|window, cx| view.update(cx, |view, cx| view.lock(window, cx)));
@@ -189,8 +194,7 @@ impl<S: AgentScreen> Check<'_, S> {
         self.show(field, &[(field, role, sent)]);
         assert_eq!(self.holds(field), Some(held.into()), "the draft is in the form, in the shape `holds` gives");
         assert!(self.marked(field), "`{field}` lost its mark though the user changed nothing");
-        let probe = self.request("probe", &[]);
-        assert!(self.view.read_with(self.cx, |view, cx| view.holds_unsaved(&probe, cx)), "a draft is not saved work");
+        assert!(self.unsaved(), "a draft is not saved work");
         self.save(true, true, "was kept though the agent changed where it goes");
         assert_eq!(self.showing(), Some((field.to_owned(), false)), "a save that failed keeps the fill");
         self.save(true, true, "was kept at the second try of a save that failed");
@@ -205,18 +209,29 @@ impl<S: AgentScreen> Check<'_, S> {
         self.save(true, true, "was kept though the saved record went back");
     }
 
-    /// A new secret typed into the form is not the stored one: it stays while the others go.
+    /// Types a new secret into the one at `at` of `secrets`.
+    fn type_secret(&mut self, at: usize) {
+        let (view, type_secret) = (self.view.clone(), self.case.type_secret);
+        self.cx.update(|window, cx| view.update(cx, |view, cx| type_secret(view, at, window, cx)));
+        (self.case.settle)(self.cx);
+        let probe = self.request("probe", &[]);
+        let typed = self.view.read_with(self.cx, |view, cx| view.secrets(&probe, cx).get(at).map(|secret| secret.typed));
+        assert_eq!(typed, Some(true), "`secrets` does not say that secret {at} was typed");
+    }
+
+    /// A typed secret is unsaved work of its own, and it is not the stored one: it stays while the others go.
     fn typed_secrets(&mut self, moved: (&str, AgentFieldRole, &str)) {
         let probe = self.request("probe", &[]);
         let count = self.view.read_with(self.cx, |view, cx| view.secrets(&probe, cx).len());
         for at in 0..count {
             self.lock();
+            self.show("opened", &[]);
+            assert!(!self.unsaved(), "a page that was only opened counts as unsaved");
+            self.type_secret(at);
+            assert!(self.unsaved(), "typed secret {at} alone does not count as unsaved");
+            self.lock();
             self.show("typed", &[moved]);
-            let (view, type_secret) = (self.view.clone(), self.case.type_secret);
-            self.cx.update(|window, cx| view.update(cx, |view, cx| type_secret(view, at, window, cx)));
-            (self.case.settle)(self.cx);
-            let typed = self.view.read_with(self.cx, |view, cx| view.secrets(&probe, cx).get(at).map(|secret| secret.typed));
-            assert_eq!(typed, Some(true), "`secrets` does not say that secret {at} was typed");
+            self.type_secret(at);
             self.save(true, true, "was kept though another secret was typed");
         }
     }
@@ -292,6 +307,9 @@ pub fn agent_screen_contract<S: AgentScreen>(view: &Entity<S>, case: &ScreenCase
     check.lock();
     check.show("last", &[moved]);
     check.save(false, true, "was kept by a save that worked");
+    assert_eq!(check.saved(first.field), first.held, "a save that worked did not write `{}`", first.field);
+    assert_eq!(check.showing(), None, "the fill is kept after a save that worked");
+    assert!(!check.unsaved(), "the page counts as unsaved after a save that worked");
     check.lock();
 }
 

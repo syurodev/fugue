@@ -4,6 +4,8 @@
 //!
 //! Purpose: the place the frames are seen. Owner: the app crate (FUG-515). Callers: the frame, in the demo.
 
+use std::collections::BTreeMap;
+
 use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentRequest, AgentScreen, AgentValue, FieldValue};
 use fugue_store::{SecretState, SlotKind};
 use gpui::prelude::*;
@@ -17,7 +19,7 @@ use ui_kit::{button, px, secret_note, text_input, ButtonKind, ControlSize, FormF
 mod scenes;
 pub(crate) use scenes::start;
 
-/// The id of the made-up saved item.
+/// The id of the made-up saved item; a new one that is saved gets the next number.
 const ITEM: &str = "1";
 /// The text fields: name, label, kind, role and the value saved for `ITEM` at first.
 const FIELDS: [(&str, &str, AgentFieldKind, AgentFieldRole, &str); 5] = [
@@ -51,18 +53,28 @@ struct Input {
     put: String,
 }
 
+/// A saved item of the made-up store: its values, in the order of `FIELDS`, and which of its secrets are stored.
+struct Record {
+    values: Vec<String>,
+    stored: [bool; 2],
+}
+
+/// What the store holds at first.
+fn first_records() -> Vec<Record> {
+    vec![Record { values: FIELDS.map(|field| field.4.to_owned()).into(), stored: [true; 2] }]
+}
+
 pub(crate) struct DemoForm {
     inputs: Vec<Input>,
     secrets: [Entity<InputState>; 2],
     fill: Option<AgentFill>,
-    /// The saved item is in the form.
-    open: bool,
+    /// Which saved item is in the form.
+    open: Option<usize>,
     /// An agent's request with load on click waits for the click.
     waiting: bool,
     dirty: bool,
-    /// The made-up saved item: its values, and which of its secrets are stored.
-    saved: Vec<String>,
-    stored: [bool; 2],
+    /// The made-up store. The item with id "1" is the first.
+    records: Vec<Record>,
     /// What the last Save did.
     said: Option<&'static str>,
 }
@@ -91,9 +103,14 @@ impl DemoForm {
             .detach();
             state
         });
-        let saved = FIELDS.map(|field| field.4.to_owned()).into();
-        let (inputs, stored) = (inputs.into(), [true; 2]);
-        Self { inputs, secrets, fill: None, open: false, waiting: false, dirty: false, saved, stored, said: None }
+        let (inputs, records) = (inputs.into(), first_records());
+        Self { inputs, secrets, fill: None, open: None, waiting: false, dirty: false, records, said: None }
+    }
+
+    /// Where the item that `target` names is in the store; `None` for a new one and for one that is not there.
+    fn at(&self, target: &BTreeMap<String, String>) -> Option<usize> {
+        let at = target.get("id")?.parse::<usize>().ok()?.checked_sub(1)?;
+        (at < self.records.len()).then_some(at)
     }
 
     /// The user changed a field.
@@ -119,18 +136,23 @@ impl DemoForm {
         cx.notify();
     }
 
-    /// Opens the saved item.
-    fn open_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let saved = self.saved.clone();
-        self.load(|at, _| saved.get(at).cloned(), window, cx);
-        self.open = true;
+    /// Opens the saved item at `at`.
+    fn open_record(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let values = self.records[at].values.clone();
+        self.load(|field, _| values.get(field).cloned(), window, cx);
+        self.open = Some(at);
     }
 
-    /// The saved item as it is now, or an empty form; then the draft of `fill`.
+    /// Opens the first saved item.
+    fn open_item(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_record(0, window, cx);
+    }
+
+    /// The item the request names as it is saved now, or an empty form; then the draft of `fill`.
     fn put_in(&mut self, fill: AgentFill, window: &mut Window, cx: &mut Context<Self>) {
         let request = fill.request().clone();
-        let item = request.target.contains_key("id");
-        let saved = self.saved.clone();
+        let item = self.at(&request.target);
+        let saved = item.map(|at| self.records[at].values.clone()).unwrap_or_default();
         let drafted = |name: &str| {
             let field = request.draft.iter().find(|field| field.name == name)?;
             match &field.value {
@@ -138,16 +160,18 @@ impl DemoForm {
                 AgentValue::List(_) => None,
             }
         };
-        self.load(|at, name| drafted(name).or_else(|| saved.get(at).filter(|_| item).cloned()), window, cx);
+        self.load(|at, name| drafted(name).or_else(|| saved.get(at).cloned()), window, cx);
         (self.open, self.waiting) = (item, false);
         self.dirty = fill.filled();
         self.fill = Some(fill);
     }
 
-    /// Save, as far as a made-up form can. With `fails` nothing is written and the fill stays. Says of each secret
-    /// whether the stored one was dropped.
+    /// Save, into the made-up store: over the item in the form, or as a new one. With `fails` nothing is written and the
+    /// fill stays. Says of each secret whether the stored one was dropped.
     fn save(&mut self, fails: bool, window: &mut Window, cx: &mut Context<Self>) -> Vec<bool> {
-        if self.waiting {
+        // Before the click nothing is open, and an empty form that nobody touched has nothing to write.
+        let empty = self.open.is_none() && self.fill.is_none() && !self.unsaved(cx);
+        if self.waiting || empty {
             return vec![false; SECRETS.len()];
         }
         let typed = self.secrets.each_ref().map(|secret| !secret.read(cx).value().is_empty());
@@ -155,15 +179,29 @@ impl DemoForm {
         if fails {
             return dropped.into();
         }
-        if self.open {
-            self.saved = FIELDS.iter().map(|field| self.holds(field.0, cx).map_or_else(String::new, |value| text(&value))).collect();
-            self.stored = std::array::from_fn(|at| typed[at] || (self.stored[at] && !dropped[at]));
-            self.open_item(window, cx);
-        }
+        let values = FIELDS.map(|field| normal(field.0, &self.value(field.0, cx).unwrap_or_default())).into();
+        let before = self.open.map_or([false; 2], |at| self.records[at].stored);
+        let record = Record { values, stored: std::array::from_fn(|at| typed[at] || (before[at] && !dropped[at])) };
+        let at = match self.open {
+            Some(at) => {
+                self.records[at] = record;
+                at
+            }
+            None => {
+                self.records.push(record);
+                self.records.len() - 1
+            }
+        };
+        self.open_record(at, window, cx);
         (self.fill, self.dirty) = (None, false);
         self.said = Some(if dropped.contains(&true) { SAVED_WITHOUT } else { SAVED });
         cx.notify();
         dropped.into()
+    }
+
+    /// A value was changed, or a secret typed.
+    fn unsaved(&self, cx: &App) -> bool {
+        self.dirty || self.secrets.iter().any(|secret| !secret.read(cx).value().is_empty())
     }
 
     fn value(&self, name: &str, cx: &App) -> Option<String> {
@@ -196,14 +234,14 @@ impl AgentScreen for DemoForm {
         let request = fill.request().clone();
         // Everything is checked before anything is set. No such item, or a value the form cannot take: refused, and
         // the page stays as it is.
-        if request.target.get("id").is_some_and(|id| id != ITEM) || !takable(&request.draft) {
+        if request.target.contains_key("id") && self.at(&request.target).is_none() || !takable(&request.draft) {
             return;
         }
         self.said = None;
         if request.load == AgentLoad::OnClick && !request.target.is_empty() {
             // Nothing is opened before the click; the draft waits.
             self.load(|_, _| None, window, cx);
-            (self.open, self.waiting, self.dirty) = (false, true, fill.filled());
+            (self.open, self.waiting, self.dirty) = (None, true, fill.filled());
             self.fill = Some(fill);
         } else {
             self.put_in(fill, window, cx);
@@ -213,23 +251,20 @@ impl AgentScreen for DemoForm {
 
     fn holds(&self, field: &str, cx: &App) -> Option<FieldValue> {
         // Nothing is in the form before an item is opened or a draft is put into it.
-        if self.waiting || (!self.open && self.fill.is_none()) {
+        if self.waiting || (self.open.is_none() && self.fill.is_none()) {
             return None;
         }
         Some(normal(field, &self.value(field, cx)?).into())
     }
 
     fn secrets(&self, request: &AgentRequest, cx: &App) -> Vec<SecretState> {
-        let item = request.target.get("id").is_some_and(|id| id == ITEM);
-        let state = |(stored, secret): (bool, &Entity<InputState>)| SecretState {
-            stored: stored && item,
-            typed: !secret.read(cx).value().is_empty(),
-        };
-        self.stored.into_iter().zip(&self.secrets).map(state).collect()
+        let stored = self.at(&request.target).map_or([false; 2], |at| self.records[at].stored);
+        let state = |(stored, secret): (bool, &Entity<InputState>)| SecretState { stored, typed: !secret.read(cx).value().is_empty() };
+        stored.into_iter().zip(&self.secrets).map(state).collect()
     }
 
-    fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
-        self.dirty
+    fn holds_unsaved(&self, _: &AgentRequest, cx: &App) -> bool {
+        self.unsaved(cx)
     }
 
     fn showing<'a>(&'a self, _: &'a App) -> Option<&'a AgentFill> {
@@ -237,16 +272,16 @@ impl AgentScreen for DemoForm {
     }
 
     fn saved(&self, request: &AgentRequest, field: &str, _: &App) -> Option<FieldValue> {
-        request.target.get("id").filter(|id| *id == ITEM)?;
+        let item = &self.records[self.at(&request.target)?];
         let at = FIELDS.iter().position(|each| each.0 == field)?;
-        self.saved.get(at).cloned().map(FieldValue::Text)
+        item.values.get(at).cloned().map(FieldValue::Text)
     }
 
     fn lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.fill, self.said) = (None, None);
-        (self.open, self.waiting, self.dirty) = (false, false, false);
-        // The saved item is read again from the vault after the unlock.
-        self.saved = FIELDS.map(|field| field.4.to_owned()).into();
+        (self.open, self.waiting, self.dirty) = (None, false, false);
+        // The saved items are read again from the vault after the unlock.
+        self.records = first_records();
         self.load(|_, _| None, window, cx);
     }
 }

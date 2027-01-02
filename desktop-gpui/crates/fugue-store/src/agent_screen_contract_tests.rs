@@ -64,8 +64,8 @@ impl Form {
         if request.target != item() || draft.iter().any(|(field, value)| field == "port" && value.parse::<u16>().is_err()) {
             fill.refuse();
         } else {
+            self.unsaved = !draft.is_empty();
             self.values.extend(draft);
-            self.unsaved = true;
         }
         cx.notify();
     }
@@ -123,7 +123,8 @@ impl AgentScreen for Outer {
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, cx: &App) -> bool {
-        self.form.read(cx).unsaved
+        let form = self.form.read(cx);
+        form.unsaved || form.typed.contains(&true)
     }
 
     fn showing<'a>(&'a self, cx: &'a App) -> Option<&'a AgentFill> {

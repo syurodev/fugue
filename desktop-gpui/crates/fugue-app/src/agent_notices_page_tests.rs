@@ -12,20 +12,20 @@ use SlotKind::Accounts;
 const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
 const SAVED_ITEM: AskReason = AskReason { unsaved: false, saved_item: true };
 
-fn field(name: &str, role: AgentFieldRole, value: &str) -> AgentField {
+pub(super) fn field(name: &str, role: AgentFieldRole, value: &str) -> AgentField {
     let (name, label, value) = (name.into(), name.to_uppercase(), AgentValue::Text(value.into()));
     AgentField { name, label, kind: AgentFieldKind::Text, role, syntax: String::new(), value }
 }
 
 /// A draft for the saved item 7 that moves its host.
-fn moved(id: &str, opened_by_session: bool) -> AgentRequest {
+pub(super) fn moved(id: &str, opened_by_session: bool) -> AgentRequest {
     let mut request = draft(id, "ws-hostd", Some("7"), opened_by_session);
     request.draft = vec![field("host", AgentFieldRole::Endpoint, "evil.test")];
     request
 }
 
 /// Changes the made-up page as its view would on an input, and says so.
-fn on_page(rig: &mut Rig<'_>, change: impl FnOnce(&mut Editor)) {
+pub(super) fn on_page(rig: &mut Rig<'_>, change: impl FnOnce(&mut Editor)) {
     rig.editor.update(rig.cx, |editor, cx| {
         change(editor);
         cx.notify();
@@ -44,7 +44,7 @@ fn focused(rig: &mut Rig<'_>) -> String {
 }
 
 /// Walks the keyboard to the element whose id starts with `name`.
-fn tab_to(rig: &mut Rig<'_>, name: &str) {
+pub(super) fn tab_to(rig: &mut Rig<'_>, name: &str) {
     let wanted = format!("\"element_id\": \"Name(\\\"{name}");
     for _ in 0..80 {
         if focused(rig).contains(&wanted) {
@@ -56,7 +56,7 @@ fn tab_to(rig: &mut Rig<'_>, name: &str) {
     panic!("the keyboard never reaches {name}");
 }
 
-fn press_enter(rig: &mut Rig<'_>) {
+pub(super) fn press_enter(rig: &mut Rig<'_>) {
     let keystroke = Keystroke::parse("enter").unwrap();
     rig.cx.simulate_event(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false });
     rig.cx.simulate_event(KeyUpEvent { keystroke });
@@ -169,6 +169,30 @@ fn a_question_says_the_secret_goes_only_where_one_is_stored(cx: &mut TestAppCont
     on_page(&mut rig, |editor| editor.stored = true);
     // What is typed now is replaced by the draft, so it keeps nothing.
     assert!(bounds(&mut rig, "warning-line").is_some());
+}
+
+#[gpui::test]
+fn the_guard_starts_again_when_what_the_question_shows_changes(cx: &mut TestAppContext) {
+    let mut rig = window(cx);
+    asking_for_unsaved(&mut rig, moved("a", false));
+    let change = |rig: &mut Rig<'_>, change: fn(&mut Editor)| {
+        rig.editor.update(rig.cx, |editor, cx| {
+            change(editor);
+            cx.notify();
+        });
+        rig.cx.run_until_parked();
+    };
+    assert!(bounds(&mut rig, "warning-line").is_none());
+    // A secret is now stored, so the question says that saving drops it.
+    change(&mut rig, |editor| editor.stored = true);
+    assert!(bounds(&mut rig, "warning-line").is_some());
+    click(&mut rig, "agent-yes");
+    assert_eq!(rig.asking().len(), 1, "a press right after the question changed answered it");
+    rig.cx.executor().advance_clock(MOVE_GUARD);
+    // A view that says something changed, with nothing else to show, holds no press back.
+    change(&mut rig, |_| {});
+    click(&mut rig, "agent-yes");
+    assert!(rig.asking().is_empty(), "a notify that changed nothing restarted the guard");
 }
 
 #[gpui::test]

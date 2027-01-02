@@ -6,7 +6,8 @@
 //!
 //! Neither is modal and neither takes the keyboard. Both fold in and out (`ui_kit::fold`); what is leaving takes no
 //! press and no key. A question's buttons are those of its request and its reason: a press that began on another
-//! answers nothing, and one that comes right after a question appears or changes is ignored (`MOVE_GUARD`).
+//! answers nothing, and one that comes right after a question appears, or after what it shows changes, is ignored
+//! (`MOVE_GUARD`). `agent_notices_room.rs` says how much of the slot they take.
 //!
 //! What they say is worked out when a request, a question or a registered view changes, not on every frame.
 //!
@@ -24,13 +25,13 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{div, AnyElement, Context, SharedString, Window};
 use gpui_component::v_flex;
-use ui_kit::{fold, in_sight, motion_off, one_line, px, screen_px, scroll_y, ChangeRow, Opening, Press, Retained, SCROLL_MAX_LIST};
+use ui_kit::{fold, in_sight, motion_off, one_line, px, scrollbar_for, ChangeRow, Opening, Press, Retained};
 
 use crate::agent_frames::{banner_frame, question_frame};
+use crate::agent_notices_room::{frames_max, table_max, Reach, TOP_PAD};
 use crate::agent_screens::Screen;
 use crate::frame::AppFrame;
 use crate::modules::has_view;
-use crate::slot::HEADER_H;
 
 /// The host cuts a session label at this many characters; a longer one is cut here too.
 const WHO_MAX: usize = 40;
@@ -40,12 +41,6 @@ const NAME_MAX: usize = 40;
 const ROWS_MAX: usize = 64;
 /// A slot narrower than this stacks the old value over the new one.
 const STACK_BELOW: f32 = 520.0;
-/// What a question takes beside its table, and what of the form stays in sight, by which the table's height is set.
-const QUESTION_H: f32 = 184.0;
-const FORM_H: f32 = 96.0;
-const TABLE_MIN_H: f32 = 64.0;
-/// The most of a slot's body that the frames take before they scroll as a whole.
-const SHARE: f32 = 0.75;
 /// The space under each block, which folds away with it.
 const ROW_GAP: f32 = 8.0;
 
@@ -56,8 +51,8 @@ pub(crate) enum Part {
     Banner,
 }
 
-/// One block as last worked out.
-#[derive(Clone)]
+/// One block as last worked out: all that is shown of it.
+#[derive(Clone, PartialEq)]
 pub(crate) struct Shown {
     pub(crate) request_id: String,
     /// Why a question asks; nothing for a banner.
@@ -90,8 +85,10 @@ pub(crate) struct SlotNotices {
     rows: Retained<Part, Shown>,
     /// A slot drawn for the first time shows what is there at once.
     started: bool,
-    /// The question on show, by request and reason, and from when its buttons take a press.
-    asked: Option<(String, AskReason, Instant)>,
+    /// The question on show, and from when its buttons take a press.
+    asked: Option<(Shown, Instant)>,
+    /// The scroll of the blocks and the focus of the question's buttons.
+    reach: Reach,
     /// The banner whose table the user opened, or closed again: the request, whether it is open, and the press.
     pub(crate) table: Option<(String, bool, Press)>,
     /// The departed blocks a timer already waits for.
@@ -101,7 +98,8 @@ pub(crate) struct SlotNotices {
 
 impl Default for SlotNotices {
     fn default() -> Self {
-        Self { rows: Retained::lasting(Opening::NOTICE), started: false, asked: None, table: None, expiring: Vec::new(), built: None }
+        let rows = Retained::lasting(Opening::NOTICE);
+        Self { rows, started: false, asked: None, reach: Reach::default(), table: None, expiring: Vec::new(), built: None }
     }
 }
 
@@ -258,14 +256,13 @@ impl AppFrame {
             return body;
         }
         let blocks = self.agent_blocks(slot.kind, width, height, window, cx);
-        let body_h = (height - f32::from(px(HEADER_H))).max(0.0);
-        // Above the form, never over it: a slot too short for both scrolls the frames and keeps some of the form.
+        let scroll = self.agent.notices.get(&slot.kind).map(|held| held.reach.scroll.clone()).unwrap_or_default();
+        // Above the form, never over it: a slot too short for both scrolls the frames and keeps what it can of the form.
         let frames = (!blocks.is_empty()).then(|| {
-            let id = ("agent-notices", slot.id.get() as usize);
-            // Never less than a question without its table takes, also in the frame before the grid has been laid out.
-            let most = (body_h * SHARE).max(f32::from(px(QUESTION_H)));
-            let area = scroll_y(id, screen_px(most)).child(v_flex().w_full().children(blocks));
-            div().flex_shrink_0().w_full().px_3().pt_3().debug_selector(|| "agent-notices".into()).child(area)
+            let area = div().id(("agent-notices", slot.id.get() as usize)).w_full().max_h(frames_max(height));
+            let column = v_flex().w_full().flex_shrink_0().pt(px(TOP_PAD)).children(blocks);
+            let area = scrollbar_for(area.overflow_y_scroll().track_scroll(&scroll).child(column), &scroll);
+            div().flex_shrink_0().w_full().px_3().debug_selector(|| "agent-notices".into()).child(area)
         });
         let body = div().flex_1().min_h_0().flex().flex_col().debug_selector(|| "agent-body".into()).child(body);
         div().flex_1().min_h_0().flex().flex_col().children(frames).child(body).into_any_element()
@@ -276,10 +273,16 @@ impl AppFrame {
         let still = motion_off(window, cx);
         let now = cx.background_executor().now();
         let held = self.agent.notices.entry(kind).or_default();
-        let asked = parts.iter().find(|(part, _)| *part == Part::Question).map(|(_, shown)| (&shown.request_id, shown.reason));
-        if held.asked.as_ref().map(|(id, reason, _)| (id, *reason)) != asked {
-            held.asked = asked.map(|(id, reason)| (id.clone(), reason, now + MOVE_GUARD));
+        // The guard starts again for another question and for another thing shown of the same one.
+        let asked = parts.iter().find(|(part, _)| *part == Part::Question).map(|(_, shown)| shown);
+        let before = held.asked.as_ref().map(|(shown, _)| shown);
+        if before != asked {
+            if before.map(|shown| (&shown.request_id, shown.reason)) != asked.map(|shown| (&shown.request_id, shown.reason)) {
+                held.reach.renew();
+            }
+            held.asked = asked.map(|shown| (shown.clone(), now + MOVE_GUARD));
         }
+        let answers = held.reach.answers(window, cx);
         // Seeding makes the rows anew, unmeasured, which asks for one more frame: done for a change only, never on
         // every frame of a window that stands still.
         let changed = !held.rows.keys().eq(parts.iter().map(|(part, _)| part));
@@ -290,8 +293,7 @@ impl AppFrame {
         }
         let table = held.table.clone();
         let stacked = width < f32::from(px(STACK_BELOW));
-        let most = f32::from(px(SCROLL_MAX_LIST));
-        let table_h = screen_px((height - f32::from(px(HEADER_H + QUESTION_H + FORM_H))).clamp(f32::from(px(TABLE_MIN_H)), most));
+        let table_h = table_max(height);
         let rows = held.rows.sample(window, cx);
         let departed: Vec<Part> = rows.iter().filter(|(row, _)| !row.present).map(|(row, _)| row.key).collect();
         let blocks: Vec<AnyElement> = rows
@@ -299,7 +301,7 @@ impl AppFrame {
             .map(|(row, u)| {
                 let (live, part, shown) = (row.present, row.key, &row.value);
                 let frame = match shown.yes {
-                    Some(yes) => question_frame(kind, shown, yes, live, stacked, table_h, cx),
+                    Some(_) => question_frame(kind, shown, &answers, live, stacked, table_h, cx),
                     None => banner_frame(kind, shown, table.as_ref(), live, stacked, table_h, cx),
                 };
                 let name = if part == Part::Question { "agent-question" } else { "agent-banner" };
@@ -351,7 +353,7 @@ impl AppFrame {
     pub(crate) fn answer_agent(&mut self, kind: SlotKind, request_id: &str, reason: AskReason, yes: bool, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let asked = self.agent.notices.get(&kind).and_then(|held| held.asked.as_ref());
-        let armed = asked.is_some_and(|(id, on_show, armed)| id == request_id && *on_show == reason && now >= *armed);
+        let armed = asked.is_some_and(|(shown, armed)| shown.request_id == request_id && shown.reason == reason && now >= *armed);
         let requests = self.window_state.read(cx).agent().clone();
         let stands = requests.read(cx).asking().any(|(request, asks)| request.request_id == request_id && asks == reason);
         if !armed || !stands {
@@ -379,6 +381,9 @@ impl AppFrame {
 #[cfg(test)]
 #[path = "agent_notices_page_tests.rs"]
 mod page_tests;
+#[cfg(test)]
+#[path = "agent_notices_room_tests.rs"]
+mod room_tests;
 #[cfg(test)]
 #[path = "agent_notices_tests.rs"]
 mod tests;

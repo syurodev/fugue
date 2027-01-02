@@ -83,3 +83,24 @@ fn a_letter_of_another_script_in_a_list_is_named_by_its_entry() {
     // Said once for an entry, not once for each of its values.
     assert_eq!(side.notes, ["Entry 2 contains the Cyrillic letter \"\u{440}\" (U+0440)"]);
 }
+
+#[test]
+fn entries_that_moved_are_said_also_when_others_changed() {
+    let host = |name: &'static str| -> &'static [(&'static str, &'static str)] {
+        match name {
+            "a" => &[("host", "a")],
+            "b" => &[("host", "b")],
+            "c" => &[("host", "c")],
+            _ => &[("host", "d")],
+        }
+    };
+    let hops = |names: [&'static str; 3]| list(&names.map(host));
+    let old = hops(["a", "b", "c"]);
+    assert_eq!(lines(&hops(["b", "a", "d"]), Some(&old)), ["2 entries unchanged, in another order", "3. Host: d"]);
+    assert_eq!(lines(&hops(["a", "b", "d"]), Some(&old)), ["2 entries unchanged", "3. Host: d"]);
+    // One taken out or put in moves no other.
+    assert_eq!(lines(&list(&[host("a"), host("c")]), Some(&old)), ["2 entries unchanged"]);
+    assert_eq!(lines(&hops(["d", "a", "b"]), Some(&old)), ["2 entries unchanged", "1. Host: d"]);
+    // The same entry twice does not read as a move.
+    assert_eq!(lines(&hops(["b", "a", "b"]), Some(&list(&[host("a"), host("b")]))), ["2 entries unchanged", "3. Host: b"]);
+}

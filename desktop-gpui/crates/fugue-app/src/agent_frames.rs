@@ -15,6 +15,7 @@ use ui_kit::{
 };
 
 use crate::agent_notices::Shown;
+use crate::agent_notices_room::Answers;
 use crate::frame::AppFrame;
 
 /// An id that is this block's alone, so that a press cannot pass from one request's button to another's, nor from a
@@ -40,7 +41,7 @@ fn newer_line(shown: &Shown, cx: &App) -> Option<Stateful<gpui::Div>> {
 pub(crate) fn question_frame(
     kind: SlotKind,
     shown: &Shown,
-    yes: &'static str,
+    answers: &Answers,
     live: bool,
     stacked: bool,
     table_h: Pixels,
@@ -48,15 +49,21 @@ pub(crate) fn question_frame(
 ) -> Banner {
     let answer = |name: &str, label: &'static str, said: bool, cx: &mut Context<AppFrame>| {
         let (id, reason) = (shown.request_id.clone(), shown.reason);
+        let at = usize::from(!said);
         let button = button(own(name, shown), label, ButtonKind::Bordered, ControlSize::Compact).tab_stop(live);
-        let button = button.when(live, |el| el.on_click(cx.listener(move |this, _, _, cx| this.answer_agent(kind, &id, reason, said, cx))));
+        let button = button.when(live, |el| {
+            el.track_focus(&answers.handles[at]).on_click(cx.listener(move |this, _, _, cx| this.answer_agent(kind, &id, reason, said, cx)))
+        });
         div()
+            .relative()
             .debug_selector({
                 let name = name.to_owned();
                 move || name
             })
             .child(button)
+            .children(live.then(|| answers.seek(at)).flatten())
     };
+    let yes = shown.yes.unwrap_or_default();
     let buttons = h_flex().flex_wrap().gap_2().child(answer("agent-yes", yes, true, cx)).child(answer("agent-keep", KEEP_MINE, false, cx));
     let secret = secret_line(shown, cx);
     let table = (!shown.rows.is_empty()).then(|| {

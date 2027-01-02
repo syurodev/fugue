@@ -9,6 +9,8 @@
 //!   form, where the screen of the case waits before it refuses;
 //! - `holds` and `saved` answer in one shape, `secrets` lists every secret, and Save drops what the secret rule says,
 //!   by the saved record as it is then, and keeps a newly typed one;
+//! - `holds_unsaved` says so after a typed secret alone and after a draft, and not for a page that was only opened or
+//!   whose save worked;
 //! - `AgentFill::edited` is called for the user's changes only, and the view notifies after one;
 //! - `lock` empties the inputs and typed secrets.
 //!
@@ -73,7 +75,7 @@ pub trait AgentScreen: 'static + Sized {
     /// True while showing `request` would write over, or hide, work that is not saved. Nothing is then moved or shown:
     /// the request waits for a yes of the user. It is asked before the slot goes to the request's workspace, so judge
     /// by the request, not by what is in view. A draft an agent filled that the user has not saved counts as unsaved,
-    /// as the user's own edits do.
+    /// as the user's own edits do. A typed secret counts as unsaved, also when nothing else was changed.
     fn holds_unsaved(&self, request: &AgentRequest, cx: &App) -> bool;
 
     /// The fill of the page the view still holds. The banner that says who asked is for its request, and what no view

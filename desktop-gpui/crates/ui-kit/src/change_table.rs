@@ -34,7 +34,7 @@ const SIDE_W: f32 = 28.0;
 const LINE_STEP: f32 = 24.0;
 
 /// One field's change.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct ChangeRow {
     pub label: SharedString,
     /// The lines of the saved value; `None` where it is not known.

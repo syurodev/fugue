@@ -191,7 +191,7 @@ impl AppFrame {
     }
 
     /// The height a slot of the grid at rest has, by where the grid was last laid out.
-    fn resting_height(&self, id: SlotId) -> f32 {
+    pub(crate) fn resting_height(&self, id: SlotId) -> f32 {
         let grid = f32::from(self.grid_bounds.get().size.height);
         if self.grid.maximized() == Some(id) {
             return grid;

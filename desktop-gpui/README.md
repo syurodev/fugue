@@ -2323,7 +2323,8 @@ nothing by itself. This part serves every module.
    `target_is_place`. The trait says what each owes. `show` is handed an `AgentFill`: check the request, set the form to
    the saved item or empty it, fill it from `request().draft`, keep the fill until a save has succeeded and give it back
    from `showing` while the view holds that page (`request().screen` says which screen). A screen that has to wait for a
-   read before it can fill sets the form to the saved item, or empties it, first.
+   read before it can fill sets the form to the saved item, or empties it, first. A typed secret counts as unsaved in
+   `holds_unsaved`, also when nothing else was changed.
 2. In the form: mark every field the agent filled (`ui_kit::FormField::filled_by_agent` or `ui_kit::agent_marker`, while
    `AgentFill::is_agents`), call `AgentFill::edited` when the user changes a value, and draw `ui_kit::secret_note` under
    a secret field with the place by the form's values now. Nothing makes the compiler ask for the mark: a review does.
@@ -2391,7 +2392,11 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   the request to its screen; "Keep mine" drops it and mutes that screen and target for the session. Nothing is filled
   before the yes. The oldest question of a slot is asked first.
 - **Presses**: a question's buttons are those of its request and its reason. A press that began on another answers
-  nothing, and one within `MOVE_GUARD` of a question appearing or changing is ignored.
+  nothing, and one within `MOVE_GUARD` of a question appearing, or of what it shows changing (its words, a row, the line
+  about the secret), is ignored.
+- **A low slot**: the banner and the question never take more than the slot has. The table gives way first, then both
+  scroll as a whole, with their scrollbar, and a button that gets the keyboard is brought into sight. The form keeps
+  some room where there is room for both (`agent_notices_room.rs`).
 - **A newer draft** that takes the place of one on screen says "<session> sent a newer draft." **A refusal** by the
   screen says "<session>'s draft could not be filled in.", and the page it had keeps its banner. One that comes after
   the screen took the request (`AgentFill::refuse`) says the same sentence and leaves no banner; the screen gives the
@@ -2401,8 +2406,8 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   any request does, so a question hidden after its time is gone at once.
 - **Changes**: how many fields would change, then the fields of the fill that differ from the saved record as it reads
   now: trust anchors first, then where the secret goes, then the rest, with "not known" where the module gives no saved
-  value. A list is one field: an entry the other side has too, wherever it stands, is only counted, the
-  others are written one line per attribute, those that decide first. At most 64 rows and 40 lines a side (the last line
+  value. A list is one field: an entry the other side has too, wherever it stands, is only counted ("in another order"
+  where those that both have do not keep their order), the others are written one line per attribute, those that decide first. At most 64 rows and 40 lines a side (the last line
   says how many are not shown, and how many of them decide), and no rows while the table is closed. The rows scroll,
   also by keyboard.
 - **The secret**: it is dropped by whatever sends it with the form's values (Save, Test, Connect) when a field of the
@@ -2424,4 +2429,5 @@ nothing for it and the form is never covered. The drawing parts are in `ui-kit` 
   what is leaving takes no press and no key.
 
 **Seeing it**: `FUGUE_DEMO=1 FUGUE_DEMO_AGENT=<scene> cargo run -p fugue-app`, with `opened`, `filled`, `unsaved`,
-`saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script` or `narrow`; `FUGUE_DEMO_SCALE=1.5` for large text.
+`saved`, `both`, `changes`, `newer`, `refused`, `long`, `hostile`, `script`, `narrow` or `low` (a window 600 high);
+`FUGUE_DEMO_SCALE=1.5` for large text.

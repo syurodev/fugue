@@ -9,6 +9,7 @@
 mod agent_demo;
 mod agent_frames;
 mod agent_notices;
+mod agent_notices_room;
 mod agent_screens;
 mod agent_slot;
 #[cfg(test)]
