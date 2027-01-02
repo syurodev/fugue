@@ -20,10 +20,11 @@ impl Draft {
         self.sign_in = DbAuth::UserPassword;
         let tunnel = !self.ssh_config_id.is_empty();
         if parsed.ssl_mode != DbSslMode::Default && row.ssl {
-            (self.ssl_mode, self.ssl_chosen) = (parsed.ssl_mode, true);
+            (self.ssl_mode, self.ssl_chosen, self.agent_ssl) = (parsed.ssl_mode, true, false);
         } else if !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, tunnel);
         }
+        self.keep_floor();
         for (field, read) in [(&mut self.ca_path, parsed.ssl_ca_path), (&mut self.cert_path, parsed.ssl_cert_path)] {
             if !read.is_empty() {
                 *field = read;
@@ -47,12 +48,15 @@ impl Draft {
             self.held = Some(Held { id: parsed.pending_id, floor, user: self.user.clone() });
             (self.held_lost, self.password_typed) = (false, false);
         } else if let Some(held) = held {
-            let same = server == (self.route(), self.engine) && held.is_of(&self.user);
-            if same && rank(self.ssl_mode) >= rank(held.floor) {
+            if server == (self.route(), self.engine) && held.is_of(&self.user) {
                 self.held = Some(held);
             } else {
                 self.held_lost = true;
             }
+        }
+        // The host refuses a held password for a weaker mode than its floor.
+        if self.held.as_ref().is_some_and(|held| rank(self.ssl_mode) < rank(held.floor)) {
+            (self.held, self.held_lost) = (None, true);
         }
         self.url = self.plain_url();
     }

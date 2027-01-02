@@ -11,6 +11,8 @@ use crate::validate::{error_of, errors, said, said_at_once, secret_errors, test_
 impl Form {
     /// What is drawn from the draft and the store, worked out once for each change and not for each frame.
     pub(super) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.tell_raised();
+        self.agent.dropped = self.drops_now(cx);
         let state = self.store.read(cx).state();
         let choices = state.ssh_choices(&self.workspace.0).and_then(|read| read.value()).map_or(&[][..], Vec::as_slice);
         self.found = errors(&self.draft, choices);

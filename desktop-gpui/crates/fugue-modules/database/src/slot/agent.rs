@@ -211,7 +211,7 @@ impl AgentScreen for DatabaseSlot {
 
     fn holds_unsaved(&self, _: &AgentRequest, cx: &App) -> bool {
         let waiting = self.waiting.as_ref().is_some_and(|waiting| waiting.fill.filled() && !waiting.fill.is_refused());
-        waiting || self.form_shown().is_some_and(|form| form.read(cx).has_work(cx))
+        waiting || self.form_shown().map(|form| form.read(cx)).is_some_and(|form| form.has_work(cx) || form.is_deleting())
     }
 
     /// A slot that is closed, with no tree beside it, opens on the person's own workspace as a press does.
@@ -233,12 +233,15 @@ impl AgentScreen for DatabaseSlot {
     fn lock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         (self.waiting, self.leaving, self.failure) = (None, None, None);
         if let Some(form) = self.form_shown().cloned() {
-            let filled = form.read(cx).held_a_fill();
+            // A page an agent had its hand in goes, unless the user changed a setting and nothing of the agent's is
+            // left unsaved: then it is kept as a form of the tree is. The secrets go either way.
+            let state = form.read(cx);
+            let filled = state.holds_draft() || state.held_a_fill() && !state.changed_settings();
             form.update(cx, |form, cx| match filled {
                 true => form.put_away(window, cx),
                 false => form.forget_secrets(Lost::Locked, window, cx),
             });
-            // Nothing of a request stays in an input, saved since or not.
+            // Nothing of a request stays in an input.
             if filled {
                 self.page = Page::Start;
                 self.form_events.clear();

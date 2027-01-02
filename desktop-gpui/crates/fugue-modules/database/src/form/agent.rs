@@ -5,7 +5,7 @@ use fugue_store::{AgentFill, DbAuth, DbSaveMode, DbSecrets, DbSshChoice, FieldVa
 use gpui::{App, Context, Window};
 
 use super::Form;
-use crate::agent::{field as fillable, value_of, Made, FILLED};
+use crate::agent::{derived_of, field as fillable, value_of, Made, FILLED};
 use crate::draft::Draft;
 use crate::fields::{Field, Tab};
 use crate::secret_state::{SecretKind, SecretWords};
@@ -22,8 +22,10 @@ pub(super) struct Agent {
     fill: Option<AgentFill>,
     /// The environment label was picked since the fill.
     pub(super) label_confirmed: bool,
-    /// The form has held a fill: a lock leaves nothing of it, saved or not.
+    /// The form has held a fill: the window hears of every later change of it, also of the save that ends the fill.
     held_one: bool,
+    /// Whether the password and the key password the host stored are not used, as of the last change.
+    pub(super) dropped: (bool, bool),
 }
 
 impl Agent {
@@ -41,7 +43,7 @@ impl Form {
         for derived in made.derived {
             fill.derive(derived.field.name(), derived.label, derived.role, derived.value);
         }
-        self.agent = Agent { fill: Some(fill), label_confirmed: false, held_one: true };
+        self.agent = Agent { fill: Some(fill), held_one: true, ..Agent::default() };
         self.sync_inputs(Some(&before), window, cx);
         // It opens where the first filled field is, in the order the form shows them; the keyboard stays where it is.
         let order = [
@@ -91,10 +93,23 @@ impl Form {
         value_of(&self.draft, self.choices(cx), fillable(name)?).map(FieldValue::from)
     }
 
-    /// The same of the newest saved record of the form's connection.
-    fn saved_value(&self, name: &str, cx: &App) -> Option<FieldValue> {
-        let record = self.store.read(cx).state().detailed(&self.workspace.0, &self.draft.id)?;
-        value_of(&Draft::of(record), self.choices(cx), fillable(name)?).map(FieldValue::from)
+    /// The newest saved record of the form's connection, as a draft to compare with. Built once for a question.
+    fn saved_draft(&self, cx: &App) -> Option<Draft> {
+        self.store.read(cx).state().detailed(&self.workspace.0, &self.draft.id).map(Draft::of)
+    }
+
+    /// What `saved` holds in the field an agent names, as `holds` says it of the form.
+    fn saved_value(&self, saved: Option<&Draft>, name: &str, cx: &App) -> Option<FieldValue> {
+        value_of(saved?, self.choices(cx), fillable(name)?).map(FieldValue::from)
+    }
+
+    /// Lists a mode the form raised because the connection left this machine: it is marked and judged as the draft's.
+    pub(super) fn tell_raised(&mut self) {
+        if !std::mem::take(&mut self.draft.ssl_raised) {
+            return;
+        }
+        let (Some(fill), Some(mode)) = (&mut self.agent.fill, derived_of(&self.draft, None, Field::SslMode)) else { return };
+        fill.derive(mode.field.name(), mode.label, mode.role, mode.value);
     }
 
     pub(crate) fn secret_states(&self, cx: &App) -> Vec<SecretState> {
@@ -111,7 +126,8 @@ impl Form {
     /// this form while it is being updated.
     pub(super) fn drops(&self, typed: bool, key_typed: bool, cx: &App) -> (bool, bool) {
         let Some(fill) = &self.agent.fill else { return (false, false) };
-        let drops = |typed| fill.drops_secret(typed, |name| self.holds(name, cx), |name| self.saved_value(name, cx));
+        let saved = self.saved_draft(cx);
+        let drops = |typed| fill.drops_secret(typed, |name| self.holds(name, cx), |name| self.saved_value(saved.as_ref(), name, cx));
         (drops(typed), drops(key_typed))
     }
 
@@ -122,8 +138,8 @@ impl Form {
 
     /// The draft's words for a secret, but where the fill takes the stored one away they say so: one line at the
     /// field, beside the banner's.
-    pub(super) fn words_of(&self, kind: SecretKind, cx: &App) -> SecretWords {
-        let (password, key) = self.drops_now(cx);
+    pub(super) fn words_of(&self, kind: SecretKind) -> SecretWords {
+        let (password, key) = self.agent.dropped;
         let (words, dropped, stored, not_used) = match kind {
             SecretKind::Password => {
                 let stored = self.draft.has_password && !self.draft.clear_password;
@@ -144,7 +160,9 @@ impl Form {
     pub(super) fn untestable(&self, secrets: &DbSecrets, cx: &App) -> Option<(Field, &'static str)> {
         let (password, key) = self.drops(secrets.password.is_some() || !secrets.pending_id.is_empty(), secrets.key_password.is_some(), cx);
         // A password kept until restart is the host's, whatever the record says of it.
-        let stored = |has: bool| has || self.draft.save_mode == DbSaveMode::UntilRestart;
+        // Only a connection saved as kept for ever is known by its record to hold nothing: one kept until restart, or
+        // never, may have a password handed over to the host, which a test would send.
+        let stored = |has: bool| has || self.base.save_mode != DbSaveMode::Forever;
         if password && self.draft.sign_in == DbAuth::UserPassword && stored(self.draft.has_password) {
             return Some((Field::Password, TYPE_TO_TEST));
         }
@@ -163,7 +181,8 @@ impl Form {
     /// Whether the label of a saved connection is to be picked again: the fill changed where it connects.
     pub(super) fn needs_label(&self, cx: &App) -> bool {
         let Some(fill) = self.agent.fill.as_ref().filter(|fill| fill.saved_item() && !self.agent.label_confirmed) else { return false };
-        !fill.moved(|name| self.holds(name, cx), |name| self.saved_value(name, cx)).is_empty()
+        let saved = self.saved_draft(cx);
+        !fill.moved(|name| self.holds(name, cx), |name| self.saved_value(saved.as_ref(), name, cx)).is_empty()
     }
 
     /// The user changed the form: the marks go from `named` and from every field whose value changed with it.

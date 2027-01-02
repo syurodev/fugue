@@ -76,14 +76,14 @@ impl Form {
         }
         let busy = self.draft.saving;
         let input = text_input(&self.inputs.key_password, ControlSize::Default).aria_label("Client Key Password").disabled(busy);
-        let words = self.words_of(SecretKind::KeyPassword, cx);
+        let words = self.words_of(SecretKind::KeyPassword);
         let field = FormField::new("Client Key Password", input).error(words.error.or_else(|| self.error(Field::KeyPassword)));
         let field = match words.help {
             Some(help) => field.help(help),
             None => field,
         };
         let field = self.dismissable(field, words.dismiss, SecretKind::KeyPassword, cx);
-        let remove = (self.draft.saved() && self.draft.has_key_password).then(|| {
+        let remove = (self.draft.saved() && self.draft.has_key_password && !self.agent.dropped.1).then(|| {
             let form = cx.entity().downgrade();
             let change = move |on: bool, window: &mut Window, cx: &mut gpui::App| {
                 form.update(cx, |form, cx| {

@@ -31,7 +31,7 @@ mod test_panel;
 
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use fugue_store::{DatabaseEvent, DatabaseStore, DbConnection, DbStatus, DbStep};
 use gpui::prelude::*;
@@ -108,6 +108,8 @@ pub struct Form {
     saving: Option<Saving>,
     copying: Option<u64>,
     deleting: Option<u64>,
+    /// Alive while the question about deleting is open: its answer holds the other end.
+    question: Weak<()>,
     url_error: Option<&'static str>,
     /// The change of the schema filter that was just refused.
     refused: Option<Refused>,
@@ -174,6 +176,7 @@ impl Form {
             saving: None,
             copying: None,
             deleting: None,
+            question: Weak::new(),
             url_error: None,
             refused: None,
             test: None,

@@ -33,7 +33,7 @@ impl Form {
         if open {
             return column.child(user).into_any_element();
         }
-        let words = self.words_of(SecretKind::Password, cx);
+        let words = self.words_of(SecretKind::Password);
         // Enabled also while the stored one is to be removed: typing takes that tick away.
         let input = text_input(&self.inputs.password, ControlSize::Default).aria_label("Password").disabled(busy);
         let password = FormField::new("Password", input).error(words.error.or_else(|| self.error(Field::Password)));
@@ -44,7 +44,8 @@ impl Form {
         let password = self.dismissable(password, words.dismiss, SecretKind::Password, cx);
         let password = v_flex().w_full().gap_1().child(self.at(Field::Password, password));
         let password = password.children(self.secret_note("database-secret-note", "password", cx)).into_any_element();
-        let remove = (self.draft.saved() && self.draft.has_password).then(|| {
+        // Where the fill takes the stored one away there is nothing to choose: saving removes it.
+        let remove = (self.draft.saved() && self.draft.has_password && !self.agent.dropped.0).then(|| {
             let form = cx.entity().downgrade();
             let change = move |on: bool, window: &mut gpui::Window, cx: &mut gpui::App| {
                 form.update(cx, |form, cx| {

@@ -1,5 +1,7 @@
 //! What the form's buttons do, and what the store tells of it: save, read a URL, test, copy, delete and leave.
 
+use std::rc::Rc;
+
 use fugue_store::{DatabaseEvent, DbFailure, DbOp, DbSave, DbStatus};
 use gpui::{App, Context, Task, Window};
 use ui_kit::{open_dialog, DialogSpec};
@@ -10,6 +12,9 @@ use crate::delete::ask_delete;
 use crate::fields::{Edit, Field};
 use crate::secret_state::Lost;
 use crate::steps::expected;
+
+/// A yes that came after the form it was asked in was replaced or emptied.
+const FORM_GONE: &str = "This form is not open any more, so nothing was deleted. Delete the connection from the list.";
 
 impl Form {
     fn fail(&mut self, failure: &DbFailure, cx: &mut Context<Self>) {
@@ -75,6 +80,8 @@ impl Form {
     fn save_failed(&mut self, failure: &DbFailure, saving: &Saving, window: &mut Window, cx: &mut Context<Self>) {
         // The host gives the password of a URL to one save only, also to one that then fails.
         self.draft.apply(Edit::NotKept { password: saving.password, key_password: saving.key_password, why: Lost::SaveFailed });
+        // A typed secret that is gone leaves the stored one where it was.
+        self.refresh(cx);
         // Sending emptied the URL's input. The read URL has no password, so it comes back.
         self.show_url(window, cx);
         // A name that is taken is said under its field, until the name changes.
@@ -148,6 +155,8 @@ impl Form {
         self.failure = None;
         if result.is_ok() {
             self.agent.saved();
+            // A mode the user saved is their choice.
+            self.draft.agent_ssl = false;
         }
         self.draft.apply(Edit::Saving(false));
         self.sync_paths(cx);
@@ -159,6 +168,7 @@ impl Form {
             Some(record) => self.load(record, window, cx),
             None => self.became(id),
         }
+        self.refresh(cx);
         cx.emit(FormEvent::Saved(self.draft.id.clone()));
         if password_missing {
             self.draft.apply(Edit::NotKept { password: true, key_password: false, why: Lost::UrlNotKept });
@@ -242,15 +252,23 @@ impl Form {
         cx.notify();
     }
 
+    /// Whether the question about deleting is open, or the delete it sent is not answered.
+    pub(crate) fn is_deleting(&self) -> bool {
+        self.deleting.is_some() || self.question.strong_count() > 0
+    }
+
     pub(super) fn ask_delete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let form = cx.entity().downgrade();
+        let open = Rc::new(());
+        self.question = Rc::downgrade(&open);
         let delete = move |cx: &mut gpui::App| {
+            let _held_while_open = &open;
             let sent = form.update(cx, |form, cx| {
                 let (workspace, id) = (form.workspace.0.clone(), form.draft.id.clone());
                 let sent = form.store.update(cx, |store, cx| store.delete(&workspace, &id, cx));
                 sent.map(|ticket| (form.deleting, form.deleted_here) = (Some(ticket), true))
             });
-            sent.unwrap_or(Ok(()))
+            sent.unwrap_or_else(|_| Err(DbFailure { code: String::new(), message: FORM_GONE }))
         };
         ask_delete(&self.base.name, delete, window, cx);
     }

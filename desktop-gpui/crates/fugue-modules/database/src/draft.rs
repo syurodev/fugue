@@ -81,6 +81,10 @@ pub struct Draft {
     pub saving: bool,
     /// The SSL mode was chosen, so a change of host or tunnel no longer moves it.
     pub(crate) ssl_chosen: bool,
+    /// The chosen mode is an agent's: it does not follow the connection to another machine unencrypted.
+    pub(crate) agent_ssl: bool,
+    /// The form raised that mode, and the fill has not been told yet.
+    pub(crate) ssl_raised: bool,
 }
 
 /// `localhost` or a loopback address, as the host reads it: the only hosts where an open connection stays on the
@@ -166,6 +170,8 @@ impl Draft {
             name_refused: None,
             saving: false,
             ssl_chosen: true,
+            agent_ssl: false,
+            ssl_raised: false,
         }
     }
 
@@ -224,7 +230,7 @@ impl Draft {
             }
             Edit::Scope(_) => {}
             Edit::SshConfig(id) => (self.ssh_config_id, moved_server) = (id, true),
-            Edit::SslMode(mode) => (self.ssl_mode, self.ssl_chosen, chose_ssl) = (mode, true, true),
+            Edit::SslMode(mode) => (self.ssl_mode, self.ssl_chosen, self.agent_ssl, chose_ssl) = (mode, true, false, true),
             Edit::CaPath(path) => self.ca_path = path,
             Edit::CertPath(path) => self.cert_path = path,
             Edit::KeyPath(path) => self.key_path = path,
@@ -260,12 +266,23 @@ impl Draft {
         if moved_server && !self.ssl_chosen {
             self.ssl_mode = default_ssl(&self.host, !self.ssh_config_id.is_empty());
         }
+        self.keep_floor();
         // The host holds the URL's password for one server and does not check the user: another host, port, CA file,
         // tunnel or user, or a weaker mode, loses it.
         let elsewhere = before != self.route();
         let weaker = |held: &Held| chose_ssl && rank(self.ssl_mode) < rank(held.floor);
         if held_before.is_some_and(|held| elsewhere || !held.is_of(&self.user) || weaker(&held)) {
             self.lose_held();
+        }
+    }
+
+    /// SSL off that an agent set holds only where a connection starts without it. Elsewhere the mode is the default
+    /// of that place again, and follows it from then on.
+    pub(crate) fn keep_floor(&mut self) {
+        let off = self.ssl_mode == DbSslMode::Disable && engine(self.engine).ssl;
+        let default = default_ssl(&self.host, !self.ssh_config_id.is_empty());
+        if self.agent_ssl && off && default != DbSslMode::Disable {
+            (self.ssl_mode, self.ssl_chosen, self.agent_ssl, self.ssl_raised) = (default, false, false, true);
         }
     }
 

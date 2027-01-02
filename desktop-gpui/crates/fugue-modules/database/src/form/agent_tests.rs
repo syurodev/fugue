@@ -8,7 +8,7 @@ use std::rc::Rc;
 use fugue_store::{
     AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentRequest, AgentScreen, AgentValue, DatabaseCommand, DatabaseStore,
 };
-use fugue_store::{DbAuth, DbConnection, DbEngine, DbSave, DbSaveMode, DbScope, DbSshChoice, DbSslMode, DbStatus, FieldValue};
+use fugue_store::{DbAuth, DbConnection, DbEngine, DbParsedUrl, DbSave, DbSaveMode, DbScope, DbSshChoice, DbSslMode, DbStatus, FieldValue};
 use gpui::{AppContext, Entity, TestAppContext, VisualTestContext, Window};
 use gpui_component::Root;
 
@@ -209,6 +209,9 @@ fn tested(commands: &[DatabaseCommand]) -> bool {
 #[path = "agent_contract_tests.rs"]
 mod contract;
 
+#[path = "agent_rules_tests.rs"]
+mod rules;
+
 #[gpui::test]
 fn a_request_saves_tests_and_reads_no_server(cx: &mut TestAppContext) {
     let mut rig = rig(record(), cx);
@@ -232,7 +235,7 @@ fn a_moved_connection_asks_for_the_environment_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_connection_moved_back_and_a_new_one_ask_nothing(cx: &mut TestAppContext) {
+fn a_connection_moved_back_asks_nothing(cx: &mut TestAppContext) {
     let mut rig = rig(record(), cx);
     rig.hand(request(Some("c1"), &[("host", "other.acme.test")]));
     rig.edit(Edit::Host("db.acme.test".into()));

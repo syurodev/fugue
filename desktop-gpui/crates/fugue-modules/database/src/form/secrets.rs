@@ -68,6 +68,11 @@ impl Form {
         self.holds_draft() || !self.draft.is_untouched(&self.base, &self.inputs.url.read(cx).value())
     }
 
+    /// Whether a setting differs from the saved record, or from the new form as it opened. Typed secrets aside.
+    pub(crate) fn changed_settings(&self) -> bool {
+        self.draft.settings() != self.base.settings()
+    }
+
     /// The form goes: its secrets first, and what is open over it.
     pub(crate) fn put_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.drop_test(cx);

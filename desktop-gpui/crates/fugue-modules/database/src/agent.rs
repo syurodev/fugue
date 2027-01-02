@@ -82,6 +82,12 @@ fn deciding(field: Field) -> Option<(AgentFieldRole, &'static str)> {
     }
 }
 
+/// `field` as `draft` holds it, for the fill to list, when it decides where a stored secret goes.
+pub(crate) fn derived_of(draft: &Draft, ssh: Option<&[DbSshChoice]>, field: Field) -> Option<Derived> {
+    let (role, label) = deciding(field)?;
+    Some(Derived { field, label, role, value: value_of(draft, ssh, field)? })
+}
+
 pub(crate) fn nfc(text: &str) -> String {
     ComposingNormalizerBorrowed::new_nfc().normalize(text).into_owned()
 }
@@ -191,6 +197,7 @@ pub(crate) fn fill_over(base: &Draft, fields: &[AgentField], ssh: Option<&[DbSsh
     let edits = sent.iter().map(|(field, value)| edit_of(*field, value, ssh)).collect::<Option<Vec<_>>>()?;
     let mut draft = base.clone();
     draft.moved_by(|draft| edits.into_iter().for_each(|edit| draft.apply(edit)));
+    draft.agent_ssl = sent.iter().any(|(named, _)| *named == Field::SslMode);
     // What the rules of the form made of a value is what was sent, or the draft is not what the agent asked for: a
     // certificate file with SSL off, say.
     let kept = |(field, value): &(Field, &str)| {
@@ -207,11 +214,8 @@ pub(crate) fn fill_over(base: &Draft, fields: &[AgentField], ssh: Option<&[DbSsh
     if errors(&draft, ssh.unwrap_or_default()).iter().any(|(field, _)| refused(*field)) || below_the_floor(&draft, &named) {
         return None;
     }
-    let derived = FILLED.into_iter().filter(|field| !named.contains(field)).filter_map(|field| {
-        let (role, label) = deciding(field)?;
-        let value = value_of(&draft, ssh, field)?;
-        (value_of(base, ssh, field).as_ref() != Some(&value)).then_some(Derived { field, label, role, value })
-    });
+    let changed = |field: &Field| !named.contains(field) && value_of(base, ssh, *field) != value_of(&draft, ssh, *field);
+    let derived = FILLED.into_iter().filter(changed).filter_map(|field| derived_of(&draft, ssh, field));
     Some(Made { derived: derived.collect(), draft })
 }
 
