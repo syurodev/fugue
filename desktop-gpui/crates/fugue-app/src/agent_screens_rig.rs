@@ -5,7 +5,8 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use fugue_store::{
-    AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentStore, AgentValue, FieldValue, SessionStore, SlotId, Split,
+    AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentStore, AgentValue, FieldValue, SecretState, SessionStore,
+    SlotId, Split,
 };
 use gpui::prelude::*;
 use gpui::{TestAppContext, VisualTestContext};
@@ -23,18 +24,48 @@ pub(crate) struct Editor {
     pub(crate) page: Option<AgentFill>,
     pub(crate) unsaved: bool,
     pub(crate) locked: usize,
+    /// What the form holds, by field.
+    pub(crate) form: BTreeMap<String, String>,
+    /// The item has a stored secret, and the user has typed a new one.
+    pub(crate) stored: bool,
+    pub(crate) typed: bool,
+    /// Takes nothing of the next request.
+    pub(crate) refuses: bool,
+    /// Its targets are places.
+    pub(crate) place: bool,
 }
 
 impl AgentScreen for Editor {
     const IDS: &'static [&'static str] = &["example.editor", "example.list"];
     const SLOT: SlotKind = SlotKind::Accounts;
 
-    fn show(&mut self, fill: AgentFill, _: &mut Window, cx: &mut Context<Self>) {
+    fn show(&mut self, mut fill: AgentFill, _: &mut Window, cx: &mut Context<Self>) {
+        if self.refuses {
+            return;
+        }
         // A draft that is filled is not saved until the user saves it.
         self.unsaved |= fill.filled();
+        self.form = fill
+            .request()
+            .draft
+            .iter()
+            .filter_map(|field| match &field.value {
+                AgentValue::Text(text) => Some((field.name.clone(), text.clone())),
+                AgentValue::List(_) => None,
+            })
+            .collect();
+        fill.applied(|field| self.holds(field, cx));
         self.shown.push(fill.request().clone());
         self.page = Some(fill);
         cx.notify();
+    }
+
+    fn holds(&self, field: &str, _: &App) -> Option<FieldValue> {
+        self.form.get(field).map(|value| value.as_str().into())
+    }
+
+    fn secrets(&self, _: &AgentRequest, _: &App) -> Vec<SecretState> {
+        vec![SecretState { stored: self.stored, typed: self.typed }]
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
@@ -47,12 +78,22 @@ impl AgentScreen for Editor {
 
     fn saved(&self, request: &AgentRequest, field: &str, _: &App) -> Option<FieldValue> {
         let item = request.target.get("id")?;
-        (field == "name").then(|| format!("the saved name of {item}").into())
+        match field {
+            "name" => Some(format!("the saved name of {item}").into()),
+            "host" => Some("db.test".into()),
+            _ => None,
+        }
     }
 
-    fn lock(&mut self, _: &mut Context<Self>) {
+    fn target_is_place(&self, _: &AgentRequest, _: &App) -> bool {
+        self.place
+    }
+
+    fn lock(&mut self, _: &mut Window, _: &mut Context<Self>) {
         self.locked += 1;
         self.unsaved = false;
+        self.typed = false;
+        self.form.clear();
         self.page = None;
         self.shown.clear();
     }
@@ -94,6 +135,14 @@ impl<const K: u8> AgentScreen for Board<K> {
         self.page = Some(fill);
     }
 
+    fn holds(&self, _: &str, _: &App) -> Option<FieldValue> {
+        None
+    }
+
+    fn secrets(&self, _: &AgentRequest, _: &App) -> Vec<SecretState> {
+        Vec::new()
+    }
+
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
         self.unsaved
     }
@@ -102,7 +151,7 @@ impl<const K: u8> AgentScreen for Board<K> {
         self.page.as_ref()
     }
 
-    fn lock(&mut self, _: &mut Context<Self>) {
+    fn lock(&mut self, _: &mut Window, _: &mut Context<Self>) {
         self.shown.clear();
         self.page = None;
     }
@@ -257,7 +306,7 @@ impl Rig<'_> {
 
     /// The request a banner in the slot of `kind` would be about.
     pub(crate) fn banner(&mut self, kind: SlotKind) -> Option<Rc<AgentRequest>> {
-        self.frame.read_with(self.cx, |frame, cx| frame.agent_shown(kind, cx, |fill| fill.request().clone()))
+        self.frame.read_with(self.cx, |frame, cx| frame.agent_shown(kind, cx, |_, fill| fill.request().clone()))
     }
 
     pub(crate) fn banner_id(&mut self, kind: SlotKind) -> Option<String> {

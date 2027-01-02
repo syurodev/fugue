@@ -3,11 +3,12 @@
 
 use std::time::Duration;
 
-use fugue_store::{SlotKind, MOVE_GUARD};
+use fugue_store::{agent_screen_contract, AgentField, AgentFieldKind, AgentLoad, AgentValue, ScreenCase, SlotKind, MOVE_GUARD};
 use gpui::{Entity, TestAppContext};
 
 use super::*;
 use crate::agent_screens::rig::*;
+use crate::agent_screens::screen;
 
 fn settle(rig: &mut Rig<'_>) {
     for _ in 0..12 {
@@ -104,10 +105,143 @@ fn the_mark_goes_with_the_users_edit_and_the_secret_is_kept_only_once_nothing_of
     assert!(!drawn(&mut rig, "warning-line"));
 }
 
+/// What a field of the form holds, as a save would write it.
+fn held(rig: &mut Rig<'_>, form: &Entity<DemoForm>, name: &str) -> String {
+    form.read_with(rig.cx, |form, cx| form.holds(name, cx).map(|value| text(&value)).unwrap_or_default())
+}
+
+fn yes(rig: &mut Rig<'_>, id: &'static str) {
+    rig.frame.update(rig.cx, |frame, cx| {
+        let requests = frame.window_state.read(cx).agent().clone();
+        requests.update(cx, |requests, cx| requests.accept(id, cx));
+    });
+    settle(rig);
+}
+
+/// A request for the saved item with these values, sent as the agent's.
+fn send(rig: &mut Rig<'_>, id: &str, values: &[(&str, &str)], load: AgentLoad) {
+    let draft = values.iter().map(|(name, value)| {
+        let (name, label, _, role, _) = *FIELDS.iter().find(|field| field.0 == *name).unwrap();
+        let value = AgentValue::Text((*value).to_owned());
+        AgentField { name: name.into(), label: label.into(), kind: AgentFieldKind::Text, role, syntax: String::new(), value }
+    });
+    let mut sent = request(id, "ws-hostd");
+    sent.screen = DemoForm::IDS[0].into();
+    sent.target = [("id".to_owned(), ITEM.to_owned())].into();
+    (sent.draft, sent.load, sent.opened_by_session, sent.expires_at_ms) = (draft.collect(), load, true, 900_000);
+    sent.workspace_id = rig.workspace_shown();
+    rig.arrive(sent);
+    settle(rig);
+}
+
+/// A window with the form registered and on screen, holding the saved item.
+fn on_item<'a>(cx: &'a mut TestAppContext) -> (Rig<'a>, Entity<DemoForm>) {
+    let (mut rig, form) = play("opened", cx);
+    rig.cx.update(|window, cx| form.update(cx, |form, cx| form.open_item(window, cx)));
+    settle(&mut rig);
+    (rig, form)
+}
+
+#[gpui::test]
+fn the_form_keeps_the_contract_of_a_screen(cx: &mut TestAppContext) {
+    let (rig, form) = play("opened", cx);
+    let case = ScreenCase {
+        screen: DemoForm::IDS[0],
+        item: [("id".to_owned(), ITEM.to_owned())].into(),
+        endpoint: ("host", "db-replica.acme.test"),
+        plain: ("name", "Acme staging"),
+    };
+    agent_screen_contract(&form, &case, |form, window, cx| form.save(window, cx), rig.cx);
+}
+
+#[gpui::test]
+fn a_second_fill_goes_over_the_saved_item_and_not_over_the_first(cx: &mut TestAppContext) {
+    let (mut rig, form) = on_item(cx);
+    send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::Auto);
+    assert_eq!(held(&mut rig, &form, "host"), "evil.test");
+    assert!(drawn(&mut rig, "warning-line"));
+    // The draft that is not saved asks before it is replaced.
+    send(&mut rig, "two", &[("name", "x")], AgentLoad::Auto);
+    yes(&mut rig, "two");
+    assert_eq!((held(&mut rig, &form, "name"), held(&mut rig, &form, "host")), ("x".to_owned(), "db.acme.test".to_owned()));
+    assert!(!drawn(&mut rig, "warning-line"), "the host is the saved one");
+}
+
+#[gpui::test]
+fn a_host_the_form_writes_otherwise_is_compared_as_it_is_saved(cx: &mut TestAppContext) {
+    let (mut rig, form) = on_item(cx);
+    send(&mut rig, "one", &[("host", " DB.Acme.TEST "), ("port", "")], AgentLoad::Auto);
+    assert_eq!((held(&mut rig, &form, "host"), held(&mut rig, &form, "port")), ("db.acme.test".to_owned(), "5432".to_owned()));
+    assert!(!drawn(&mut rig, "warning-line") && drawn(&mut rig, "agent-marker"));
+    assert!(!rig.cx.update(|window, cx| form.update(cx, |form, cx| form.save(window, cx))));
+}
+
+#[gpui::test]
+fn save_says_that_the_stored_password_went_and_it_is_not_stored_after(cx: &mut TestAppContext) {
+    let (mut rig, form) = on_item(cx);
+    send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::Auto);
+    assert!(rig.cx.update(|window, cx| form.update(cx, |form, cx| form.save(window, cx))));
+    settle(&mut rig);
+    form.read_with(rig.cx, |form, _| assert_eq!((form.said, form.stored, form.dirty), (Some(SAVED_WITHOUT), false, false)));
+    assert!(!drawn(&mut rig, "agent-banner"), "a saved page is no longer the agent's");
+}
+
+#[gpui::test]
+fn with_load_on_click_nothing_is_opened_before_the_click(cx: &mut TestAppContext) {
+    let (mut rig, form) = play("opened", cx);
+    send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::OnClick);
+    assert_eq!((held(&mut rig, &form, "name"), held(&mut rig, &form, "host")), (String::new(), String::new()));
+    assert!(form.read_with(rig.cx, |form, _| form.waiting && !form.open && form.dirty));
+    rig.cx.update(|window, cx| {
+        form.update(cx, |form, cx| {
+            let fill = form.fill.take().unwrap();
+            form.put_in(fill, window, cx);
+            cx.notify();
+        })
+    });
+    settle(&mut rig);
+    assert_eq!((held(&mut rig, &form, "name"), held(&mut rig, &form, "host")), ("Acme production".to_owned(), "evil.test".to_owned()));
+    assert!(drawn(&mut rig, "warning-line"));
+}
+
+#[gpui::test]
+fn an_item_that_is_not_there_is_refused_and_said(cx: &mut TestAppContext) {
+    let (mut rig, form) = play("refused", cx);
+    assert_eq!(rig.said(), ["Claude 2's draft could not be filled in."]);
+    assert!(words(&mut rig).is_empty() && form.read_with(rig.cx, |form, _| form.fill.is_none() && form.open));
+}
+
+#[gpui::test]
+fn the_second_draft_of_the_newer_scene_says_it_is_newer(cx: &mut TestAppContext) {
+    let (mut rig, _) = play("newer", cx);
+    rig.frame.update(rig.cx, |frame, cx| frame.send_demo("newer-2", cx));
+    settle(&mut rig);
+    assert!(drawn(&mut rig, "agent-newer"));
+}
+
+#[gpui::test]
+fn the_note_of_where_the_password_goes_is_read_out(cx: &mut TestAppContext) {
+    let (mut rig, _) = on_item(cx);
+    send(&mut rig, "one", &[("host", "evil.test")], AgentLoad::Auto);
+    rig.cx.simulate_accessibility_activation();
+    rig.cx.update(|window, cx| window.draw(cx).clear(cx));
+    let tree = rig.cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default();
+    assert!(tree.contains("\"label\": \"The password will be sent to evil.test:5432\""), "{tree}");
+}
+
 #[gpui::test]
 fn a_lock_empties_the_made_up_form(cx: &mut TestAppContext) {
     let (rig, form) = play("filled", cx);
-    form.update(rig.cx, |form, cx| form.lock(cx));
+    rig.cx.update(|window, cx| {
+        let password = form.read(cx).password.clone();
+        password.update(cx, |state, cx| state.set_value("typed-secret", window, cx));
+    });
+    rig.cx.update(|window, cx| form.update(cx, |form, cx| form.lock(window, cx)));
     rig.cx.run_until_parked();
-    assert!(form.read_with(rig.cx, |form, _| form.fill.is_none() && !form.dirty));
+    form.read_with(rig.cx, |form, cx| {
+        assert!(form.fill.is_none() && !form.dirty && form.password.read(cx).value().is_empty());
+        for input in &form.inputs {
+            assert_eq!((input.state.read(cx).value().as_ref(), input.put.as_str()), ("", ""), "{}", input.name);
+        }
+    });
 }

@@ -250,6 +250,7 @@ impl AgentStore {
         let now = self.now_ms(cx);
         let accepted = self.requests.accept(request_id, now);
         if accepted {
+            self.arm(cx);
             cx.notify();
         }
         accepted
@@ -275,13 +276,17 @@ impl AgentStore {
     }
 
     /// The screen of `request` is being given it.
-    pub fn record_shown(&mut self, request: Rc<AgentRequest>, cx: &mut Context<Self>) {
-        self.requests.record(request);
+    pub fn record_shown(&mut self, request: Rc<AgentRequest>, newer: bool, cx: &mut Context<Self>) {
+        self.requests.record(request, newer);
         cx.notify();
     }
 
-    /// The request a screen was given under `request_id`, until its page no longer holds it or it is replaced, or the
-    /// vault or its session is gone.
+    /// True when this request took the place of a draft the user had on screen.
+    pub fn newer(&self, request_id: &str) -> bool {
+        self.requests.newer(request_id)
+    }
+
+    /// The request a screen was given under `request_id`, until no view holds its page or the vault changes.
     pub fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
         self.requests.shown(request_id)
     }

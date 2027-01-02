@@ -13,7 +13,10 @@ mod age;
 mod agent_fill;
 mod agent_requests;
 mod agent_screen;
+#[cfg(feature = "test-support")]
+mod agent_screen_contract;
 mod agent_store;
+mod agent_value;
 mod agent_words;
 mod approvals;
 mod approvals_draft;
@@ -224,11 +227,16 @@ pub use accounts_model::{
     QUOTA_STATUS_ALLOWED_WARNING, QUOTA_STATUS_REJECTED,
 };
 pub use age::{format_age, format_paused_chip, format_window_reset};
-pub use agent_fill::{AgentFill, FieldChange, FieldValue};
+pub use agent_fill::{AgentFill, Changes, FieldChange};
 pub use agent_requests::AskReason;
-pub use agent_screen::AgentScreen;
+pub use agent_screen::{AgentScreen, SecretState};
+#[cfg(feature = "test-support")]
+pub use agent_screen_contract::{agent_screen_contract, ScreenCase};
 pub use agent_store::{AgentEvent, AgentStore};
-pub use agent_words::{banner_words, question_words, yes_label, ENDPOINT_MARK, KEEP_MINE, SECRET_DROPPED, TRUST_ANCHOR_MARK};
+pub use agent_value::FieldValue;
+pub use agent_words::{
+    banner_words, newer_words, question_words, refused_words, yes_label, ENDPOINT_MARK, KEEP_MINE, SECRET_DROPPED, TRUST_ANCHOR_MARK,
+};
 pub use approvals::ApprovalsStore;
 pub use approvals_draft::{too_long, Draft as AnswerDraft, QuestionDraft, SecretMode};
 pub use approvals_model::{ApprovalsState, Entry as ApprovalEntry, Phase as ApprovalPhase, MOVE_GUARD};

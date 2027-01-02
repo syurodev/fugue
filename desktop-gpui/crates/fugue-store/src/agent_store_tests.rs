@@ -180,6 +180,28 @@ fn a_request_runs_out_on_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn one_the_user_said_yes_to_still_runs_out_on_its_own(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    let window = window(&rig, 0, cx);
+    watch(&window, Some("ws-a"), cx);
+    arrive(&rig, &window, request("a", "ws-a", 3_000), cx);
+    let reason = AskReason { unsaved: true, saved_item: false };
+    window.agent.update(cx, |agent, cx| {
+        agent.ask("a", reason, cx);
+        agent.on_screen(&["a".to_owned()], cx);
+    });
+    // A question on screen has no time, so nothing is armed for it.
+    assert!(window.agent.read_with(cx, |agent, _| agent.timer.is_none()));
+    assert!(window.agent.update(cx, |agent, cx| agent.accept("a", cx)));
+    cx.executor().advance_clock(Duration::from_secs(29));
+    cx.run_until_parked();
+    assert_eq!(held(&window, cx), ["a"]);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(held(&window, cx).is_empty(), "no screen took it in its time");
+}
+
+#[gpui::test]
 fn a_vault_lock_drops_every_request_and_takes_none(cx: &mut TestAppContext) {
     let mut rig = rig(cx);
     let (one, two) = (window(&rig, 0, cx), window(&rig, 1, cx));
@@ -301,7 +323,7 @@ fn what_a_screen_was_given_goes_with_the_lock_but_not_with_a_vault_that_is_only_
     let shown = |window: &Window, cx: &mut TestAppContext| {
         window.agent.read_with(cx, |agent, _| agent.shown("a").map(|shown| shown.session_label.clone()))
     };
-    window.agent.update(cx, |agent, cx| agent.record_shown(Rc::new(*request("a", "ws-a", 9_000)), cx));
+    window.agent.update(cx, |agent, cx| agent.record_shown(Rc::new(*request("a", "ws-a", 9_000)), false, cx));
     link(&rig, false, cx);
     link(&rig, true, cx);
     // An answer that is not the status, before the status: the gate is closed, nothing says that it locked.

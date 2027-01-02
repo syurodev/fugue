@@ -48,6 +48,8 @@ struct Held {
     until: i64,
     /// A slot draws its question now.
     on_screen: bool,
+    /// It took the place of a draft the user had on screen.
+    newer: bool,
 }
 
 impl Held {
@@ -62,13 +64,14 @@ struct Shown {
     request: Rc<AgentRequest>,
     /// The user closed its banner. The page may still hold what was filled, so the request stays.
     dismissed: bool,
+    newer: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct AgentRequests {
     /// Oldest first.
     held: Vec<Held>,
-    /// What screens were given, one for each screen at most, so that a view can say who asked and compare what was
+    /// What screens were given and their views still hold, so that a view can say who asked and compare what was
     /// filled.
     shown: Vec<Shown>,
 }
@@ -83,13 +86,19 @@ impl AgentRequests {
         if !live(&request, now_ms) {
             return false;
         }
-        self.held.retain(|held| held.request.screen != request.screen || held.request.target != request.target);
+        let same = |other: &AgentRequest| other.screen == request.screen && other.target == request.target;
+        let drafted = |other: &AgentRequest| same(other) && !other.draft.is_empty();
+        let newer = !request.draft.is_empty()
+            && (self.held.iter().any(|held| drafted(&held.request) && (held.newer || held.waits_for_user()))
+                || self.shown.iter().any(|shown| drafted(&shown.request)));
+        self.held.retain(|held| !same(&held.request));
         if self.held.len() == MAX_HELD {
             let oldest = self.held.iter().position(|held| !held.waits_for_user()).unwrap_or(0);
             self.held.remove(oldest);
         }
         let (until, agreed) = (request.expires_at_ms, AskReason::default());
-        self.held.push(Held { request: Rc::new(request), pressed, placed: false, agreed, asks: None, until, on_screen: false });
+        let request = Rc::new(request);
+        self.held.push(Held { request, pressed, placed: false, agreed, asks: None, until, on_screen: false, newer });
         true
     }
 
@@ -185,10 +194,17 @@ impl AgentRequests {
         self.retain(|_| false)
     }
 
-    /// The screen of `request` was given it: this replaces what it was given before.
-    pub(crate) fn record(&mut self, request: Rc<AgentRequest>) {
-        self.shown.retain(|shown| shown.request.screen != request.screen);
-        self.shown.push(Shown { request, dismissed: false });
+    /// True when this request took the place of a draft the user had on screen.
+    pub(crate) fn newer(&self, request_id: &str) -> bool {
+        self.held.iter().any(|held| held.request.request_id == request_id && held.newer)
+            || self.shown.iter().any(|shown| shown.request.request_id == request_id && shown.newer)
+    }
+
+    /// The screen of `request` is being given it. What it was given before stays until `keep_shown` finds that no view
+    /// holds it: a screen may refuse the new one and keep its page.
+    pub(crate) fn record(&mut self, request: Rc<AgentRequest>, newer: bool) {
+        self.shown.retain(|shown| shown.request.request_id != request.request_id);
+        self.shown.push(Shown { request, dismissed: false, newer });
     }
 
     pub(crate) fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
@@ -212,12 +228,10 @@ impl AgentRequests {
         self.shown.len() != before
     }
 
-    /// The sessions are gone: what they asked and what they filled goes with them. True when something did.
+    /// The sessions are gone: what they asked for goes with them. A page they filled is still filled, so its record
+    /// stays while the view holds it. True when something went.
     pub(crate) fn forget_sessions(&mut self, session_ids: &[String]) -> bool {
-        let held = self.retain(|request| !session_ids.contains(&request.session_id));
-        let before = self.shown.len();
-        self.shown.retain(|shown| !session_ids.contains(&shown.request.session_id));
-        held || self.shown.len() != before
+        self.retain(|request| !session_ids.contains(&request.session_id))
     }
 
     /// The vault changed: nothing of any request is kept. True when there was something.

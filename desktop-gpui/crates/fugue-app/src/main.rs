@@ -7,6 +7,7 @@
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
 mod agent_demo;
+mod agent_frames;
 mod agent_notices;
 mod agent_screens;
 mod agent_slot;

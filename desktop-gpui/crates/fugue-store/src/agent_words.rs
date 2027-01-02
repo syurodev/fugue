@@ -22,13 +22,28 @@ fn named(who: &str) -> &str {
     }
 }
 
-/// The banner of a page the agent opened, or, `filled`, put values into.
-pub fn banner_words(who: &str, filled: bool) -> String {
+/// The banner of a page the agent opened, or, `filled`, put values into: to be saved, or, at a `place`, to be run.
+pub fn banner_words(who: &str, filled: bool, place: bool) -> String {
+    let who = named(who);
+    match (filled, place) {
+        (false, _) => format!("{who} opened this."),
+        (true, false) => format!("{who} filled this form. Check it before you save."),
+        (true, true) => format!("{who} filled this in. Check it before you run it."),
+    }
+}
+
+/// Under the question or banner of a draft that took the place of another.
+pub fn newer_words(who: &str) -> String {
+    format!("{} sent a newer draft.", named(who))
+}
+
+/// When a screen would not take what was asked for.
+pub fn refused_words(who: &str, filled: bool) -> String {
     let who = named(who);
     if filled {
-        format!("{who} filled this form. Check it before you save.")
+        format!("{who}'s draft could not be filled in.")
     } else {
-        format!("{who} opened this.")
+        format!("What {who} asked for could not be shown.")
     }
 }
 
@@ -59,9 +74,13 @@ mod tests {
     #[test]
     fn each_case_has_its_own_words() {
         let reason = |unsaved, saved_item| AskReason { unsaved, saved_item };
-        assert_eq!(banner_words("Claude 2", false), "Claude 2 opened this.");
-        assert_eq!(banner_words("Claude 2", true), "Claude 2 filled this form. Check it before you save.");
-        assert_eq!(banner_words("  ", false), "An agent opened this.");
+        assert_eq!(banner_words("Claude 2", false, false), "Claude 2 opened this.");
+        assert_eq!(banner_words("Claude 2", true, false), "Claude 2 filled this form. Check it before you save.");
+        assert_eq!(banner_words("Claude 2", true, true), "Claude 2 filled this in. Check it before you run it.");
+        assert_eq!(banner_words("  ", false, false), "An agent opened this.");
+        assert_eq!(newer_words("Claude 2"), "Claude 2 sent a newer draft.");
+        assert_eq!(refused_words("Claude 2", true), "Claude 2's draft could not be filled in.");
+        assert_eq!(refused_words("Claude 2", false), "What Claude 2 asked for could not be shown.");
         let asked = [
             question_words("Claude 2", reason(true, false), true),
             question_words("Claude 2", reason(false, true), true),

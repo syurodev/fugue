@@ -116,7 +116,7 @@ pub use attachment::{
 };
 pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
-pub use change_table::{change_table, ChangeRow};
+pub use change_table::{ChangeRow, ChangeTable};
 pub use checklist::{CheckRow, CheckState};
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};

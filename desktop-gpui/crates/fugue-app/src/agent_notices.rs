@@ -1,42 +1,45 @@
 //! What the frame draws above the body of a slot about an agent's request (FUG-515), for every module: the question
 //! asked before a draft or an open is shown, and the banner of a page the agent opened or filled. A module writes
-//! nothing for them. The words are `fugue_store`'s, the values are the request's and are only ever drawn by the parts of
-//! `ui-kit` that write them as one plain line, and the only part of a frame that did not come from this app is the
-//! session label the host made.
+//! nothing for them. The words are `fugue_store`'s, the values are the request's and the form's and are only ever drawn
+//! by the parts of `ui-kit` that write them as one plain line, and the only part of a frame that did not come from this
+//! app is the session label the host made.
 //!
 //! Neither is modal and neither takes the keyboard. Both fold in and out (`ui_kit::fold`); what is leaving takes no
-//! press and no key. A question's buttons are its own request's: a press that began on the question before answers
-//! nothing, and one that comes right after a question appears or is replaced is ignored (`MOVE_GUARD`).
+//! press and no key. A question's buttons are those of its request and its reason: a press that began on another
+//! answers nothing, and one that comes right after a question appears or changes is ignored (`MOVE_GUARD`).
 //!
-//! Purpose: draw and answer the two frames. Owner: the app crate (FUG-515). Callers: the slot grid.
+//! What they say is worked out when a request, a question or a registered view changes, not on every frame.
+//!
+//! Purpose: what the two frames say, where they stand and who may answer. `agent_frames.rs` draws them. Owner: the app
+//! crate (FUG-515). Callers: the slot grid.
 
 use std::rc::Rc;
 use std::time::Instant;
 
 use fugue_store::{
-    banner_words, question_words, yes_label, AgentFill, AgentRequest, AskReason, FieldChange, Slot, SlotKind, ENDPOINT_MARK, KEEP_MINE,
-    MOVE_GUARD, SECRET_DROPPED, TRUST_ANCHOR_MARK,
+    banner_words, newer_words, question_words, yes_label, AgentFill, AgentRequest, AskReason, FieldChange, FieldValue, Slot, SlotKind,
+    ENDPOINT_MARK, MOVE_GUARD, TRUST_ANCHOR_MARK,
 };
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{div, AnyElement, Context, ElementId, Pixels, SharedString, Window};
-use gpui_component::{h_flex, v_flex};
-use gpui_kit_assets::IconName as Lucide;
-use ui_kit::{
-    button, change_table, fold, in_sight, motion_off, one_line, px, screen_px, scroll_y, unfold, warning_line, Banner, BannerTone,
-    ButtonKind, ChangeRow, ControlSize, Opening, Press, Retained, SCROLL_MAX_LIST,
-};
+use gpui::{div, AnyElement, Context, SharedString, Window};
+use gpui_component::v_flex;
+use ui_kit::{fold, in_sight, motion_off, one_line, px, screen_px, scroll_y, ChangeRow, Opening, Press, Retained, SCROLL_MAX_LIST};
 
+use crate::agent_frames::{banner_frame, question_frame};
+use crate::agent_screens::Screen;
 use crate::frame::AppFrame;
 use crate::modules::has_view;
 use crate::slot::HEADER_H;
 
 /// The host cuts a session label at this many characters; a longer one is cut here too.
 const WHO_MAX: usize = 40;
+/// The most rows a table is given.
+const ROWS_MAX: usize = 64;
 /// A slot narrower than this stacks the old value over the new one.
 const STACK_BELOW: f32 = 520.0;
 /// What a question takes beside its table, and what of the form stays in sight, by which the table's height is set.
-const QUESTION_H: f32 = 140.0;
+const QUESTION_H: f32 = 184.0;
 const FORM_H: f32 = 96.0;
 const TABLE_MIN_H: f32 = 64.0;
 /// The most of a slot's body that the frames take before they scroll as a whole.
@@ -51,15 +54,33 @@ pub(crate) enum Part {
     Banner,
 }
 
-/// One block as last drawn.
+/// One block as last worked out.
+#[derive(Clone)]
 pub(crate) struct Shown {
-    request_id: String,
+    pub(crate) request_id: String,
+    /// Why a question asks; nothing for a banner.
+    pub(crate) reason: AskReason,
     pub(crate) words: SharedString,
-    rows: Vec<ChangeRow>,
-    /// Saving would drop the stored secret.
-    secret: bool,
+    /// That a newer draft took the place of another.
+    pub(crate) newer: Option<SharedString>,
+    /// How many fields would change; the rows of a banner whose table is closed are not made.
+    pub(crate) total: usize,
+    pub(crate) rows: Rc<[ChangeRow]>,
+    /// Saving would drop a stored secret.
+    pub(crate) secret: bool,
     /// What the yes button of a question says; `None` for a banner.
-    yes: Option<&'static str>,
+    pub(crate) yes: Option<&'static str>,
+}
+
+/// What the blocks of a slot were worked out from.
+#[derive(PartialEq)]
+struct Key {
+    asked: Option<(String, AskReason)>,
+    banner: Option<String>,
+    /// The banner's table is to be drawn.
+    open: bool,
+    /// `AgentScreens::changed`.
+    changed: u64,
 }
 
 /// What one slot keeps of its blocks from one frame to the next.
@@ -67,26 +88,28 @@ pub(crate) struct SlotNotices {
     rows: Retained<Part, Shown>,
     /// A slot drawn for the first time shows what is there at once.
     started: bool,
-    /// The question on show, and from when its buttons take a press.
-    asked: Option<(String, Instant)>,
+    /// The question on show, by request and reason, and from when its buttons take a press.
+    asked: Option<(String, AskReason, Instant)>,
     /// The banner whose table the user opened, or closed again: the request, whether it is open, and the press.
     pub(crate) table: Option<(String, bool, Press)>,
     /// The departed blocks a timer already waits for.
     expiring: Vec<Part>,
+    built: Option<(Key, Vec<(Part, Shown)>)>,
 }
 
 impl Default for SlotNotices {
     fn default() -> Self {
-        Self { rows: Retained::lasting(Opening::NOTICE), started: false, asked: None, table: None, expiring: Vec::new() }
+        Self { rows: Retained::lasting(Opening::NOTICE), started: false, asked: None, table: None, expiring: Vec::new(), built: None }
     }
 }
 
-fn who(request: &AgentRequest) -> String {
+/// Who asks, as one clean line.
+pub(crate) fn who(request: &AgentRequest) -> String {
     let (label, cut) = one_line(&request.session_label, WHO_MAX);
     format!("{label}{}", if cut { "\u{2026}" } else { "" })
 }
 
-fn change_rows(changes: Vec<FieldChange>) -> Vec<ChangeRow> {
+fn change_rows(changes: Vec<FieldChange>) -> Rc<[ChangeRow]> {
     let rows = changes.into_iter().map(|change| {
         let mut emphasis: Vec<SharedString> = Vec::new();
         if change.trust_anchor {
@@ -100,23 +123,40 @@ fn change_rows(changes: Vec<FieldChange>) -> Vec<ChangeRow> {
     rows.collect()
 }
 
-fn question(request: &AgentRequest, reason: AskReason, fill: &AgentFill) -> Shown {
+/// The question about `request`: nothing of it is in the form yet, so the values are the agent's as sent, and what the
+/// user has typed does not count for a secret.
+fn question(screen: &Screen, request: &Rc<AgentRequest>, reason: AskReason, newer: bool, cx: &Context<AppFrame>) -> Shown {
+    let fill = AgentFill::new(request.clone(), |field| (screen.saved)(request, field, cx));
+    let fill = if (screen.place)(request, cx) { fill.at_place() } else { fill };
+    let sent = |_: &str| None::<FieldValue>;
+    let changes = fill.changes(sent, ROWS_MAX);
+    let secret = fill.moves_secret(sent) && (screen.secrets)(request, cx).iter().any(|secret| secret.stored);
     Shown {
         request_id: request.request_id.clone(),
+        reason,
         words: question_words(&who(request), reason, fill.filled()).into(),
-        rows: change_rows(fill.changes()),
-        secret: fill.drops_secret(false),
+        newer: newer.then(|| newer_words(&who(request)).into()),
+        total: changes.total,
+        rows: change_rows(changes.rows),
+        secret,
         yes: Some(yes_label(fill.filled())),
     }
 }
 
-fn banner(fill: &AgentFill) -> Shown {
+/// The banner of the page that holds `fill`, judged by what its form holds now.
+fn banner(screen: &Screen, fill: &AgentFill, newer: bool, open: bool, cx: &Context<AppFrame>) -> Shown {
     let request = fill.request();
+    let holds = |field: &str| (screen.holds)(field, cx);
+    let changes = fill.changes(holds, if open { ROWS_MAX } else { 0 });
+    let secret = fill.moves_secret(holds) && (screen.secrets)(request, cx).iter().any(|secret| secret.stored && !secret.typed);
     Shown {
         request_id: request.request_id.clone(),
-        words: banner_words(&who(request), fill.filled()).into(),
-        rows: change_rows(fill.changes()),
-        secret: fill.drops_secret(false),
+        reason: AskReason::default(),
+        words: banner_words(&who(request), fill.filled(), fill.is_at_place()).into(),
+        newer: newer.then(|| newer_words(&who(request)).into()),
+        total: changes.total,
+        rows: change_rows(changes.rows),
+        secret,
         yes: None,
     }
 }
@@ -150,15 +190,37 @@ impl AppFrame {
     }
 
     /// The blocks there are now for the slot of `kind`.
-    pub(crate) fn agent_parts(&self, kind: SlotKind, cx: &Context<Self>) -> Vec<(Part, Shown)> {
-        let mut parts = Vec::new();
-        if let Some((request, reason)) = self.asked_in(kind, cx) {
-            let fill = AgentFill::new(request.clone(), |field| self.agent_saved(&request, field, cx));
-            parts.push((Part::Question, question(&request, reason, &fill)));
-        }
+    pub(crate) fn agent_parts(&mut self, kind: SlotKind, cx: &Context<Self>) -> Vec<(Part, Shown)> {
         let requests = self.window_state.read(cx).agent().read(cx);
-        let shown = self.agent_shown(kind, cx, |fill| (!requests.dismissed(&fill.request().request_id)).then(|| banner(fill)));
-        parts.extend(shown.flatten().map(|shown| (Part::Banner, shown)));
+        let asked = self.asked_in(kind, cx);
+        let banner_of =
+            self.agent_shown(kind, cx, |_, fill| fill.request().request_id.clone()).filter(|request_id| !requests.dismissed(request_id));
+        let table = self.agent.notices.get(&kind).and_then(|held| held.table.as_ref());
+        let open = table.is_some_and(|(id, open, press)| banner_of.as_ref() == Some(id) && in_sight(*open, Some(*press)));
+        let key = Key {
+            asked: asked.as_ref().map(|(request, reason)| (request.request_id.clone(), *reason)),
+            banner: banner_of,
+            open,
+            changed: self.agent.changed,
+        };
+        if let Some((built, parts)) = self.agent.notices.get(&kind).and_then(|held| held.built.as_ref()) {
+            if *built == key {
+                return parts.clone();
+            }
+        }
+        let mut parts = Vec::new();
+        if let Some((request, reason)) = asked {
+            if let Some(screen) = self.agent.of(&request.screen) {
+                let newer = requests.newer(&request.request_id);
+                parts.push((Part::Question, question(&screen, &request, reason, newer, cx)));
+            }
+        }
+        if key.banner.is_some() {
+            let banner =
+                self.agent_shown(kind, cx, |screen, fill| banner(screen, fill, requests.newer(&fill.request().request_id), open, cx));
+            parts.extend(banner.map(|shown| (Part::Banner, shown)));
+        }
+        self.agent.notices.entry(kind).or_default().built = Some((key, parts.clone()));
         parts
     }
 
@@ -201,9 +263,9 @@ impl AppFrame {
         let still = motion_off(window, cx);
         let now = cx.background_executor().now();
         let held = self.agent.notices.entry(kind).or_default();
-        let asked = parts.iter().find(|(part, _)| *part == Part::Question).map(|(_, shown)| shown.request_id.clone());
-        if held.asked.as_ref().map(|(id, _)| id) != asked.as_ref() {
-            held.asked = asked.map(|id| (id, now + MOVE_GUARD));
+        let asked = parts.iter().find(|(part, _)| *part == Part::Question).map(|(_, shown)| (&shown.request_id, shown.reason));
+        if held.asked.as_ref().map(|(id, reason, _)| (id, *reason)) != asked {
+            held.asked = asked.map(|(id, reason)| (id.clone(), reason, now + MOVE_GUARD));
         }
         // Seeding makes the rows anew, unmeasured, which asks for one more frame: done for a change only, never on
         // every frame of a window that stands still.
@@ -236,7 +298,9 @@ impl AppFrame {
                     .w_full()
                     .pb(px(ROW_GAP))
                     .child(frame)
-                    .when(!live, |el| el.child(div().absolute().top_0().left_0().size_full().occlude()));
+                    .when(!live, |el| {
+                        el.child(div().absolute().top_0().left_0().size_full().occlude().debug_selector(|| "agent-leaving".into()))
+                    });
                 div().w_full().debug_selector(move || name.into()).child(fold(block, u, &row.natural, cx)).into_any_element()
             })
             .collect();
@@ -269,14 +333,17 @@ impl AppFrame {
         .detach();
     }
 
-    /// The user pressed yes or no on the question about `request_id`.
-    fn answer_agent(&mut self, kind: SlotKind, request_id: &str, yes: bool, cx: &mut Context<Self>) {
+    /// The user pressed yes or no on the question about `request_id` that asked for `reason`. Nothing is answered
+    /// unless that very question is the one on show, has been long enough, and is still the store's.
+    pub(crate) fn answer_agent(&mut self, kind: SlotKind, request_id: &str, reason: AskReason, yes: bool, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let asked = self.agent.notices.get(&kind).and_then(|held| held.asked.as_ref());
-        if !asked.is_some_and(|(id, armed)| id == request_id && now >= *armed) {
+        let armed = asked.is_some_and(|(id, on_show, armed)| id == request_id && *on_show == reason && now >= *armed);
+        let requests = self.window_state.read(cx).agent().clone();
+        let stands = requests.read(cx).asking().any(|(request, asks)| request.request_id == request_id && asks == reason);
+        if !armed || !stands {
             return;
         }
-        let requests = self.window_state.read(cx).agent().clone();
         requests.update(cx, |requests, cx| {
             if yes {
                 requests.accept(request_id, cx);
@@ -296,87 +363,9 @@ impl AppFrame {
     }
 }
 
-/// An id that is this request's alone, so that a press cannot pass from one request's button to another's.
-fn own(name: &str, shown: &Shown) -> ElementId {
-    ElementId::from(SharedString::from(format!("{name}:{}", shown.request_id)))
-}
-
-fn question_frame(
-    kind: SlotKind,
-    shown: &Shown,
-    yes: &'static str,
-    live: bool,
-    stacked: bool,
-    table_h: Pixels,
-    cx: &mut Context<AppFrame>,
-) -> Banner {
-    let answer = |name: &str, label: &'static str, said: bool, cx: &mut Context<AppFrame>| {
-        let id = shown.request_id.clone();
-        let button = button(own(name, shown), label, ButtonKind::Bordered, ControlSize::Compact).tab_stop(live);
-        let button = button.when(live, |el| el.on_click(cx.listener(move |this, _, _, cx| this.answer_agent(kind, &id, said, cx))));
-        div()
-            .debug_selector({
-                let name = name.to_owned();
-                move || name
-            })
-            .child(button)
-    };
-    let buttons = h_flex().flex_wrap().gap_2().child(answer("agent-yes", yes, true, cx)).child(answer("agent-keep", KEEP_MINE, false, cx));
-    let table = (!shown.rows.is_empty()).then(|| change_table(own("agent-asked", shown), &shown.rows, stacked, table_h, cx));
-    let body =
-        v_flex().w_full().min_w_0().gap_2().children(shown.secret.then(|| warning_line(SECRET_DROPPED, cx))).children(table).child(buttons);
-    Banner::new(BannerTone::Warning, shown.words.clone()).body(body).inert(!live)
-}
-
-fn banner_frame(
-    kind: SlotKind,
-    shown: &Shown,
-    table: Option<&(String, bool, Press)>,
-    live: bool,
-    stacked: bool,
-    table_h: Pixels,
-    cx: &mut Context<AppFrame>,
-) -> Banner {
-    let (open, press) = match table {
-        Some((id, open, press)) if *id == shown.request_id => (*open, Some(*press)),
-        _ => (false, None),
-    };
-    let mut banner = Banner::new(BannerTone::Info, shown.words.clone()).icon(Lucide::Bot).inert(!live);
-    let id = shown.request_id.clone();
-    let frame = cx.weak_entity();
-    banner = banner.on_dismiss(own("agent-dismiss", shown), "Dismiss", move |_, _, cx| {
-        let id = id.clone();
-        frame
-            .update(cx, |this, cx| {
-                let requests = this.window_state.read(cx).agent().clone();
-                requests.update(cx, |requests, cx| requests.dismiss(&id, cx));
-            })
-            .ok();
-    });
-    if !shown.secret && shown.rows.is_empty() {
-        return banner;
-    }
-    let control = (!shown.rows.is_empty()).then(|| {
-        let id = shown.request_id.clone();
-        let label = if open { "Hide changes" } else { "Show changes" };
-        let button = button(own("agent-changes", shown), label, ButtonKind::Bordered, ControlSize::Compact).tab_stop(live);
-        let button = button.when(live, |el| el.on_click(cx.listener(move |this, _, _, cx| this.toggle_agent_table(kind, &id, cx))));
-        h_flex().child(div().debug_selector(|| "agent-changes".into()).child(button))
-    });
-    let table = (!shown.rows.is_empty() && in_sight(open, press)).then(|| {
-        let table = change_table(own("agent-filled", shown), &shown.rows, stacked, table_h, cx);
-        unfold(own("agent-table", shown), open, table, press)
-    });
-    let body = v_flex()
-        .w_full()
-        .min_w_0()
-        .gap_2()
-        .children(shown.secret.then(|| warning_line(SECRET_DROPPED, cx)))
-        .children(control)
-        .children(table);
-    banner.body(body)
-}
-
+#[cfg(test)]
+#[path = "agent_notices_page_tests.rs"]
+mod page_tests;
 #[cfg(test)]
 #[path = "agent_notices_tests.rs"]
 mod tests;

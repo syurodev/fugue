@@ -2,19 +2,17 @@
 //! outside the table.
 //!
 //! To let an agent open screens of a module:
-//! 1. Implement `fugue_store::AgentScreen` for the view of the module's slot: the ids of its screens in the host's
-//!    registry, the slot they are drawn in, `show`, `holds_unsaved`, `lock`, `showing`, and `saved` where the module
-//!    can say the saved value of a field. `show` is handed an `AgentFill`: put `request().draft` into the form, keep
-//!    the fill and give it back from `showing` while the view holds that page. With `load` on click, `show` reads
-//!    nothing that reaches another machine and opens no item before the click; the module's own list may be read from
-//!    the Fugue host.
+//! 1. Implement `fugue_store::AgentScreen` for the view of the module's slot (the trait says what each method owes).
+//!    `show` is handed an `AgentFill`: set the form to the saved item or empty it, put `request().draft` into it, tell
+//!    the fill what the form then holds (`AgentFill::applied`), keep it and give it back from `showing`.
 //! 2. In the form, draw the mark beside every field the agent filled (`ui_kit::FormField::filled_by_agent` or
 //!    `ui_kit::agent_marker`, while `AgentFill::is_agents`), call `AgentFill::edited` when a value changes, and under
 //!    a secret field draw `ui_kit::secret_note` with the place by the values the form holds now.
-//! 3. On Save, send `clear_secret` when `AgentFill::drops_secret` says so (`fugue-store/src/agent_fill.rs`).
+//! 3. On Save, send `clear_secret` for each secret `AgentFill::drops_secret` says (`fugue-store/src/agent_fill.rs`).
 //! 4. Add one line to `table` below: `screen(&frame.<that view>)`.
 //! 5. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 //!    It is held to the same: with `read` false it reads nothing that reaches another machine.
+//! 6. Run `fugue_store::agent_screen_contract` on the view in a test of the module.
 //!
 //! `agent_demo.rs` is a made-up module that does all of it.
 //!
@@ -29,12 +27,15 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_store::{AgentEvent, AgentFill, AgentLoad, AgentRequest, AgentScreen, AskReason, FieldValue, SlotKind};
+use fugue_store::{
+    refused_words, AgentEvent, AgentFill, AgentLoad, AgentRequest, AgentScreen, AskReason, FieldValue, SecretState, SlotKind,
+};
 use gpui::{App, Context, Entity, Subscription, Window};
 
 use crate::agent_demo::DemoForm;
-use crate::agent_notices::SlotNotices;
+use crate::agent_notices::{who, SlotNotices};
 use crate::agent_slot::RoomNotice;
+use crate::file_find::in_own_window;
 use crate::frame::AppFrame;
 use crate::modules::has_view;
 
@@ -45,9 +46,13 @@ const UNKNOWN: &str = "This version cannot show what the agent asked for.";
 type Show = Box<dyn Fn(AgentFill, &mut Window, &mut App)>;
 type Unsaved = Box<dyn Fn(&AgentRequest, &App) -> bool>;
 type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<FieldValue>>;
+type Holds = Box<dyn Fn(&str, &App) -> Option<FieldValue>>;
+type Secrets = Box<dyn Fn(&AgentRequest, &App) -> Vec<SecretState>>;
+type Place = Box<dyn Fn(&AgentRequest, &App) -> bool>;
 /// Hands the fill of the page the view holds, if it holds one, to the caller.
 type Showing = Box<dyn Fn(&App, &mut dyn FnMut(&AgentFill))>;
 type Follow = Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>;
+type Lock = Box<dyn Fn(&mut Window, &mut App)>;
 
 /// A registered view, and what it draws.
 pub(crate) struct Screen {
@@ -56,8 +61,11 @@ pub(crate) struct Screen {
     show: Show,
     holds_unsaved: Unsaved,
     pub(crate) saved: Saved,
+    pub(crate) holds: Holds,
+    pub(crate) secrets: Secrets,
+    pub(crate) place: Place,
     pub(crate) showing: Showing,
-    lock: Box<dyn Fn(&mut App)>,
+    lock: Lock,
     /// Calls `forget_unshown` when the view notifies.
     follow: Follow,
 }
@@ -65,19 +73,29 @@ pub(crate) struct Screen {
 pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
     let (shown, held, asked, locked) = (view.clone(), view.clone(), view.clone(), view.clone());
     let (showing, followed) = (view.clone(), view.clone());
+    let (holding, secret, placed) = (view.clone(), view.clone(), view.clone());
     Rc::new(Screen {
         ids: S::IDS,
         kind: S::SLOT,
         show: Box::new(move |fill, window, cx| shown.update(cx, |view, cx| view.show(fill, window, cx))),
         holds_unsaved: Box::new(move |request, cx| held.read(cx).holds_unsaved(request, cx)),
         saved: Box::new(move |request, field, cx| asked.read(cx).saved(request, field, cx)),
+        holds: Box::new(move |field, cx| holding.read(cx).holds(field, cx)),
+        secrets: Box::new(move |request, cx| secret.read(cx).secrets(request, cx)),
+        place: Box::new(move |request, cx| placed.read(cx).target_is_place(request, cx)),
         showing: Box::new(move |cx, take| {
             if let Some(fill) = showing.read(cx).showing(cx) {
                 take(fill)
             }
         }),
-        lock: Box::new(move |cx| locked.update(cx, |view, cx| view.lock(cx))),
-        follow: Box::new(move |cx| cx.observe(&followed, |frame, _, cx| frame.forget_unshown(cx))),
+        lock: Box::new(move |window, cx| locked.update(cx, |view, cx| view.lock(window, cx))),
+        follow: Box::new(move |cx| {
+            cx.observe(&followed, |frame, _, cx| {
+                // What is said of its page may have changed with it.
+                frame.agent.changed += 1;
+                frame.forget_unshown(cx);
+            })
+        }),
     })
 }
 
@@ -103,6 +121,8 @@ pub(crate) struct AgentScreens {
     pub(crate) room: RoomNotice,
     /// What stands above the body of each slot that draws it (`agent_notices.rs`).
     pub(crate) notices: HashMap<SlotKind, SlotNotices>,
+    /// Counts the notifies of the registered views: the frames are worked out again after one.
+    pub(crate) changed: u64,
     /// The made-up module of the demo; `None` outside it.
     pub(crate) demo_form: Option<Entity<DemoForm>>,
 }
@@ -152,9 +172,8 @@ impl AppFrame {
         let epoch = self.store.read(cx).vault().read(cx).state().epoch();
         // A lock, also one that was opened again before any frame: nothing was handed out before the first status.
         if self.agent.epoch.replace(epoch.clone()).is_some_and(|before| before != epoch && before != Default::default()) {
-            for screen in &self.agent.screens {
-                (screen.lock)(cx);
-            }
+            let screens = self.agent.screens.clone();
+            in_own_window(cx, move |window, cx| screens.iter().for_each(|screen| (screen.lock)(window, cx)));
             requests.update(cx, |requests, cx| requests.vault_changed(cx));
             // Nothing of a request stays drawn, also nothing that was folding away.
             self.agent.notices.clear();
@@ -198,19 +217,20 @@ impl AppFrame {
     }
 
     /// The saved value of `field` for the request, as its module says it.
+    #[cfg(test)]
     pub(crate) fn agent_saved(&self, request: &AgentRequest, field: &str, cx: &App) -> Option<FieldValue> {
         (self.agent.of(&request.screen)?.saved)(request, field, cx)
     }
 
-    /// What `take` makes of the page in the slot of `kind`, while the store still knows its request: what a banner
-    /// there is about. A banner reads this when it draws, and asks `AgentStore::dismissed` whether to draw at all.
-    pub(crate) fn agent_shown<T>(&self, kind: SlotKind, cx: &App, take: impl Fn(&AgentFill) -> T) -> Option<T> {
+    /// What `take` makes of the page in the slot of `kind` and of the view that holds it, while the store still knows
+    /// its request: what a banner there is about.
+    pub(crate) fn agent_shown<T>(&self, kind: SlotKind, cx: &App, take: impl Fn(&Screen, &AgentFill) -> T) -> Option<T> {
         let requests = self.window_state.read(cx).agent().read(cx);
         let mut found = None;
         for screen in self.agent.screens.iter().filter(|screen| screen.kind == kind) {
             (screen.showing)(cx, &mut |fill| {
                 if found.is_none() && requests.shown(&fill.request().request_id).is_some() {
-                    found = Some(take(fill));
+                    found = Some(take(screen, fill));
                 }
             });
         }
@@ -279,7 +299,8 @@ impl AppFrame {
                 continue;
             }
             let read = pressed || request.load == AgentLoad::Auto;
-            let saved_item = !request.draft.is_empty() && !request.target.is_empty() && !request.opened_by_session;
+            let place = (screen.place)(&request, cx);
+            let saved_item = !place && !request.draft.is_empty() && !request.target.is_empty() && !request.opened_by_session;
             // Asked here, after what came before it was shown.
             let ask = AskReason {
                 unsaved: !agreed.unsaved && (screen.holds_unsaved)(&request, cx),
@@ -298,14 +319,21 @@ impl AppFrame {
             made.retain(|kind| *kind != screen.kind);
             self.move_for_agent(screen.kind, Some(&request.workspace_id), read, cx);
             let taken = requests.update(cx, |requests, cx| {
+                let newer = requests.newer(&request_id);
                 let taken = requests.take(&request_id, cx)?;
-                requests.record_shown(taken.clone(), cx);
+                requests.record_shown(taken.clone(), newer, cx);
                 Some(taken)
             });
             if let Some(request) = taken {
                 // After the slot went to the workspace, so the saved values are those of the item it names.
                 let fill = AgentFill::new(request.clone(), |field| (screen.saved)(&request, field, cx));
+                let fill = if place { fill.at_place() } else { fill };
                 (screen.show)(fill, window, cx);
+                let mut kept = false;
+                (screen.showing)(cx, &mut |fill| kept |= fill.request().request_id == request.request_id);
+                if !kept {
+                    self.warn(refused_words(&who(&request), !request.draft.is_empty()), cx);
+                }
             }
         }
         self.forget_unshown(cx);

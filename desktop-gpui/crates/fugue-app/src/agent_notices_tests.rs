@@ -14,7 +14,7 @@ use SlotKind::Accounts;
 
 const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
 
-fn settle(rig: &mut Rig<'_>) {
+pub(super) fn settle(rig: &mut Rig<'_>) {
     for _ in 0..12 {
         rig.cx.executor().advance_clock(Duration::from_millis(40));
         rig.cx.update(|window, cx| window.simulate_next_frame(cx));
@@ -23,31 +23,31 @@ fn settle(rig: &mut Rig<'_>) {
     rig.cx.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-fn bounds(rig: &mut Rig<'_>, selector: &'static str) -> Option<Bounds<Pixels>> {
+pub(super) fn bounds(rig: &mut Rig<'_>, selector: &'static str) -> Option<Bounds<Pixels>> {
     rig.cx.update(|window, cx| window.draw(cx).clear(cx));
     rig.cx.debug_bounds(selector)
 }
 
-fn click(rig: &mut Rig<'_>, selector: &'static str) {
+pub(super) fn click(rig: &mut Rig<'_>, selector: &'static str) {
     let at = bounds(rig, selector).unwrap_or_else(|| panic!("{selector} is not drawn")).center();
     rig.cx.simulate_click(at, Modifiers::default());
     rig.cx.run_until_parked();
 }
 
 /// The words of the frames of the Accounts slot, the question first.
-fn words(rig: &mut Rig<'_>) -> Vec<String> {
+pub(super) fn words(rig: &mut Rig<'_>) -> Vec<String> {
     rig.frame.update(rig.cx, |frame, cx| frame.agent_parts(Accounts, cx).into_iter().map(|(_, shown)| shown.words.to_string()).collect())
 }
 
 /// Everything a screen reader is given.
-fn said_by_reader(rig: &mut Rig<'_>) -> String {
+pub(super) fn said_by_reader(rig: &mut Rig<'_>) -> String {
     rig.cx.simulate_accessibility_activation();
     rig.cx.update(|window, cx| window.draw(cx).clear(cx));
     rig.cx.update(|window, _| window.debug_a11y_tree_json()).unwrap_or_default()
 }
 
 /// A window on the session whose workspace the requests of the tests are for.
-fn window<'a>(cx: &'a mut TestAppContext) -> Rig<'a> {
+pub(super) fn window<'a>(cx: &'a mut TestAppContext) -> Rig<'a> {
     let store = demo(cx);
     let mut rig = open_window(&store, "main", cx);
     rig.on_session("sess-claude-host");
@@ -55,7 +55,7 @@ fn window<'a>(cx: &'a mut TestAppContext) -> Rig<'a> {
 }
 
 /// One that asks because the editor holds unsaved work.
-fn asking_for_unsaved(rig: &mut Rig<'_>, request: AgentRequest) {
+pub(super) fn asking_for_unsaved(rig: &mut Rig<'_>, request: AgentRequest) {
     rig.arrive(request_to_open());
     settle(rig);
     rig.unsaved(true);
@@ -64,7 +64,7 @@ fn asking_for_unsaved(rig: &mut Rig<'_>, request: AgentRequest) {
 }
 
 /// A first request, which opens the slot, so that the next one finds it there.
-fn request_to_open() -> AgentRequest {
+pub(super) fn request_to_open() -> AgentRequest {
     AgentRequest { screen: "example.list".into(), ..request("first", "ws-hostd") }
 }
 
@@ -142,10 +142,11 @@ fn a_question_and_a_banner_take_no_focus(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_press_that_began_on_the_question_before_answers_nothing(cx: &mut TestAppContext) {
     let mut rig = window(cx);
-    asking_for_unsaved(&mut rig, draft("a", "ws-hostd", None, false));
+    // Opens with no values: one that replaces another says nothing more, so its buttons stand where the old ones did.
+    asking_for_unsaved(&mut rig, request("a", "ws-hostd"));
     let at = bounds(&mut rig, "agent-yes").unwrap().center();
     rig.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
-    rig.arrive(draft("b", "ws-hostd", None, false));
+    rig.arrive(request("b", "ws-hostd"));
     settle(&mut rig);
     assert_eq!(bounds(&mut rig, "agent-yes").unwrap().center(), at, "the new one stands where the old one did");
     rig.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
@@ -168,7 +169,7 @@ fn a_question_that_has_just_replaced_another_is_not_pressed(cx: &mut TestAppCont
 }
 
 /// The host's clock jumps past the time of delivery. Only the store's: running the app's own that far takes minutes.
-fn let_the_time_of_delivery_pass(rig: &mut Rig<'_>) {
+pub(super) fn let_the_time_of_delivery_pass(rig: &mut Rig<'_>) {
     rig.requests.update(rig.cx, |requests, cx| requests.on_test_clock(600_000, cx));
 }
 
@@ -250,7 +251,7 @@ fn a_lock_takes_the_frames_down_at_once_also_one_that_no_frame_drew(cx: &mut Tes
 }
 
 /// The frames asked for after the next one: none once everything is at rest.
-fn frames_asked(rig: &mut Rig<'_>) -> usize {
+pub(super) fn frames_asked(rig: &mut Rig<'_>) -> usize {
     settle(rig);
     rig.cx.update(|window, cx| {
         window.simulate_next_frame(cx);
