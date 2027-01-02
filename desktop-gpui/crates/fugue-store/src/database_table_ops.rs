@@ -188,7 +188,7 @@ impl DatabaseState {
         rows.truncate(TABLE_ROW_CAP);
         tab.at_row_cap = capped;
         tab.has_more = !capped && response.result.has_more;
-        tab.rows = Arc::new(rows);
+        tab.rows = Arc::new(rows.into_iter().map(Arc::new).collect());
         tab.generation += 1;
         tab.cursor_expired = false;
         tab.status = DbTableStatus::Ready;
@@ -246,7 +246,7 @@ impl DatabaseState {
         }
         let room = TABLE_ROW_CAP.saturating_sub(tab.rows.len());
         let had_more = page.has_more || page.rows.len() > room;
-        Arc::make_mut(&mut tab.rows).extend(page.rows.into_iter().take(room));
+        Arc::make_mut(&mut tab.rows).extend(page.rows.into_iter().take(room).map(Arc::new));
         if tab.rows.len() >= TABLE_ROW_CAP && had_more {
             tab.at_row_cap = true;
             tab.has_more = false;

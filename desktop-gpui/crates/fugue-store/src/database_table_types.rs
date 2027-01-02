@@ -80,7 +80,9 @@ pub struct DbTableSession {
     pub description: Option<Arc<DbTableDescription>>,
     pub describe_error: Option<DbFailure>,
     pub columns: Arc<Vec<DbResultColumn>>,
-    pub rows: Arc<Vec<DbRow>>,
+    /// Each row is shared on its own: the view holds the list while a page arrives, and appending then copies
+    /// pointers, never the rows already loaded.
+    pub rows: Arc<Vec<Arc<DbRow>>>,
     pub query_id: Option<String>,
     pub has_more: bool,
     pub at_row_cap: bool,

@@ -147,3 +147,30 @@ fn page_fetch_error_and_statement_error_clear_has_more() {
     state.apply(DatabaseUpdate::PageFetched { ticket, result: Ok(Box::new(page)) });
     assert!(!state.table_session(&k).unwrap().has_more);
 }
+
+fn wide_row(n: usize) -> DbRow {
+    let cell = |c: usize| DbValue { kind: DbValueKind::Text, text: format!("value-{n}-{c}"), ..Default::default() };
+    DbRow { cells: (0..30).map(cell).collect() }
+}
+
+/// The view holds the rows while a page arrives: the rows already loaded must not be copied again.
+#[test]
+fn appending_a_page_keeps_the_loaded_rows_in_place() {
+    let mut state = DatabaseState::default();
+    let k = key(1, "c1", "shop");
+    open_with_has_more(&mut state, &k);
+    let mut slowest = std::time::Duration::ZERO;
+    for page in 0..99 {
+        let held = std::sync::Arc::clone(&state.table_session(&k).unwrap().rows);
+        let first_cells = held[0].cells.as_ptr();
+        state.fetch_next_page(&k);
+        let DatabaseCommand::FetchPage { ticket, .. } = state.commands.pop().unwrap() else { panic!("expected FetchPage") };
+        let rows = (0..500).map(|i| wide_row(page * 500 + i)).collect();
+        let answer = DbResult { rows, has_more: true, ..Default::default() };
+        let began = std::time::Instant::now();
+        state.apply(DatabaseUpdate::PageFetched { ticket, result: Ok(Box::new(answer)) });
+        slowest = slowest.max(began.elapsed());
+        assert_eq!(state.table_session(&k).unwrap().rows[0].cells.as_ptr(), first_cells, "page {page} copied the loaded rows");
+    }
+    println!("slowest page append: {slowest:?}, rows: {}", state.table_session(&k).unwrap().rows.len());
+}

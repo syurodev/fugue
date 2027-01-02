@@ -71,7 +71,7 @@ pub struct TableGridSource {
     sort_order: Option<SortOrder>,
     fk_columns: HashSet<String>,
     description: Option<Arc<DbTableDescription>>,
-    rows: Arc<Vec<DbRow>>,
+    rows: Arc<Vec<Arc<DbRow>>>,
     status: ui_kit::GridStatus,
 }
 
@@ -80,7 +80,7 @@ pub struct TableSync {
     generation: u64,
     replace: bool,
     columns: Arc<Vec<DbResultColumn>>,
-    rows: Arc<Vec<DbRow>>,
+    rows: Arc<Vec<Arc<DbRow>>>,
     description: Option<Arc<DbTableDescription>>,
     sort: Option<DbSort>,
     status: DbTableStatus,
@@ -142,7 +142,7 @@ impl TableGridSource {
         self.column_display = columns.iter().map(|c| shown_file_name(&c.name)).collect();
         self.numeric_cols = columns.iter().map(|c| format::is_numeric_type(&c.type_name)).collect();
         self.columns = Arc::new(columns);
-        self.rows = Arc::new(rows);
+        self.rows = Arc::new(rows.into_iter().map(Arc::new).collect());
         self.description = desc.map(Arc::new);
         self.rebuild_fk_columns();
         self.status = ui_kit::GridStatus::Ready;
@@ -174,7 +174,7 @@ impl TableGridSource {
     }
 
     pub fn row(&self, row: usize) -> Option<&DbRow> {
-        self.rows.get(row)
+        self.rows.get(row).map(Arc::as_ref)
     }
 
     pub fn description(&self) -> Option<&DbTableDescription> {
