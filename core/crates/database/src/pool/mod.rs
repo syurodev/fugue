@@ -24,6 +24,7 @@ use actor::{Actor, ActorMsg};
 pub(crate) use handle::MAX_POOL_CONNS;
 pub(crate) use handle::{CheckedOut, DedicatedSpec, PoolHandle};
 
+use crate::memory::Slot;
 use crate::model::Connection;
 use crate::save::same_endpoint;
 use crate::service::Database;
@@ -37,7 +38,7 @@ struct PoolsSync {
     closed: bool,
     epoch_cancel: CancellationToken,
     tx: Option<mpsc::UnboundedSender<ActorMsg>>,
-    held_passwords: HashMap<(String, u64), Secret<Vec<u8>>>,
+    held_secrets: HashMap<(String, u64, Slot), Secret<Vec<u8>>>,
     live_handles: HashMap<String, (u64, Weak<PoolHandle>)>,
 }
 
@@ -111,7 +112,7 @@ impl Pools {
                 closed: false,
                 epoch_cancel,
                 tx: None,
-                held_passwords: HashMap::new(),
+                held_secrets: HashMap::new(),
                 live_handles: HashMap::new(),
             }),
         })
@@ -131,26 +132,28 @@ impl Pools {
         let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
         sync.epoch_cancel.cancel();
         sync.epoch_cancel = self.root_cancel.child_token();
-        sync.held_passwords.clear();
+        sync.held_secrets.clear();
         sync.live_handles.clear();
         if let Some(tx) = &sync.tx {
             let _ = tx.send(ActorMsg::Lock { lock_gen: next_gen });
         }
     }
 
-    pub(crate) fn register_password(&self, conn_id: &str, gen: u64, password: &[u8]) {
+    pub(crate) fn register_secret(&self, conn_id: &str, gen: u64, slot: Slot, secret: &[u8]) {
         let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
-        if !sync.closed && !password.is_empty() {
-            sync.held_passwords.insert((conn_id.to_owned(), gen), Secret::new(password.to_vec()));
+        if !sync.closed && !secret.is_empty() {
+            sync.held_secrets.insert((conn_id.to_owned(), gen, slot), Secret::new(secret.to_vec()));
         }
     }
 
-    pub(crate) fn unregister_password(&self, conn_id: &str, gen: u64) {
-        self.sync.lock().unwrap_or_else(PoisonError::into_inner).held_passwords.remove(&(conn_id.to_owned(), gen));
+    pub(crate) fn unregister_secrets(&self, conn_id: &str, gen: u64) {
+        let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
+        sync.held_secrets.remove(&(conn_id.to_owned(), gen, Slot::Password));
+        sync.held_secrets.remove(&(conn_id.to_owned(), gen, Slot::KeyPassword));
     }
 
     pub(crate) fn held_secrets(&self, limit: usize) -> Vec<Secret<Vec<u8>>> {
-        self.sync.lock().unwrap_or_else(PoisonError::into_inner).held_passwords.values().take(limit).cloned().collect()
+        self.sync.lock().unwrap_or_else(PoisonError::into_inner).held_secrets.values().take(limit).cloned().collect()
     }
 
     pub(crate) fn register_live_handle(&self, conn_id: &str, handle: &Arc<PoolHandle>) {
@@ -167,8 +170,8 @@ impl Pools {
         }
     }
 
-    /// Returns the password held by a live pool whose record matches `c`'s endpoint.
-    pub(crate) fn open_password(&self, c: &Connection) -> Option<Zeroizing<Vec<u8>>> {
+    /// Returns the secret held by a live pool whose record matches `c`'s endpoint.
+    pub(crate) fn open_secret(&self, c: &Connection, slot: Slot) -> Option<Zeroizing<Vec<u8>>> {
         let weak = {
             let sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
             if sync.closed {
@@ -180,7 +183,12 @@ impl Pools {
         if handle.is_cancelled() || !same_endpoint(handle.conn(), c) || !same_endpoint(c, handle.conn()) {
             return None;
         }
-        handle.password().ok().filter(|pw| !pw.is_empty())
+        let secrets = handle.secrets().ok()?;
+        let val = match slot {
+            Slot::Password => secrets.password,
+            Slot::KeyPassword => secrets.key_password,
+        };
+        (!val.is_empty()).then_some(val)
     }
 
     /// Closes any open or opening pool for `conn_id` and waits until it has been removed.
@@ -199,7 +207,7 @@ impl Pools {
             let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
             sync.closed = true;
             sync.epoch_cancel.cancel();
-            sync.held_passwords.clear();
+            sync.held_secrets.clear();
             sync.live_handles.clear();
             sync.tx.take()
         };
@@ -217,7 +225,7 @@ impl Pools {
             let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
             sync.closed = true;
             sync.epoch_cancel.cancel();
-            sync.held_passwords.clear();
+            sync.held_secrets.clear();
             sync.live_handles.clear();
             sync.tx.take()
         };

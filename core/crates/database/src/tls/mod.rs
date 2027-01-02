@@ -4,6 +4,7 @@
 
 pub(crate) mod cert_hash;
 pub(crate) mod files;
+pub(crate) mod key;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -13,7 +14,8 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::client::WebPkiServerVerifier;
 use rustls::crypto::{aws_lc_rs, verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
 use zeroize::Zeroizing;
 
@@ -30,8 +32,8 @@ pub(crate) fn server_name(host: &str) -> Result<ServerName<'static>, Error> {
     ServerName::try_from(host.to_owned()).map_err(|_| tls_failed("invalid tls server name"))
 }
 
-/// Builds a `ClientConfig` for `c`. Must be run on a blocking thread (reads files and native certs).
-pub(crate) fn build_config_blocking(c: &Connection, home: &Path) -> Result<Arc<ClientConfig>, Error> {
+/// Builds a `ClientConfig` for `c`. Must be run on a blocking thread (reads files, decrypts keys, and loads native certs).
+pub(crate) fn build_config_blocking(c: &Connection, home: &Path, key_password: &[u8]) -> Result<Arc<ClientConfig>, Error> {
     if c.ssl_mode == SslMode::Disable {
         return Err(Error::new(Code::InvalidArgument, "ssl mode disable takes no tls config"));
     }
@@ -46,8 +48,8 @@ pub(crate) fn build_config_blocking(c: &Connection, home: &Path) -> Result<Arc<C
     let cfg = if c.settings.ssl_cert_path.is_empty() {
         builder.with_no_client_auth()
     } else {
-        let (chain, key) = load_client_auth(c, home)?;
-        builder.with_client_auth_cert(chain, key).map_err(|_| file_invalid("the client certificate and key do not form a pair"))?
+        let certified = load_client_auth(c, home, key_password)?;
+        builder.with_client_cert_resolver(Arc::new(SingleCertAndKey::from(certified)))
     };
     Ok(Arc::new(cfg))
 }
@@ -104,29 +106,62 @@ fn load_roots(c: &Connection, home: &Path) -> Result<RootCertStore, Error> {
     Ok(store)
 }
 
-fn is_encrypted_key_pem(pem: &[u8]) -> bool {
-    let text = String::from_utf8_lossy(pem);
-    text.contains("ENCRYPTED PRIVATE KEY") || text.contains("Proc-Type: 4,ENCRYPTED")
-}
-
-fn load_client_auth(c: &Connection, home: &Path) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), Error> {
-    let cert_path = expand_path(&c.settings.ssl_cert_path, home)?;
-    let key_path = expand_path(&c.settings.ssl_key_path, home)?;
-    let cert_pem = read_confined(&cert_path)?;
-    let key_pem: Zeroizing<Vec<u8>> = read_confined(&key_path)?;
-    // TODO(FUG-672): decrypt password-protected client private keys.
-    if is_encrypted_key_pem(&key_pem) {
-        return Err(file_invalid("encrypted client private keys are not supported yet"));
-    }
+/// Extracts only `CERTIFICATE` PEM blocks as raw bytes so non-UTF-8 preambles, trailing marker
+/// whitespace, and combined cert+key files (including legacy encrypted keys with
+/// `Proc-Type`/`DEK-Info` headers or OpenSSH keys) parse cleanly without passing key bytes through
+/// `rustls-pki-types`.
+fn parse_client_certs(cert_pem: &[u8]) -> Result<Vec<CertificateDer<'static>>, Error> {
+    const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    const END: &[u8] = b"-----END CERTIFICATE-----";
     let mut chain = Vec::new();
-    for cert in CertificateDer::pem_slice_iter(&cert_pem) {
-        chain.push(cert.map_err(|_| file_invalid("the client certificate cannot be parsed"))?);
+    let mut current: Option<usize> = None;
+    let mut offset = 0usize;
+    for raw_line in cert_pem.split_inclusive(|&b| b == b'\n') {
+        let line_start = offset;
+        offset += raw_line.len();
+        let line = key::trim_ascii_end(raw_line);
+        if let Some(body_start) = current {
+            if line == END {
+                let body = &cert_pem[body_start..line_start];
+                let mut clean = Zeroizing::new(Vec::with_capacity(BEGIN.len() + body.len() + END.len() + 4));
+                clean.extend_from_slice(BEGIN);
+                clean.push(b'\n');
+                clean.extend_from_slice(body);
+                if !body.ends_with(b"\n") {
+                    clean.push(b'\n');
+                }
+                clean.extend_from_slice(END);
+                clean.push(b'\n');
+                let cert = CertificateDer::from_pem_slice(&clean).map_err(|_| file_invalid("the client certificate cannot be parsed"))?;
+                chain.push(cert);
+                current = None;
+            }
+        } else if line == BEGIN {
+            current = Some(offset);
+        }
+    }
+    if current.is_some() {
+        return Err(file_invalid("the client certificate cannot be parsed"));
     }
     if chain.is_empty() {
         return Err(file_invalid("the client certificate file holds no certificate"));
     }
-    let key = PrivateKeyDer::from_pem_slice(&key_pem).map_err(|_| file_invalid("the client key cannot be parsed or needs its password"))?;
-    Ok((chain, key))
+    Ok(chain)
+}
+
+fn load_client_auth(c: &Connection, home: &Path, key_password: &[u8]) -> Result<Arc<CertifiedKey>, Error> {
+    let cert_path = expand_path(&c.settings.ssl_cert_path, home)?;
+    let key_path = expand_path(&c.settings.ssl_key_path, home)?;
+    let cert_pem = read_confined(&cert_path)?;
+    let key_pem: Zeroizing<Vec<u8>> = read_confined(&key_path)?;
+    let chain = parse_client_certs(&cert_pem)?;
+    let loaded = key::load_client_key(&key_pem, key_password)?;
+    let signing_key = aws_lc_rs::sign::any_supported_type(&loaded.der.as_der())
+        .map_err(|_| file_invalid(if loaded.was_encrypted { key::ERR_KEY_DECRYPT_FAILED } else { key::ERR_KEY_UNPARSEABLE }))?;
+    drop(loaded);
+    let certified = CertifiedKey::new(chain, signing_key);
+    certified.keys_match().map_err(|_| file_invalid("the client certificate and key do not form a pair"))?;
+    Ok(Arc::new(certified))
 }
 
 /// Verifier for `ssl_mode = require` without a CA file: skips certificate chain/name checks,

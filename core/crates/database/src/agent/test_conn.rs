@@ -16,7 +16,7 @@ use super::exec::{finish_conn, refuse_if_cancelled};
 use super::policy::{refuse, AgentLimits, REFUSE_CONN_CHANGED, REFUSE_LOCKED_OR_ENDED, REFUSE_MYSQL, REFUSE_UNTRUSTED};
 use super::redact::{mask_text, AgentTextMask};
 use super::role::check_pg_role;
-use crate::connect::{connect_once, RawConn};
+use crate::connect::{connect_once, OwnedSecrets, RawConn};
 use crate::memory::Slot;
 use crate::model::{Auth, Connection, Engine};
 use crate::pg;
@@ -96,7 +96,7 @@ async fn run_test_on_conn(
     db: &Arc<Database>,
     conn: &Connection,
     workspace_id: &str,
-    password: &[u8],
+    secrets: &OwnedSecrets,
     mask: Option<&AgentTextMask>,
 ) -> Result<AgentTestResult, Error> {
     if conn.engine != Engine::Postgres {
@@ -110,12 +110,12 @@ async fn run_test_on_conn(
             return Ok(failed_result(steps));
         }
     }
-    if conn.auth == Auth::UserPassword && password.is_empty() {
+    if conn.auth == Auth::UserPassword && secrets.password.is_empty() {
         steps.push(to_agent_step(StepEvent::failed(TestStep::Auth, Code::DatabasePasswordRequired)));
         return Ok(failed_result(steps));
     }
     let mut emit = |ev: StepEvent| steps.push(to_agent_step(ev));
-    let db_conn = match connect_once(db.parts.ssh.as_deref(), conn, workspace_id, password, &db.parts.home, 1, &mut emit).await {
+    let db_conn = match connect_once(db.parts.ssh.as_deref(), conn, workspace_id, secrets.as_conn(), &db.parts.home, 1, &mut emit).await {
         Ok(c) => c,
         Err(fail) => {
             steps.push(to_agent_step(fail.step_event()));
@@ -126,7 +126,7 @@ async fn run_test_on_conn(
         RawConn::Postgres { stream, state } => (stream, state, db_conn.forward),
         RawConn::MySql { .. } => return Err(refuse(REFUSE_MYSQL)),
     };
-    let version = match pg::ping_raw(&mut stream, password).await {
+    let version = match pg::ping_raw(&mut stream, &secrets.password).await {
         Ok(v) => {
             steps.push(to_agent_step(StepEvent::ok(TestStep::Query)));
             v
@@ -187,7 +187,18 @@ impl Database {
                 Err(err) if err.code() == Code::FailedPrecondition => return Err(refuse(REFUSE_CONN_CHANGED)),
                 Err(err) => return Err(err),
             };
-            run_test_on_conn(self, &conn, workspace_id, &password, mask.as_ref()).await
+            let key_password = if conn.settings.ssl_key_path.is_empty() {
+                zeroize::Zeroizing::new(Vec::new())
+            } else {
+                match self.peek_secret(&conn, Slot::KeyPassword).await {
+                    Ok(Some(kp)) => kp,
+                    Ok(None) => zeroize::Zeroizing::new(Vec::new()),
+                    Err(err) if err.code() == Code::FailedPrecondition => return Err(refuse(REFUSE_CONN_CHANGED)),
+                    Err(err) => return Err(err),
+                }
+            };
+            let secrets = OwnedSecrets { password, key_password };
+            run_test_on_conn(self, &conn, workspace_id, &secrets, mask.as_ref()).await
         };
 
         let wait_res = tokio::select! {
