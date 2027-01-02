@@ -160,10 +160,7 @@ async fn count_limits_to_four_and_ignores_cancel_query() {
     .unwrap();
 
     // Bounded: without the limit the fifth count starts and waits for a cancel that never comes.
-    let fifth = tokio::time::timeout(Duration::from_secs(3), f.db.count_rows(count_req(&sess.session_id, "")))
-        .await
-        .expect("the fifth count was not refused")
-        .unwrap_err();
+    let fifth = tokio::time::timeout(Duration::from_secs(3), f.db.count_rows(count_req(&sess.session_id, ""))).await.unwrap().unwrap_err();
     assert_eq!(fifth.code(), Code::DatabaseSessionBusy);
 
     // CancelQuery must not stop any running count.
