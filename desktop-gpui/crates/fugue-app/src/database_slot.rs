@@ -67,6 +67,15 @@ impl AppFrame {
         }
     }
 
+    /// The workspace a slot made for a request starts on, set before the module first looks, so that it reads no
+    /// other one's list.
+    pub(crate) fn aim_for_agent(&mut self, kind: SlotKind, workspace_id: Option<&str>, cx: &Context<Self>) {
+        let listed = |id: &&str| self.store.read(cx).tree().workspaces().iter().any(|ws| ws.id == *id);
+        if let (SlotKind::Database, Some(id)) = (kind, workspace_id.filter(listed)) {
+            self.grid.set_database_workspace(id);
+        }
+    }
+
     /// New, Edit or Duplicate from the sidebar: the slot comes forward, and opened if it is not there.
     pub(crate) fn tree_asked(&mut self, event: &TreeEvent, window: &mut Window, cx: &mut Context<Self>) {
         // The slot that opens for it moves in as it does from the rail.

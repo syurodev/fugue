@@ -152,6 +152,23 @@ fn a_request_from_another_workspace_is_asked_before_the_slot_moves(cx: &mut Test
 }
 
 #[gpui::test]
+fn a_slot_made_for_a_request_starts_on_its_workspace(cx: &mut TestAppContext) {
+    let (frame, cx) = seeded(cx);
+    // No slot and no tree beside it, and the slot last showed another workspace, whose list was never read.
+    frame.update(cx, |frame, cx| {
+        frame.grid.set_database_workspace(DESKTOP);
+        frame.grid_changed(cx);
+    });
+    cx.run_until_parked();
+    sent(&frame, cx);
+    arrive(&frame, draft(HOSTD, C1, AgentLoad::Auto), cx);
+    assert_eq!(requests(&frame, cx).read_with(cx, |requests, _| requests.asking().count()), 0);
+    assert_eq!(form(&frame, cx), (Some(C1.to_owned()), true));
+    let other = |command: &DatabaseCommand| matches!(command, DatabaseCommand::List { workspace_id, .. } if workspace_id == DESKTOP);
+    assert!(!sent(&frame, cx).iter().any(other), "no list of another workspace is read for a request");
+}
+
+#[gpui::test]
 fn a_lock_leaves_nothing_of_a_request_in_the_form(cx: &mut TestAppContext) {
     let (frame, cx) = seeded(cx);
     let session = frame.read_with(cx, |frame, _| frame.store.clone());

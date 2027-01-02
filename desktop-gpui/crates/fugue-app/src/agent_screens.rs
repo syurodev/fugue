@@ -235,18 +235,30 @@ impl AppFrame {
         // does that.
         let layout = self.layout.read(cx);
         let (settled, answered) = (layout.restore_settled(), layout.read_answered());
-        let unplaced: Vec<(Rc<AgentRequest>, bool)> =
-            requests.read(cx).unplaced().map(|(request, pressed)| (request.clone(), pressed)).collect();
+        // A slot made for a request starts on its workspace, unless the module is on screen with another one or holds
+        // work that this would hide: then it opens where it was, and is asked about. Judged before any slot is made.
+        let unplaced: Vec<(Rc<AgentRequest>, bool, bool)> = requests
+            .read(cx)
+            .unplaced()
+            .map(|(request, pressed)| {
+                let free = self
+                    .agent
+                    .of(&request.screen)
+                    .is_some_and(|screen| (pressed || !(screen.elsewhere)(request, cx)) && !(screen.holds_unsaved)(request, cx));
+                (request.clone(), pressed, free)
+            })
+            .collect();
         // Slots made here, whose module has not had its opening step.
         let mut made = Vec::new();
-        for (request, pressed) in unplaced {
+        for (request, pressed, free) in unplaced {
             // One of a screen this app does not have is said below.
             let Some(kind) = self.agent.of(&request.screen).map(|screen| screen.kind) else { continue };
             let was_open = self.grid.is_open(kind);
+            let aim = (free && !was_open).then_some(request.workspace_id.as_str());
             if pressed {
-                self.press_for_agent(kind, window, cx);
+                self.press_for_agent(kind, aim, window, cx);
             } else if settled {
-                self.open_for_agent(kind, window, cx);
+                self.open_for_agent(kind, aim, window, cx);
             }
             // Without a slot it is tried again at each later change of the grid, until it runs out.
             if self.grid.is_open(kind) {
