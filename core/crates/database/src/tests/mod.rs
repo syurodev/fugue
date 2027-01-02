@@ -41,6 +41,7 @@ mod fake_pg_scram;
 mod go_written;
 mod guards;
 mod history;
+mod masking_gaps;
 mod mysql_docker;
 mod mysql_security;
 mod mysql_security_more;

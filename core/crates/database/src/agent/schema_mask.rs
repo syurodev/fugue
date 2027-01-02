@@ -7,8 +7,58 @@ use crate::catalog::{Ddl, Ident, ObjectList, SchemaList, TableDescription, Warni
 
 const WITHHELD_TRUNCATED: &str = "[withheld: truncated before masking]";
 
-fn looks_secret(text: &str) -> bool {
-    !fugue_secrets::find(text).is_empty()
+fn unescape_sql_single(text: &str) -> Option<String> {
+    if !text.contains("''") {
+        return None;
+    }
+    Some(text.replace("''", "'"))
+}
+
+fn unescape_sql_backslash(text: &str) -> Option<String> {
+    if !text.contains('\\') {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => match chars.peek().copied() {
+                Some('\\') => {
+                    let _ = chars.next();
+                    out.push('\\');
+                }
+                Some('\'') => {
+                    let _ = chars.next();
+                    out.push('\'');
+                }
+                _ => out.push('\\'),
+            },
+            '\'' if chars.peek() == Some(&'\'') => {
+                let _ = chars.next();
+                out.push('\'');
+            }
+            _ => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+fn literal_looks_secret(text: &str, host_mask: Option<&AgentTextMask>) -> bool {
+    let is_hit = |s: &str| !fugue_secrets::find(s).is_empty() || host_mask.is_some_and(|m| m(s) != s);
+    if is_hit(text) {
+        return true;
+    }
+    if let Some(u) = unescape_sql_single(text) {
+        if is_hit(&u) {
+            return true;
+        }
+    }
+    if let Some(u) = unescape_sql_backslash(text) {
+        if is_hit(&u) {
+            return true;
+        }
+    }
+    false
 }
 
 fn mask_sql(text: &str, host_mask: Option<&AgentTextMask>, has_patterns: bool) -> String {
@@ -16,7 +66,7 @@ fn mask_sql(text: &str, host_mask: Option<&AgentTextMask>, has_patterns: bool) -
         return String::new();
     }
     let lit_masked = if has_patterns { redact_literals(text, Dialect::Postgres).0 } else { text.to_owned() };
-    let sql_masked = redact(&lit_masked, Dialect::Postgres, &looks_secret);
+    let sql_masked = redact(&lit_masked, Dialect::Postgres, &|s| literal_looks_secret(s, host_mask));
     // Host-built DDL/index text containing column names like `password_changed_at` can trigger
     // whole-statement withholding in `redact`; fall back to replacing every literal while keeping
     // the schema structure.

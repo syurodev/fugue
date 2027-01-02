@@ -1,5 +1,5 @@
 //! Linear, zero-regex masking for URL credentials (`://userinfo@`) and `password=` / `passwd=` /
-//! `pwd=` query or key=value pairs.
+//! `pwd=` / `pgpassword=` / `mysql_pwd=` / `sslpassword=` query or key=value pairs.
 //!
 //! Known and accepted for URL userinfo: an unencoded `/` inside a user or token, and a password
 //! consisting solely of ASCII digits followed by `/`, stay unmasked.
@@ -88,7 +88,14 @@ fn match_pw_key(bytes: &[u8], i: usize) -> Option<usize> {
     if i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_') {
         return None;
     }
-    for key in [b"password".as_slice(), b"passwd".as_slice(), b"pwd".as_slice()] {
+    for key in [
+        b"password".as_slice(),
+        b"passwd".as_slice(),
+        b"pwd".as_slice(),
+        b"pgpassword".as_slice(),
+        b"mysql_pwd".as_slice(),
+        b"sslpassword".as_slice(),
+    ] {
         if bytes.get(i..i + key.len()).is_some_and(|s| s.eq_ignore_ascii_case(key)) {
             return Some(i + key.len());
         }
@@ -194,9 +201,10 @@ fn scan_pw_value(bytes: &[u8], val_start: usize, url_query: bool) -> PwVal {
     }
 }
 
-/// Masks values assigned to `password=`, `passwd=`, or `pwd=` (case-insensitive) in a single
-/// linear pass: URL queries stop unquoted values at `&`/`#`/`"`/whitespace; key=value strings
-/// stop at whitespace only; empty `''` / `\"\"` stay unchanged.
+/// Masks values assigned to `password=`, `passwd=`, `pwd=`, `pgpassword=`, `mysql_pwd=`, or
+/// `sslpassword=` (case-insensitive) in a single linear pass: URL queries stop unquoted values at
+/// `&`/`#`/`"`/whitespace; key=value strings stop at whitespace only; empty `''` / `\"\"` stay
+/// unchanged.
 pub(super) fn mask_password_kv(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::new();
