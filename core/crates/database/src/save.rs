@@ -216,7 +216,7 @@ impl Database {
                 }
                 self.apply(&c.id, plans, &epoch).await;
                 #[cfg(test)]
-                maybe_hold_before_pool_close(&c.id).await;
+                self.maybe_hold_before_pool_close(&c.id).await;
                 if !is_new {
                     self.sessions.close_conn(&c.id);
                     self.running_tests.cancel_conn(&c.id);
@@ -354,27 +354,25 @@ impl Database {
 }
 
 #[cfg(test)]
-type HoldPair = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+pub(crate) type HoldPair = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 
 #[cfg(test)]
-fn save_pool_close_holds() -> &'static std::sync::Mutex<std::collections::HashMap<String, HoldPair>> {
-    static HOLDS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, HoldPair>>> = std::sync::OnceLock::new();
-    HOLDS.get_or_init(Default::default)
-}
+pub(crate) type SaveHoldMap = std::sync::Mutex<std::collections::HashMap<String, HoldPair>>;
 
 #[cfg(test)]
-pub(crate) fn hold_save_before_pool_close(conn_id: &str) -> HoldPair {
-    let pair = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
-    let mut map = save_pool_close_holds().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    map.insert(conn_id.to_owned(), (Arc::clone(&pair.0), Arc::clone(&pair.1)));
-    pair
-}
+impl Database {
+    pub(crate) fn hold_save_before_pool_close(&self, conn_id: &str) -> HoldPair {
+        let pair = (Arc::new(tokio::sync::Notify::new()), Arc::new(tokio::sync::Notify::new()));
+        let mut map = self.save_pool_close_holds.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.insert(conn_id.to_owned(), (Arc::clone(&pair.0), Arc::clone(&pair.1)));
+        pair
+    }
 
-#[cfg(test)]
-async fn maybe_hold_before_pool_close(conn_id: &str) {
-    let pair = save_pool_close_holds().lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(conn_id);
-    if let Some((entered, release)) = pair {
-        entered.notify_one();
-        release.notified().await;
+    async fn maybe_hold_before_pool_close(&self, conn_id: &str) {
+        let pair = self.save_pool_close_holds.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(conn_id);
+        if let Some((entered, release)) = pair {
+            entered.notify_one();
+            release.notified().await;
+        }
     }
 }

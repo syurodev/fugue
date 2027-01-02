@@ -26,7 +26,7 @@ async fn save_between_commit_and_pool_close_refuses_query_explain_and_schema() {
     let warm = f.db.agent_query(call_of(&c, "SELECT 1", AgentLimits::default(), CancellationToken::new(), None)).await.unwrap();
     assert_eq!(warm.rows[0][0].as_deref(), Some("v1"));
 
-    let (entered, release) = crate::save::hold_save_before_pool_close(&c.id);
+    let (entered, release) = f.db.hold_save_before_pool_close(&c.id);
     let mut upd = draft_of(&c);
     upd.settings.env_label = "prod".to_owned();
     upd.settings.sensitive_columns = vec!["public.users.email".to_owned()];
@@ -115,4 +115,39 @@ async fn peek_secret_refuses_when_endpoint_changed() {
     let err_host = f.db.peek_secret(&downgraded, Slot::Password).await.unwrap_err();
     assert_eq!(err_host.code(), Code::FailedPrecondition, "{err_host:?}");
     assert!(err_host.message().contains("connection changed"), "{err_host:?}");
+}
+
+#[tokio::test]
+async fn save_hold_is_scoped_to_database_instance() {
+    let f1 = Fixture::new().await;
+    let f2 = Fixture::new().await;
+    let c1 = f1.save(conn_draft("inst-1", 5432, "dev", vec![]), "").await.unwrap();
+    let c2 = f2.save(conn_draft("inst-2", 5432, "dev", vec![]), "").await.unwrap();
+    assert_eq!(c1.id, c2.id, "fixtures must share the same connection id to prove isolation");
+
+    let (entered, release) = f1.db.hold_save_before_pool_close(&c1.id);
+
+    // Saving the same id on f2 must neither block on nor consume f1's hold.
+    let mut upd2 = draft_of(&c2);
+    upd2.settings.env_label = "staging".to_owned();
+    let saved2_res = tokio::time::timeout(Duration::from_secs(2), f2.db.save(SaveInput { draft: upd2, ..Default::default() })).await;
+    assert!(saved2_res.is_ok(), "save on second Fixture must not block on first Fixture's hold");
+    let saved2 = saved2_res.unwrap().unwrap();
+    assert_eq!(saved2.settings.env_label, "staging");
+
+    // f1's hold must still fire when saving c1 on f1.
+    let mut upd1 = draft_of(&c1);
+    upd1.settings.env_label = "prod".to_owned();
+    let db1 = Arc::clone(&f1.db);
+    let save_task = tokio::spawn(async move { db1.save(SaveInput { draft: upd1, ..Default::default() }).await });
+
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), entered.notified()).await.is_ok(),
+        "hold on first Fixture must not be consumed by second Fixture"
+    );
+    assert!(!save_task.is_finished(), "save on first Fixture must stay held until released");
+
+    release.notify_one();
+    let saved1 = tokio::time::timeout(Duration::from_secs(2), save_task).await.unwrap().unwrap().unwrap();
+    assert_eq!(saved1.settings.env_label, "prod");
 }
