@@ -300,3 +300,34 @@ fn one_test_at_a_time_takes_only_its_own_steps() {
     assert!(state.cancel_test(ticket) && state.test_run().is_none());
     assert_eq!(third.try_recv(), Err(TryRecvError::Closed));
 }
+
+#[test]
+fn a_list_read_is_quiet_only_while_it_is_a_requests_own() {
+    let read = |state: &mut DatabaseState, quiet: bool| {
+        state.quiet = quiet;
+        state.read_list(W1);
+        state.quiet = false;
+    };
+    // Who started the read, who joined it, whether the host was lost, and whether what was unfolded folds.
+    let cases =
+        [(true, None, false, true), (true, Some(false), false, false), (false, Some(true), false, false), (true, None, true, false)];
+    for (case, (starts, joins, cut, folds)) in cases.into_iter().enumerate() {
+        let mut state = DatabaseState::default();
+        listed(&mut state, W1, vec![conn("a")]);
+        state.open(W1, &schema_key("a"));
+        let (node, _) = node_read(&mut state);
+        answer_node(&mut state, node, Ok(no_objects()));
+        read(&mut state, starts);
+        let mut ticket = only_ticket(&mut state);
+        if let Some(quiet) = joins {
+            read(&mut state, quiet);
+        }
+        if cut {
+            assert!(state.disconnected());
+            state.reconnected();
+            ticket = only_ticket(&mut state);
+        }
+        answer_list(&mut state, ticket, vec![DbConnection { host: "other.internal".to_owned(), ..conn("a") }]);
+        assert_eq!(sent(&mut state).is_empty(), folds, "case {case}");
+    }
+}

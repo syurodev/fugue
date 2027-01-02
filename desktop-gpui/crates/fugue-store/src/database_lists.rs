@@ -12,10 +12,12 @@ impl DatabaseState {
     /// Reads the list of a workspace, unless it is being read.
     pub(crate) fn read_list(&mut self, workspace_id: &str) {
         self.asked(workspace_id);
-        // Also one that joins a read already on its way.
+        // Quiet when a request starts the read. A person who joins it makes it theirs, and it stays so.
         let quiet = self.quiet;
-        self.workspace(workspace_id).quiet |= quiet;
-        if !self.workspace(workspace_id).list.is_loading() {
+        let workspace = self.workspace(workspace_id);
+        let starts = !workspace.list.is_loading();
+        workspace.quiet = quiet && (starts || workspace.quiet);
+        if starts {
             self.reread_list(workspace_id);
         }
     }

@@ -295,6 +295,7 @@ impl DatabaseState {
         }
         let lost = failure("unavailable", DbOp::Read);
         for workspace in self.workspaces.values_mut() {
+            workspace.quiet = false;
             if workspace.list.is_loading() {
                 workspace.list.fail(lost.clone());
             }
