@@ -139,7 +139,8 @@ impl Database {
 
     #[cfg(test)]
     pub(crate) async fn run_pool_open_hook(&self) {
-        if let Some(hook) = self.pool_open_hook.lock().await.take() {
+        let hook = self.pool_open_hook.lock().await.take();
+        if let Some(hook) = hook {
             hook();
         }
     }
@@ -161,7 +162,8 @@ impl Database {
 
     #[cfg(test)]
     pub(crate) fn run_admitted(&self) {
-        if let Some(hook) = self.admitted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        let hook = self.admitted.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        if let Some(hook) = hook {
             hook();
         }
     }
