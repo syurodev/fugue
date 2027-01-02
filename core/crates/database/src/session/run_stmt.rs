@@ -224,6 +224,7 @@ pub(super) async fn start_and_read(
     run_bytes: &mut usize,
     max_run_bytes: usize,
     over_budget: &mut bool,
+    policy: CancelPolicy,
 ) -> Result<PgRowReader, (StatementError, bool)> {
     let target = CancelTarget::from_actor(actor);
     let mut reader = match drive_io(
@@ -235,7 +236,7 @@ pub(super) async fn start_and_read(
         ctrl,
         PgRowReader::start(&mut actor.stream, &mut actor.state, sql, params, password),
         true,
-        CancelPolicy::WireCancel,
+        policy,
     )
     .await
     {
@@ -267,18 +268,8 @@ pub(super) async fn start_and_read(
             let run_rem = max_run_bytes.saturating_sub(*run_bytes);
             let row_budget = if res.rows.is_empty() { run_rem } else { page_rem.min(run_rem) };
             let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, Some(row_budget), cell_store);
-            match drive_io(
-                &target,
-                &mut actor.cmd_rx,
-                &actor.lease,
-                &mut actor.close_acks,
-                &mut actor.closing,
-                ctrl,
-                fut,
-                false,
-                CancelPolicy::WireCancel,
-            )
-            .await
+            match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut, false, policy)
+                .await
             {
                 DriveOutcome::Done(Ok(NextRow::Row(mut row))) => {
                     let row_est = row.est_bytes();
@@ -313,18 +304,8 @@ pub(super) async fn start_and_read(
         );
         if !reader.done && !res.cut {
             let fut = reader.next_row(&mut actor.stream, &mut actor.state, password, None, None);
-            match drive_io(
-                &target,
-                &mut actor.cmd_rx,
-                &actor.lease,
-                &mut actor.close_acks,
-                &mut actor.closing,
-                ctrl,
-                fut,
-                false,
-                CancelPolicy::WireCancel,
-            )
-            .await
+            match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut, false, policy)
+                .await
             {
                 DriveOutcome::Done(Ok(NextRow::Row(_) | NextRow::Oversized)) => res.cut = true,
                 DriveOutcome::Done(Ok(NextRow::Suspended | NextRow::End)) => {}
@@ -335,18 +316,7 @@ pub(super) async fn start_and_read(
     }
     if !reader.done {
         let fut = reader.drain_to_ready(&mut actor.stream, &mut actor.state, password);
-        match drive_io(
-            &target,
-            &mut actor.cmd_rx,
-            &actor.lease,
-            &mut actor.close_acks,
-            &mut actor.closing,
-            ctrl,
-            fut,
-            false,
-            CancelPolicy::WireCancel,
-        )
-        .await
+        match drive_io(&target, &mut actor.cmd_rx, &actor.lease, &mut actor.close_acks, &mut actor.closing, ctrl, fut, false, policy).await
         {
             DriveOutcome::Done(Ok(())) => {}
             DriveOutcome::Done(Err(_)) => return Err((reader.error.take().unwrap_or_else(StatementError::unreachable), true)),

@@ -60,13 +60,14 @@ pub(super) enum CancelPolicy {
 pub(super) struct RunControl<'a> {
     pub(super) caller_cancel: &'a CancellationToken,
     pub(super) canceled: bool,
+    pub(super) saw_orphan: bool,
     pending_cancel: Option<JoinHandle<bool>>,
     cancel_deadline: Option<Pin<Box<Sleep>>>,
 }
 
 impl<'a> RunControl<'a> {
     pub(super) fn new(caller_cancel: &'a CancellationToken) -> Self {
-        Self { caller_cancel, canceled: false, pending_cancel: None, cancel_deadline: None }
+        Self { caller_cancel, canceled: false, saw_orphan: false, pending_cancel: None, cancel_deadline: None }
     }
 
     pub(super) fn trigger_wire_cancel(&mut self, target: &CancelTarget) {
@@ -84,7 +85,7 @@ impl<'a> RunControl<'a> {
     }
 
     pub(super) fn poll_between_statements(&mut self, actor: &mut SessionActor, policy: CancelPolicy) {
-        if policy == CancelPolicy::WireCancel && self.caller_cancel.is_cancelled() {
+        if policy == CancelPolicy::WireCancel && (self.caller_cancel.is_cancelled() || self.saw_orphan) {
             self.canceled = true;
         }
         if actor.lease.handle().is_cancelled() {
@@ -110,6 +111,7 @@ impl<'a> RunControl<'a> {
                     let _ = reply.send(Ok(true));
                 }
                 SessionCmd::Orphan => {
+                    self.saw_orphan = true;
                     if policy == CancelPolicy::WireCancel {
                         self.canceled = true;
                     }
@@ -144,6 +146,7 @@ fn handle_running_cmd(
     cmd_closed: &mut bool,
     close_acks: &mut Vec<oneshot::Sender<()>>,
     closing: &mut bool,
+    saw_orphan: &mut bool,
     policy: CancelPolicy,
 ) -> bool {
     match cmd {
@@ -167,7 +170,10 @@ fn handle_running_cmd(
             let _ = reply.send(Ok(true));
             true
         }
-        Some(SessionCmd::Orphan) => policy == CancelPolicy::WireCancel,
+        Some(SessionCmd::Orphan) => {
+            *saw_orphan = true;
+            policy == CancelPolicy::WireCancel
+        }
         Some(SessionCmd::Close { ack }) => {
             if let Some(ack) = ack {
                 close_acks.push(ack);
@@ -204,7 +210,7 @@ where
         tokio::select! {
             out = &mut pinned => return Some(out),
             cmd = cmd_rx.recv(), if !cmd_closed => {
-                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing, CancelPolicy::WireCancel) {
+                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing, &mut ctrl.saw_orphan, CancelPolicy::WireCancel) {
                     ctrl.trigger_wire_cancel(target);
                     return None;
                 }
@@ -261,7 +267,7 @@ where
                 return DriveOutcome::Done(out);
             }
             cmd = cmd_rx.recv(), if !cmd_closed => {
-                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing, policy) && cancel_or_abort(ctrl) {
+                if handle_running_cmd(cmd, &mut cmd_closed, close_acks, closing, &mut ctrl.saw_orphan, policy) && cancel_or_abort(ctrl) {
                     return DriveOutcome::CanceledBeforeStart;
                 }
             }

@@ -145,7 +145,9 @@ impl SessionActor {
             }
             SessionCmd::Commit { reply } => {
                 self.tx_state.set_running(true);
+                let _commit = crate::session::owner::CommitGuard::enter(&self.sessions, &self.session_id);
                 let out = run_tx_verb(self, "COMMIT").await;
+                drop(_commit);
                 self.finish_ddl_tx();
                 self.tx_state.update_status(self.state.tx_status);
                 self.tx_state.set_running(false);

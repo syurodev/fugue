@@ -11,13 +11,14 @@ use tokio_util::task::task_tracker::TaskTrackerToken;
 use tokio_util::task::TaskTracker;
 
 use crate::session::cells::CellBudget;
-use crate::session::owner::{ClosedOwners, OpeningSlot, SessionEntry, SessionOwner};
+use crate::session::owner::{is_expired, ClosedOwners, OpeningSlot, SessionEntry, SessionOwner};
 use crate::session::{SessionCmd, SessionHandle, MAX_SERVICE_CELL_BYTES, MAX_SESSIONS_PER_CONNECTION};
 
 pub(super) struct SessionsSync {
     closed: bool,
     epoch: u64,
     next_open_id: u64,
+    pub(super) next_orphan_gen: u64,
     epoch_cancel: CancellationToken,
     pub(super) by_id: HashMap<String, SessionEntry>,
     per_conn: HashMap<String, usize>,
@@ -73,6 +74,7 @@ impl Sessions {
                 closed: false,
                 epoch: 1,
                 next_open_id: 1,
+                next_orphan_gen: 0,
                 epoch_cancel,
                 by_id: HashMap::new(),
                 per_conn: HashMap::new(),
@@ -136,7 +138,7 @@ impl Sessions {
             return false;
         }
         let owner = if owner.is_empty() { SessionOwner::Unowned } else { SessionOwner::Connected(owner.to_owned()) };
-        sync.by_id.insert(session_id, SessionEntry { handle, owner });
+        sync.by_id.insert(session_id, SessionEntry { handle, owner, committing: false });
         res.committed = true;
         true
     }
@@ -162,7 +164,7 @@ impl Sessions {
         let expired = {
             let mut sync = self.sync.lock().unwrap_or_else(PoisonError::into_inner);
             let entry = sync.by_id.get(session_id)?;
-            if matches!(entry.owner, SessionOwner::Orphaned { deadline } if now >= deadline) {
+            if is_expired(entry, now) {
                 remove_entry(&mut sync, session_id)
             } else {
                 return Some(entry.handle.clone());

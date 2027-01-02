@@ -136,7 +136,7 @@ impl Database {
             return;
         }
         self.grants.remove_owner(owner);
-        self.sessions.on_owner_closed(owner, self.parts.clock.now());
+        self.sessions.on_owner_closed(owner, &self.parts.clock);
     }
 
     /// Closes a session and waits for its task to send `CancelRequest` (if running) and exit.

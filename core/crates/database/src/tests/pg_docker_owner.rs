@@ -127,6 +127,20 @@ async fn disconnected_session_releases_row_lock_and_reclaim_keeps_tx() {
     assert_eq!(cnt.results[0].rows[0][0].int_value, 1, "slow COMMIT must commit its row despite disconnect");
     f.db.close_session(&owner_c.session_id, "").await.unwrap();
 
+    // Part C2: a typed COMMIT via RunQuery slowed by the deferred trigger commits row 43.
+    let owner_c2 = f.db.open_session_owned(&saved.id, "", "", "owner-typed-commit").await.unwrap();
+    f.db.run_query(run_in(&owner_c2.session_id, "BEGIN; INSERT INTO fugue_owner_slow_commit VALUES (43)", 0)).await.unwrap();
+    let (db_c2, sid_c2) = (Arc::clone(&f.db), owner_c2.session_id.clone());
+    let committing2 = tokio::spawn(async move { db_c2.run_query(run_in(&sid_c2, "COMMIT; SELECT 999", 0)).await });
+    wait_active(&f, &setup.session_id, "COMMIT").await;
+    f.db.connection_closed("owner-typed-commit");
+    let out_c2 = tokio::time::timeout(WAIT, committing2).await.unwrap().unwrap().unwrap();
+    assert!(out_c2.results[0].error.is_none(), "typed COMMIT must succeed despite disconnect");
+    assert_eq!(out_c2.results[1].error.as_ref().unwrap().error_code, Code::Canceled);
+    let cnt2 = f.db.run_query(run_in(&setup.session_id, "SELECT count(*) FROM fugue_owner_slow_commit WHERE id = 43", 0)).await.unwrap();
+    assert_eq!(cnt2.results[0].rows[0][0].int_value, 1, "typed COMMIT must commit its row");
+    f.db.close_session(&owner_c2.session_id, "").await.unwrap();
+
     // Part D: disconnect during an in-transaction FetchPage keeps transaction open and cursor live.
     let owner_f = f.db.open_session_owned(&saved.id, "", "", "owner-fetch").await.unwrap();
     f.db.run_query(run_in(&owner_f.session_id, "BEGIN", 16)).await.unwrap();
@@ -153,6 +167,42 @@ async fn disconnected_session_releases_row_lock_and_reclaim_keeps_tx() {
     assert!(page3.error.is_none() && !page3.rows.is_empty(), "next FetchPage must return more rows");
     f.db.rollback(&owner_f.session_id, "").await.unwrap();
     f.db.close_session(&owner_f.session_id, "").await.unwrap();
+
+    // Part E: in-tx FetchPage blocked on an advisory lock releases its row lock after grace with no call.
+    f.db.run_query(run_in(&setup.session_id, "SELECT pg_advisory_lock(77313)", 0)).await.unwrap();
+    let owner_e = f.db.open_session_owned(&saved.id, "", "", "owner-lock").await.unwrap();
+    f.db.run_query(run_in(&owner_e.session_id, "BEGIN; UPDATE fugue_owner_it SET v = 9 WHERE id = 1", 16)).await.unwrap();
+    let first_e = tokio::time::timeout(
+        WAIT,
+        f.db.run_query(run_in(
+            &owner_e.session_id,
+            "SELECT CASE WHEN g > 24 THEN pg_advisory_lock(77313) END, g FROM generate_series(1, 40) g",
+            16,
+        )),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let (db_e, sid_e, qid_e) = (Arc::clone(&f.db), owner_e.session_id.clone(), first_e.query_id.clone());
+    let blocked = tokio::spawn(async move { db_e.fetch_page(&sid_e, "", &qid_e, 16).await });
+    wait_active(&f, &setup.session_id, "pg_advisory_lock").await;
+    f.db.connection_closed("owner-lock");
+    f.clock.advance(SESSION_ORPHAN_GRACE + Duration::from_secs(1));
+    tokio::time::timeout(WAIT, async {
+        while f.db.sessions.live_count() != 1 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let blocked_res = tokio::time::timeout(WAIT, blocked).await.unwrap().unwrap();
+    assert!(blocked_res.is_err() || blocked_res.as_ref().is_ok_and(|r| r.error.is_some()));
+    let upd_e =
+        f.db.run_query(run_in(&setup.session_id, "SET lock_timeout = '500ms'; UPDATE fugue_owner_it SET v = 10 WHERE id = 1", 0))
+            .await
+            .unwrap();
+    assert!(upd_e.results.iter().all(|r| r.error.is_none()), "row lock must be released after grace with no call");
+    f.db.run_query(run_in(&setup.session_id, "SELECT pg_advisory_unlock(77313)", 0)).await.unwrap();
 
     f.db.run_query(run_in(
         &setup.session_id,
