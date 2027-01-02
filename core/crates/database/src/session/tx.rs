@@ -210,7 +210,7 @@ pub(super) async fn run_tx_verb(actor: &mut SessionActor, verb: &str) -> Result<
     let never_cancel = CancellationToken::new();
     let mut ctrl = RunControl::new(&never_cancel);
     let target = CancelTarget::from_actor(actor);
-    let start_fut = PgRowReader::start(&mut actor.stream, &mut actor.state, verb, &password);
+    let start_fut = PgRowReader::start(&mut actor.stream, &mut actor.state, verb, &[], &password);
     let mut reader = match drive_io(
         &target,
         &mut actor.cmd_rx,

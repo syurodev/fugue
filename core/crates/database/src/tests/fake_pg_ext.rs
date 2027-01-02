@@ -15,7 +15,7 @@ use tokio_rustls::TlsAcceptor;
 use super::fake_pg_ext_actions::{read_msg, run_action, send_param, write_frame};
 pub(crate) use super::fake_pg_ext_portal::ExtAction;
 use super::fake_pg_ext_portal::{
-    describe_action, exec_portal_batch, handle_tx_command, parse_bind_result_formats, DescribeOut, ExtFaults, PortalState,
+    describe_action, exec_portal_batch, handle_tx_command, parse_bind_message, DescribeOut, ExtFaults, PortalState,
 };
 
 pub(crate) const CANCEL_CODE: u32 = 80877102;
@@ -39,6 +39,8 @@ pub(crate) struct ExtObserved {
     pub(crate) queries: Vec<String>,
     pub(crate) parsed: Vec<String>,
     pub(crate) result_formats: Vec<Vec<i16>>,
+    pub(crate) bind_param_formats: Vec<Vec<i16>>,
+    pub(crate) bind_params: Vec<Vec<Option<Vec<u8>>>>,
     pub(crate) cancels: Vec<(i32, i32)>,
     pub(crate) cancel_was_tls: Vec<bool>,
     pub(crate) saw_copy_fail: bool,
@@ -243,8 +245,21 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                 break;
             }
             b'Q' => {
-                obs.lock().unwrap().saw_simple_query = true;
-                break;
+                if cfg.faults.allow_catalog_tx {
+                    let sql = String::from_utf8_lossy(&body).trim_end_matches('\0').trim().to_owned();
+                    tx_status = if sql.starts_with("BEGIN") {
+                        b'T'
+                    } else if sql.starts_with("COMMIT") || sql.starts_with("ROLLBACK") {
+                        b'I'
+                    } else {
+                        tx_status
+                    };
+                    write_frame(s, b'C', b"OK\0").await?;
+                    write_frame(s, b'Z', &[tx_status]).await?;
+                } else {
+                    obs.lock().unwrap().saw_simple_query = true;
+                    break;
+                }
             }
             b'P' => {
                 let first_nul = body.iter().position(|&b| b == 0).unwrap_or(0);
@@ -263,7 +278,13 @@ async fn handle_startup_and_loop<S: AsyncRead + AsyncWrite + Unpin>(
                     let n = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
                     rest = rest.get(n + 1..).unwrap_or(&[]);
                 }
-                obs.lock().unwrap().result_formats.push(parse_bind_result_formats(rest));
+                let (pfmt, params, rfmt) = parse_bind_message(rest);
+                {
+                    let mut g = obs.lock().unwrap();
+                    g.bind_param_formats.push(pfmt);
+                    g.bind_params.push(params);
+                    g.result_formats.push(rfmt);
+                }
                 portal = None;
                 pending_action = None;
                 pending_nodata = false;

@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use fugue_platform::clock::Clock;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 use crate::pg::{self, PgSessionState};
 use crate::pool::{DedicatedSpec, Lease};
@@ -41,6 +42,7 @@ pub(super) struct SessionActor {
     pub(super) cursor: Option<OpenCursor>,
     pub(super) cells: Arc<Mutex<CellStore>>,
     pub(super) tx_state: Arc<TxAtomic>,
+    pub(super) session_cancel: CancellationToken,
 }
 
 impl SessionActor {
@@ -57,6 +59,7 @@ impl SessionActor {
         cmd_rx: mpsc::UnboundedReceiver<SessionCmd>,
         cells: Arc<Mutex<CellStore>>,
         tx_state: Arc<TxAtomic>,
+        session_cancel: CancellationToken,
     ) -> Self {
         let clock = Arc::clone(&db.parts.clock);
         let sessions = Arc::clone(&db.sessions);
@@ -82,12 +85,13 @@ impl SessionActor {
             cursor: None,
             cells,
             tx_state,
+            session_cancel,
         }
     }
 
     async fn handle(&mut self, cmd: SessionCmd) {
         match cmd {
-            SessionCmd::RunQuery { conn, page_rows, acknowledged_warning, sql, caller_cancel, reply } => {
+            SessionCmd::RunQuery { conn, page_rows, acknowledged_warning, sql, extra, caller_cancel, reply } => {
                 let Some(db) = self.db.upgrade() else {
                     let _ = reply.send(Err(session_not_found()));
                     self.closing = true;
@@ -101,7 +105,7 @@ impl SessionActor {
                 let _ = close_cursor(self, &pw, CloseFor::Run(&mut canceled)).await;
                 self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
                 if !self.socket_dead {
-                    let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, canceled, caller_cancel, reply };
+                    let active = ActiveRun { conn: *conn, page_rows, acknowledged_warning, sql, extra, canceled, caller_cancel, reply };
                     run_statements(self, &db, active).await;
                 } else {
                     let _ = reply.send(Err(fugue_platform::errcode::Error::new(
@@ -205,6 +209,7 @@ impl SessionActor {
             }
         }
         drop(self.cursor.take());
+        self.session_cancel.cancel();
         self.cells.lock().unwrap_or_else(PoisonError::into_inner).clear();
         self.sessions.finish_session(&self.session_id, &self.conn_id);
         if !self.socket_dead {

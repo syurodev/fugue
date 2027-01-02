@@ -55,6 +55,7 @@ pub(super) async fn exec_portal(
     caller_cancel: &CancellationToken,
     query_id: &str,
     st: &Statement<'_>,
+    params: &[String],
     index: u32,
     password: &[u8],
     page_rows: usize,
@@ -71,7 +72,7 @@ pub(super) async fn exec_portal(
         &mut actor.close_acks,
         &mut actor.closing,
         ctrl,
-        PgRowReader::start_portal(&mut actor.stream, &mut actor.state, st.text, password),
+        PgRowReader::start_portal(&mut actor.stream, &mut actor.state, st.text, params, password),
         true,
         CancelPolicy::WireCancel,
     )
@@ -216,6 +217,7 @@ pub(super) async fn start_and_read(
     query_id: &str,
     index: u32,
     sql: &str,
+    params: &[String],
     password: &[u8],
     page_rows: usize,
     res: &mut QueryResult,
@@ -231,7 +233,7 @@ pub(super) async fn start_and_read(
         &mut actor.close_acks,
         &mut actor.closing,
         ctrl,
-        PgRowReader::start(&mut actor.stream, &mut actor.state, sql, password),
+        PgRowReader::start(&mut actor.stream, &mut actor.state, sql, params, password),
         true,
         CancelPolicy::WireCancel,
     )

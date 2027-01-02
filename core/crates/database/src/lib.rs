@@ -64,9 +64,10 @@ pub use pool::{Lease, POOL_IDLE_TIMEOUT};
 pub use ports::{Answer, Host, SshConfigs, TunnelForward};
 pub use service::{ConfigUser, Database, ParsedUrl, Parts};
 pub use session::{
-    is_session_unimplemented, warning_reasons_of, CellData, DbValue, DbValueKind, QueryResult, ResultColumn, RunInput, RunOutput,
-    SessionInfo, StatementError, TxState, WarningRequired, CANCEL_STOP_WAIT, CURSOR_BATCH_MAX_ROWS, CURSOR_IDLE_TIMEOUT, DEFAULT_PAGE_ROWS,
-    MAX_FETCH_CELL_BYTES, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES, MAX_SERVICE_CELL_BYTES, MAX_SESSIONS_PER_CONNECTION,
+    is_session_unimplemented, warning_reasons_of, BrowseInput, BrowseOutput, CellData, CountInput, CountOutput, DbValue, DbValueKind,
+    FkJump, QueryResult, ResultColumn, RunInput, RunOutput, SessionInfo, StatementError, TxState, WarningRequired, BROWSE_ROW_CAP,
+    CANCEL_STOP_WAIT, CURSOR_BATCH_MAX_ROWS, CURSOR_IDLE_TIMEOUT, DEFAULT_PAGE_ROWS, MAX_COUNTS_PER_CONNECTION, MAX_FETCH_CELL_BYTES,
+    MAX_FILTER_BYTES, MAX_PAGE_BYTES, MAX_PAGE_ROWS, MAX_RUN_RESPONSE_BYTES, MAX_SERVICE_CELL_BYTES, MAX_SESSIONS_PER_CONNECTION,
     MAX_SESSION_CELL_BYTES, MAX_SQL_BYTES, MAX_STATEMENTS, SESSION_IDLE_TIMEOUT,
 };
 pub use testconn::{StepEvent, TestInput, TestResult, TestStep, TestStepStatus, CONNECT_TIMEOUT};

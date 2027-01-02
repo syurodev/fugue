@@ -1,8 +1,10 @@
-//! Wire conversions for query session RPCs (`OpenSession` through `Rollback`).
+//! Wire conversions for query session RPCs (`OpenSession` through `CountRows`).
 
 use fugue_database::{
-    CellData, DbValue, DbValueKind, QueryResult, ResultColumn, RunOutput, StatementError, StatementKind, TxState, MAX_RUN_RESPONSE_BYTES,
+    BrowseOutput, CellData, CountOutput, DbValue, DbValueKind, FkJump, QueryResult, ResultColumn, RunOutput, StatementError, StatementKind,
+    TxState, MAX_RUN_RESPONSE_BYTES,
 };
+use fugue_platform::errcode::{Code, Error};
 use fugue_proto::generated::fugue::database::v1 as pb;
 use fugue_rpc::encode_message;
 
@@ -191,4 +193,99 @@ pub(super) fn fetch_cell_output(cell: CellData) -> pb::FetchCellResponse {
 
 pub(super) fn tx_state(st: TxState) -> pb::DbTransactionState {
     pb::DbTransactionState { open: st.open, failed: st.failed, running: st.running, ..Default::default() }
+}
+
+fn value_kind_from_pb(raw: Option<pb::DbValueKind>) -> Result<DbValueKind, Error> {
+    let kind = match raw {
+        Some(pb::DbValueKind::DB_VALUE_KIND_NULL) => DbValueKind::Null,
+        Some(pb::DbValueKind::DB_VALUE_KIND_BOOL) => DbValueKind::Bool,
+        Some(pb::DbValueKind::DB_VALUE_KIND_INT) => DbValueKind::Int,
+        Some(pb::DbValueKind::DB_VALUE_KIND_BIG_INT) => DbValueKind::BigInt,
+        Some(pb::DbValueKind::DB_VALUE_KIND_DECIMAL) => DbValueKind::Decimal,
+        Some(pb::DbValueKind::DB_VALUE_KIND_FLOAT) => DbValueKind::Float,
+        Some(pb::DbValueKind::DB_VALUE_KIND_TEXT) => DbValueKind::Text,
+        Some(pb::DbValueKind::DB_VALUE_KIND_BINARY) => DbValueKind::Binary,
+        Some(pb::DbValueKind::DB_VALUE_KIND_DATE) => DbValueKind::Date,
+        Some(pb::DbValueKind::DB_VALUE_KIND_TIME) => DbValueKind::Time,
+        Some(pb::DbValueKind::DB_VALUE_KIND_TIMESTAMP) => DbValueKind::Timestamp,
+        Some(pb::DbValueKind::DB_VALUE_KIND_JSON) => DbValueKind::Json,
+        Some(pb::DbValueKind::DB_VALUE_KIND_OTHER) => DbValueKind::Other,
+        Some(pb::DbValueKind::DB_VALUE_KIND_UNSPECIFIED) | None => {
+            return Err(Error::new(Code::InvalidArgument, "a key value has an unknown kind"));
+        }
+    };
+    Ok(kind)
+}
+
+pub(super) fn fk_jump_from_pb(fk: pb::DbFkJump) -> Result<FkJump, Error> {
+    let mut values = Vec::with_capacity(fk.values.len());
+    for v in fk.values {
+        values.push(DbValue {
+            kind: value_kind_from_pb(v.kind.as_known())?,
+            bool_value: v.bool_value,
+            int_value: v.int_value,
+            text: v.text,
+            length: v.length,
+            truncated: v.truncated,
+        });
+    }
+    Ok(FkJump { source_schema: fk.source_schema, source_table: fk.source_table, foreign_key: fk.foreign_key, values })
+}
+
+fn result_est_bytes(res: &pb::DbResult) -> usize {
+    let mut est = 128usize;
+    for c in &res.columns {
+        est = est.saturating_add(c.name.len() + c.type_name.len() + 32);
+    }
+    for n in &res.notices {
+        est = est.saturating_add(n.len() + 16);
+    }
+    for row in &res.rows {
+        est = est.saturating_add(16);
+        for cell in &row.cells {
+            est = est.saturating_add(cell.text.len() + 48);
+        }
+    }
+    est
+}
+
+fn trim_single_result(res: &mut pb::DbResult) {
+    if res.rows.pop().is_some() {
+        res.cut = true;
+    } else if !res.columns.is_empty() || !res.notices.is_empty() {
+        res.columns.clear();
+        res.notices.clear();
+        res.cut = true;
+    }
+}
+
+pub(super) fn browse_output(out: BrowseOutput) -> pb::BrowseTableResponse {
+    let res = db_result(out.result);
+    let est = result_est_bytes(&res).saturating_add(out.query_id.len() + out.applied_filter.len() + 64);
+    let mut resp = pb::BrowseTableResponse {
+        query_id: out.query_id,
+        result: res.into(),
+        applied_filter: out.applied_filter,
+        no_backslash_escapes: out.no_backslash_escapes,
+        ..Default::default()
+    };
+    if est < MAX_RUN_RESPONSE_BYTES {
+        return resp;
+    }
+    while encode_message(&resp).len() >= MAX_RUN_RESPONSE_BYTES {
+        let r = resp.result.get_or_insert_default();
+        if r.rows.is_empty() && r.columns.is_empty() && r.notices.is_empty() {
+            break;
+        }
+        trim_single_result(r);
+    }
+    resp
+}
+
+pub(super) fn count_output(out: CountOutput) -> pb::CountRowsResponse {
+    let mut resp = pb::CountRowsResponse { rows: out.rows, ..Default::default() };
+    if let Some(err) = out.error {
+        *resp.error.get_or_insert_default() = statement_error(err);
+    }
+    resp
 }
