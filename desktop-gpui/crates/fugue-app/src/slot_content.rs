@@ -129,7 +129,11 @@ impl AppFrame {
             SlotKind::Inbox => div().flex_1().min_h_0().child(self.inbox.clone()).into_any_element(),
             SlotKind::Subagents => self.subagents_body(slot.id),
             SlotKind::Code => div().flex_1().min_h_0().child(self.code.clone()).into_any_element(),
-            SlotKind::Database => div().flex_1().min_h_0().child(self.database.clone()).into_any_element(),
+            // The demo of the agent screens stands its made-up form here (`agent_demo.rs`).
+            SlotKind::Database => match &self.agent.demo_form {
+                Some(form) => div().flex_1().min_h_0().child(form.clone()).into_any_element(),
+                None => div().flex_1().min_h_0().child(self.database.clone()).into_any_element(),
+            },
             SlotKind::Session => self.session_body(slot.id, window, cx),
             _ => self.unavailable_body(slot, cx),
         }

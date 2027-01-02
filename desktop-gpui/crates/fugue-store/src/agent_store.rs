@@ -4,8 +4,8 @@
 //! The frame says what to watch (`watch`), looks for a slot for each new request (`unplaced`) and hands a request to
 //! its screen (`take`). The request then stays known (`shown`) while the screen's page holds it. One the user is to be
 //! asked about first (`ask`) stays here for the view that asks (`asking`): that view answers with `accept` or
-//! `decline`, until the request runs out. Whether a question on screen stops the expiry is FUG-515's to decide.
-//! Nothing of a request is logged.
+//! `decline`. While its question is on screen (`on_screen`) it does not run out; it goes on a lock, a move to another
+//! workspace, the end of its session or a newer request for its screen and target. Nothing of a request is logged.
 //!
 //! With two windows on one workspace the host sends a request to the one whose watch is newest, which need not be the
 //! one the user is in.
@@ -223,7 +223,7 @@ impl AgentStore {
 
     /// The requests that wait for a yes or a no of the user, and why: the view that asks answers each with `accept`
     /// or `decline`.
-    pub fn asking(&self) -> impl Iterator<Item = (&AgentRequest, AskReason)> {
+    pub fn asking(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, AskReason)> {
         self.requests.asking()
     }
 
@@ -233,11 +233,24 @@ impl AgentStore {
         }
     }
 
+    /// The questions of `request_ids` are drawn now, and no others: those wait for the user. One that left the screen
+    /// after its time ran out is dropped.
+    pub fn on_screen(&mut self, request_ids: &[String], cx: &mut Context<Self>) {
+        if self.requests.set_on_screen(request_ids) {
+            let now = self.now_ms(cx);
+            if self.requests.expire(now) {
+                cx.notify();
+            }
+            self.arm(cx);
+        }
+    }
+
     /// The user said yes: the frame hands the request to its screen as it does any other. False when it is gone.
     pub fn accept(&mut self, request_id: &str, cx: &mut Context<Self>) -> bool {
         let now = self.now_ms(cx);
         let accepted = self.requests.accept(request_id, now);
         if accepted {
+            self.arm(cx);
             cx.notify();
         }
         accepted
@@ -263,13 +276,17 @@ impl AgentStore {
     }
 
     /// The screen of `request` is being given it.
-    pub fn record_shown(&mut self, request: Rc<AgentRequest>, cx: &mut Context<Self>) {
-        self.requests.record(request);
+    pub fn record_shown(&mut self, request: Rc<AgentRequest>, newer: bool, cx: &mut Context<Self>) {
+        self.requests.record(request, newer);
         cx.notify();
     }
 
-    /// The request a screen was given under `request_id`, until its page no longer holds it or it is replaced, or the
-    /// vault or its session is gone.
+    /// True when this request took the place of a draft the user had on screen.
+    pub fn newer(&self, request_id: &str) -> bool {
+        self.requests.newer(request_id)
+    }
+
+    /// The request a screen was given under `request_id`, until no view holds its page or the vault changes.
     pub fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
         self.requests.shown(request_id)
     }
@@ -305,6 +322,13 @@ impl AgentStore {
         self.vault.read(cx).state().epoch()
     }
 
+    /// A made-up request as the link hands one out, for the demo: a store with a host takes none.
+    pub fn demo_request(&mut self, request: AgentRequest, cx: &mut Context<Self>) {
+        if self.host.is_none() {
+            self.apply(AgentUpdate::Request { owner: self.key.raw(), request: Box::new(request) }, cx);
+        }
+    }
+
     /// A request as the link hands it out, for the tests of the app.
     #[cfg(any(test, feature = "test-support"))]
     pub fn report(&mut self, request: AgentRequest, cx: &mut Context<Self>) {
@@ -324,6 +348,22 @@ impl AgentStore {
         let result = Err(fugue_hostlink::RpcFailure { code: "not_found".to_owned() });
         let (request_id, asked_in) = (request_id.to_owned(), self.epoch(cx));
         self.apply(AgentUpdate::Got { owner: self.key.raw(), request_id, asked_in, result }, cx);
+    }
+
+    /// Keeps the mutes this store sends from now on, for a window on a demo store: it has no link to send them to.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn keep_mutes(&mut self) -> impl FnMut() -> Vec<String> {
+        let (handle, mut sent) = Handle::watched();
+        self.host = Some(handle);
+        move || {
+            let mut mutes = Vec::new();
+            while let Ok(command) = sent.try_recv() {
+                if let Command::Agent(AgentCommand::Mute { session_id, screen, .. }) = command {
+                    mutes.push(format!("{session_id} {screen}"));
+                }
+            }
+            mutes
+        }
     }
 
     /// Reads time from the test's own clock, so an expiry is reached by advancing it.

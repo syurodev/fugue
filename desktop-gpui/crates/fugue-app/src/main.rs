@@ -6,6 +6,10 @@
 //! Owner: the app crate (FUG-379, FUG-389, FUG-398, FUG-400, FUG-428, FUG-429).
 //! Callers: none, it is the binary `fugue-desktop-gpui`.
 
+mod agent_demo;
+mod agent_frames;
+mod agent_notices;
+mod agent_notices_room;
 mod agent_screens;
 mod agent_slot;
 #[cfg(test)]

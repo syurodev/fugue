@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use fugue_hostlink::{AgentLoad, AgentRequest};
+use fugue_hostlink::{AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentRequest, AgentValue};
 
 use super::*;
 
@@ -95,7 +95,65 @@ fn one_that_asks_keeps_its_reason_until_it_is_answered() {
     let agreed: Vec<AskReason> = held.waiting().map(|(_, agreed, _)| agreed).collect();
     assert_eq!(agreed, [AskReason { unsaved: true, saved_item: true }]);
     assert!(held.ask("a", unsaved));
-    assert!(!held.accept("a", 100), "a yes that comes too late shows nothing");
+    // The first yes gave it the time to reach its screen.
+    assert!(!held.accept("a", ANSWERED_MS), "a yes that comes too late shows nothing");
+}
+
+const UNSAVED: AskReason = AskReason { unsaved: true, saved_item: false };
+
+#[test]
+fn a_question_on_screen_waits_for_its_answer_and_one_off_screen_runs_out() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("seen", "one", "1", 100), false, 0));
+    assert!(held.add(request("unseen", "two", "1", 100), false, 0));
+    assert!(held.ask("seen", UNSAVED) && held.ask("unseen", UNSAVED));
+    assert!(held.set_on_screen(&["seen".to_owned()]));
+    assert!(!held.set_on_screen(&["seen".to_owned()]), "nothing changed");
+    assert_eq!(held.next_expiry(), Some(100), "that of the one not seen");
+    assert!(held.expire(1_000_000));
+    assert_eq!((ids(&held), held.next_expiry()), (vec!["seen"], None));
+    // The yes works however late, and the request then has its time to reach the screen.
+    assert!(held.accept("seen", 1_000_000));
+    assert_eq!(held.next_expiry(), Some(1_000_000 + ANSWERED_MS));
+    assert_eq!(held.take("seen", 1_000_000 + ANSWERED_MS - 1).map(|request| request.request_id.clone()), Some("seen".to_owned()));
+}
+
+#[test]
+fn a_question_that_leaves_the_screen_after_its_time_is_gone() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("a", "one", "1", 100), false, 0));
+    assert!(held.ask("a", UNSAVED));
+    assert!(held.set_on_screen(&["a".to_owned()]));
+    assert!(held.take("a", 500).is_some(), "a no works too");
+    assert!(held.add(request("b", "one", "1", 100), false, 0));
+    assert!(held.ask("b", UNSAVED));
+    assert!(held.set_on_screen(&["b".to_owned()]));
+    assert!(held.set_on_screen(&[]));
+    assert!(held.expire(100));
+    assert!(ids(&held).is_empty());
+}
+
+#[test]
+fn only_a_request_that_asks_can_be_on_screen() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("a", "one", "1", 100), false, 0));
+    assert!(!held.set_on_screen(&["a".to_owned()]));
+    assert!(held.expire(100), "one that only waits for its slot runs out");
+}
+
+#[test]
+fn a_newer_one_replaces_a_question_and_the_bound_spares_the_one_on_screen() {
+    let mut held = AgentRequests::default();
+    assert!(held.add(request("a", "one", "1", 100), false, 0));
+    assert!(held.ask("a", UNSAVED));
+    assert!(held.set_on_screen(&["a".to_owned()]));
+    for n in 0..MAX_HELD {
+        assert!(held.add(request(&n.to_string(), "two", &n.to_string(), 100), false, 0));
+    }
+    assert!(ids(&held).contains(&"a") && !ids(&held).contains(&"0"), "{:?}", ids(&held));
+    assert!(held.add(request("newer", "one", "1", 100), false, 0));
+    assert!(!ids(&held).contains(&"a"));
+    assert_eq!(held.asking().count(), 0);
 }
 
 #[test]
@@ -103,22 +161,27 @@ fn what_a_screen_was_given_is_kept_whole_one_for_each_until_it_is_forgotten() {
     let mut held = AgentRequests::default();
     let mine =
         |id: &str, screen: &str, session: &str| Rc::new(AgentRequest { session_id: session.into(), ..request(id, screen, "1", 100) });
-    held.record(mine("a", "one", "s1"));
-    held.record(mine("b", "one", "s2"));
-    held.record(mine("c", "two", "s1"));
+    held.record(mine("a", "one", "s1"), false);
+    held.record(mine("b", "one", "s2"), false);
+    held.record(mine("c", "two", "s1"), false);
     let has = |held: &AgentRequests, id: &str| held.shown(id).map(|shown| (shown.screen.clone(), shown.workspace_id.clone()));
-    assert_eq!(has(&held, "a"), None, "the next one of its screen replaced it");
+    // The next one of a screen leaves the one before: only what no view holds goes, and `keep_shown` says what.
+    assert!(has(&held, "a").is_some() && has(&held, "b").is_some());
+    assert!(held.keep_shown(&["b".to_owned(), "c".to_owned()]));
+    assert_eq!(has(&held, "a"), None);
     assert_eq!(has(&held, "b"), Some(("one".to_owned(), "ws".to_owned())));
     // A closed banner is remembered; the request stays, for what the page still holds.
     assert!(!held.dismissed("b"));
     assert!(held.dismiss("b"));
     assert!(!held.dismiss("b"));
     assert!(held.dismissed("b") && has(&held, "b").is_some());
-    held.record(mine("d", "one", "s2"));
-    assert!(held.add(request("e", "three", "1", 100), false, 0));
+    held.record(mine("d", "one", "s2"), false);
+    assert!(held.add(AgentRequest { session_id: "s1".into(), ..request("e", "three", "1", 100) }, false, 0));
+    // A session that goes takes what it asks for; a page it filled is still filled.
     assert!(held.forget_sessions(&["s1".to_owned()]));
-    assert_eq!((has(&held, "d").is_some(), has(&held, "c")), (true, None));
-    held.record(mine("f", "two", "s2"));
+    assert_eq!((ids(&held).len(), has(&held, "c").is_some()), (0, true));
+    assert!(!held.forget_sessions(&["s1".to_owned()]));
+    held.record(mine("f", "two", "s2"), false);
     assert!(held.keep_shown(&["f".to_owned()]));
     assert!(!held.keep_shown(&["f".to_owned()]));
     assert_eq!((has(&held, "d"), has(&held, "f").is_some()), (None, true));
@@ -135,4 +198,34 @@ fn only_what_is_for_the_new_workspace_is_kept() {
     assert!(held.keep_workspace("other"));
     assert_eq!(ids(&held), ["b"]);
     assert!(!held.keep_workspace("other"));
+}
+
+#[test]
+fn a_draft_that_takes_the_place_of_one_on_screen_is_newer() {
+    let field = AgentField {
+        name: "name".into(),
+        label: String::new(),
+        kind: AgentFieldKind::Text,
+        role: AgentFieldRole::None,
+        syntax: String::new(),
+        value: AgentValue::Text("x".into()),
+    };
+    let draft = |id: &str, item: &str| AgentRequest { draft: vec![field.clone()], ..request(id, "one", item, 100) };
+    let asked = AskReason { unsaved: false, saved_item: true };
+    let mut held = AgentRequests::default();
+    // One nobody saw is replaced in silence.
+    assert!(held.add(draft("a", "1"), false, 0) && held.add(draft("b", "1"), false, 0));
+    assert!(!held.newer("b"));
+    assert!(held.ask("b", asked));
+    held.set_on_screen(&["b".to_owned()]);
+    assert!(held.add(draft("c", "1"), false, 0));
+    assert!(held.newer("c") && !held.newer("b"));
+    // And stays so, however often it is replaced before it is seen.
+    assert!(held.add(draft("d", "1"), false, 0) && held.newer("d"));
+    // One for another item is not in its place, and an open without values is no draft.
+    assert!(held.add(draft("e", "2"), false, 0) && !held.newer("e"));
+    assert!(held.add(request("f", "one", "1", 100), false, 0) && !held.newer("f"));
+    // Over a page that holds an agent's draft.
+    held.record(Rc::new(draft("g", "3")), false);
+    assert!(held.add(draft("h", "3"), false, 0) && held.newer("h"));
 }

@@ -1,5 +1,8 @@
 //! The requests one window holds (FUG-514), as plain data: the latest per screen and target wins, a request that ran
 //! out is gone, and the count is bounded. Beside them, what screens were given and still hold. Time is passed in.
+//!
+//! The host's expiry is for delivery: a question that is on screen waits for the user's answer however long it takes
+//! (FUG-515). One that no slot draws runs out as any request does.
 
 use std::rc::Rc;
 
@@ -7,6 +10,8 @@ use fugue_hostlink::AgentRequest;
 
 /// More than a workspace's sessions can ask for within the life of one request.
 const MAX_HELD: usize = 32;
+/// How long a request the user said yes to has to reach its screen.
+const ANSWERED_MS: i64 = 30_000;
 
 /// Why a request waits for a yes of the user. Both may hold, and one question then names both.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +44,19 @@ struct Held {
     /// The question it waits with, if one: else it waits for its screen to be on screen. It stays so when the
     /// screen's edits are saved meanwhile: nothing appears on its own.
     asks: Option<AskReason>,
+    /// Past this it is dropped, unless its question is on screen.
+    until: i64,
+    /// A slot draws its question now.
+    on_screen: bool,
+    /// It took the place of a draft the user had on screen.
+    newer: bool,
+}
+
+impl Held {
+    /// A question the user is looking at does not run out.
+    fn waits_for_user(&self) -> bool {
+        self.asks.is_some() && self.on_screen
+    }
 }
 
 /// What a screen was given.
@@ -46,13 +64,14 @@ struct Shown {
     request: Rc<AgentRequest>,
     /// The user closed its banner. The page may still hold what was filled, so the request stays.
     dismissed: bool,
+    newer: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct AgentRequests {
     /// Oldest first.
     held: Vec<Held>,
-    /// What screens were given, one for each screen at most, so that a view can say who asked and compare what was
+    /// What screens were given and their views still hold, so that a view can say who asked and compare what was
     /// filled.
     shown: Vec<Shown>,
 }
@@ -67,18 +86,37 @@ impl AgentRequests {
         if !live(&request, now_ms) {
             return false;
         }
-        self.held.retain(|held| held.request.screen != request.screen || held.request.target != request.target);
+        let same = |other: &AgentRequest| other.screen == request.screen && other.target == request.target;
+        let drafted = |other: &AgentRequest| same(other) && !other.draft.is_empty();
+        let newer = !request.draft.is_empty()
+            && (self.held.iter().any(|held| drafted(&held.request) && (held.newer || held.waits_for_user()))
+                || self.shown.iter().any(|shown| drafted(&shown.request)));
+        self.held.retain(|held| !same(&held.request));
         if self.held.len() == MAX_HELD {
-            self.held.remove(0);
+            let oldest = self.held.iter().position(|held| !held.waits_for_user()).unwrap_or(0);
+            self.held.remove(oldest);
         }
-        let (request, agreed) = (Rc::new(request), AskReason::default());
-        self.held.push(Held { request, pressed, placed: false, agreed, asks: None });
+        let (until, agreed) = (request.expires_at_ms, AskReason::default());
+        let request = Rc::new(request);
+        self.held.push(Held { request, pressed, placed: false, agreed, asks: None, until, on_screen: false, newer });
         true
     }
 
     /// Drops what ran out. True when something did.
     pub(crate) fn expire(&mut self, now_ms: i64) -> bool {
-        self.retain(|request| live(request, now_ms))
+        let before = self.held.len();
+        self.held.retain(|held| held.waits_for_user() || now_ms < held.until);
+        self.held.len() != before
+    }
+
+    /// The questions that a slot draws are those of `request_ids`. True when that changed for one.
+    pub(crate) fn set_on_screen(&mut self, request_ids: &[String]) -> bool {
+        let mut changed = false;
+        for held in &mut self.held {
+            let on_screen = held.asks.is_some() && request_ids.contains(&held.request.request_id);
+            changed |= std::mem::replace(&mut held.on_screen, on_screen) != on_screen;
+        }
+        changed
     }
 
     fn retain(&mut self, keep: impl Fn(&AgentRequest) -> bool) -> bool {
@@ -89,7 +127,7 @@ impl AgentRequests {
 
     /// When the next one runs out.
     pub(crate) fn next_expiry(&self) -> Option<i64> {
-        self.held.iter().map(|held| held.request.expires_at_ms).min()
+        self.held.iter().filter(|held| !held.waits_for_user()).map(|held| held.until).min()
     }
 
     /// The requests, oldest first.
@@ -119,8 +157,8 @@ impl AgentRequests {
     }
 
     /// The requests that wait for a yes or a no, oldest first.
-    pub(crate) fn asking(&self) -> impl Iterator<Item = (&AgentRequest, AskReason)> {
-        self.held.iter().filter_map(|held| Some((&*held.request, held.asks?)))
+    pub(crate) fn asking(&self) -> impl Iterator<Item = (&Rc<AgentRequest>, AskReason)> {
+        self.held.iter().filter_map(|held| Some((&held.request, held.asks?)))
     }
 
     /// The request waits for a yes to `reason`. False when it is gone, or asks already.
@@ -134,7 +172,8 @@ impl AgentRequests {
         self.expire(now_ms);
         let Some(held) = self.find(request_id) else { return false };
         let Some(reason) = held.asks.take() else { return false };
-        (held.agreed, held.placed) = (held.agreed.with(reason), false);
+        (held.agreed, held.placed, held.on_screen) = (held.agreed.with(reason), false, false);
+        held.until = held.until.max(now_ms.saturating_add(ANSWERED_MS));
         true
     }
 
@@ -155,10 +194,17 @@ impl AgentRequests {
         self.retain(|_| false)
     }
 
-    /// The screen of `request` was given it: this replaces what it was given before.
-    pub(crate) fn record(&mut self, request: Rc<AgentRequest>) {
-        self.shown.retain(|shown| shown.request.screen != request.screen);
-        self.shown.push(Shown { request, dismissed: false });
+    /// True when this request took the place of a draft the user had on screen.
+    pub(crate) fn newer(&self, request_id: &str) -> bool {
+        self.held.iter().any(|held| held.request.request_id == request_id && held.newer)
+            || self.shown.iter().any(|shown| shown.request.request_id == request_id && shown.newer)
+    }
+
+    /// The screen of `request` is being given it. What it was given before stays until `keep_shown` finds that no view
+    /// holds it: a screen may refuse the new one and keep its page.
+    pub(crate) fn record(&mut self, request: Rc<AgentRequest>, newer: bool) {
+        self.shown.retain(|shown| shown.request.request_id != request.request_id);
+        self.shown.push(Shown { request, dismissed: false, newer });
     }
 
     pub(crate) fn shown(&self, request_id: &str) -> Option<&Rc<AgentRequest>> {
@@ -182,12 +228,10 @@ impl AgentRequests {
         self.shown.len() != before
     }
 
-    /// The sessions are gone: what they asked and what they filled goes with them. True when something did.
+    /// The sessions are gone: what they asked for goes with them. A page they filled is still filled, so its record
+    /// stays while the view holds it. True when something went.
     pub(crate) fn forget_sessions(&mut self, session_ids: &[String]) -> bool {
-        let held = self.retain(|request| !session_ids.contains(&request.session_id));
-        let before = self.shown.len();
-        self.shown.retain(|shown| !session_ids.contains(&shown.request.session_id));
-        held || self.shown.len() != before
+        self.retain(|request| !session_ids.contains(&request.session_id))
     }
 
     /// The vault changed: nothing of any request is kept. True when there was something.

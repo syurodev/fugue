@@ -139,6 +139,11 @@ impl AppFrame {
         header.narrow = slot::is_narrow(fit.as_ref().map_or_else(|| self.resting_width(id, window), Fit::laid_width));
         header.drag = caps.draggable.then(|| SlotDrag { id, icon: header.icon, title: header.title.clone() });
         let body = self.slot_body(slot, window, cx);
+        let (width, height) = match &fit {
+            Some(fit) => (fit.laid_width(), self.resting_height(id)),
+            None => (self.resting_width(id, window), self.resting_height(id)),
+        };
+        let body = self.with_agent_notices(slot, body, width, height, window, cx);
         let body = self.switched(id, &mut header.swap, body, window, cx);
         let body = match fit {
             Some(fit) => fit.body(body),
@@ -183,6 +188,16 @@ impl AppFrame {
         // Only the width is wanted, so the height and the snap to device pixels do not matter.
         let rects = slot_rects(self.grid.columns(), grid, 0.0, gap, 1.0);
         rects.iter().find(|(at, _)| *at == id).map_or(0.0, |(_, rect)| rect.w)
+    }
+
+    /// The height a slot of the grid at rest has, by where the grid was last laid out.
+    pub(crate) fn resting_height(&self, id: SlotId) -> f32 {
+        let grid = f32::from(self.grid_bounds.get().size.height);
+        if self.grid.maximized() == Some(id) {
+            return grid;
+        }
+        let rects = slot_rects(self.grid.columns(), 0.0, grid, f32::from(px(GAP)), 1.0);
+        rects.iter().find(|(at, _)| *at == id).map_or(0.0, |(_, rect)| rect.h)
     }
 
     /// The gap between two slots, wide enough to show and to grab; dragging it moves the boundary under the pointer.

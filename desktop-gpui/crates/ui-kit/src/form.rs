@@ -1,7 +1,7 @@
 //! The parts of a form (FUG-530): a label over its control with a help line and an error under it, and fields
 //! that share a row while there is room.
 //!
-//! Owner: the Kit layer. Callers: `fugue-module-database`.
+//! Owner: the Kit layer. Callers: `fugue-module-database`, `fugue-app`.
 
 use std::rc::Rc;
 
@@ -11,6 +11,7 @@ use gpui_component::{h_flex, v_flex};
 use gpui_kit_assets::IconName as Lucide;
 
 use crate::controls::row_icon_button;
+use crate::field_note::agent_marker;
 use crate::px;
 use crate::theme::{Tokens, TEXT_SM};
 use crate::widgets::{lucide, ICON_SM};
@@ -28,11 +29,18 @@ pub struct FormField {
     help: Option<SharedString>,
     error: Option<SharedString>,
     dismiss: Option<Dismiss>,
+    filled: bool,
 }
 
 impl FormField {
     pub fn new(label: impl Into<SharedString>, control: impl IntoElement) -> Self {
-        Self { label: label.into(), control: control.into_any_element(), help: None, error: None, dismiss: None }
+        Self { label: label.into(), control: control.into_any_element(), help: None, error: None, dismiss: None, filled: false }
+    }
+
+    /// Puts the agent's mark beside the label while `filled`: the value is still the one the agent put there.
+    pub fn filled_by_agent(mut self, filled: bool) -> Self {
+        self.filled = filled;
+        self
     }
 
     /// A sentence under the control.
@@ -68,11 +76,13 @@ impl RenderOnce for FormField {
             let close = h_flex().h(px(ERROR_LINE)).flex_shrink_0().items_center().child(close);
             h_flex().w_full().gap_1().items_start().child(line.flex_1()).child(close)
         });
+        let mark = self.filled.then(|| agent_marker(SharedString::from(format!("agent-mark-{}", self.label)), cx));
+        let label = div().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(fg).child(self.label);
         v_flex()
             .w_full()
             .min_w_0()
             .gap_1()
-            .child(div().text_size(px(TEXT_SM)).font_weight(FontWeight::MEDIUM).text_color(fg).child(self.label))
+            .child(h_flex().flex_wrap().gap_x_2().items_center().child(label).children(mark))
             .child(self.control)
             .children(error)
             .children(self.help.map(|text| div().text_size(px(TEXT_SM)).text_color(muted).child(text)))

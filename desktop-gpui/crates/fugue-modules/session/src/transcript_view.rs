@@ -7,13 +7,12 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use ui_kit::{
-    button, copy_exactly, lucide, next_step, waiting, while_selecting, ButtonKind, ControlSize, SweepClock, Tokens, GUTTER, ICON_SM,
-    RADIUS_MD, TEXT_BODY,
+    button, copy_exactly, next_step, waiting, while_selecting, Banner, BannerTone, ButtonKind, ControlSize, SweepClock, Tokens, GUTTER,
+    TEXT_BODY,
 };
 
 use gpui::prelude::*;
 use gpui::{div, ClickEvent, Context, Div, Entity, IntoElement, Render, Window};
-use gpui_component::h_flex;
 use gpui_component::message_scroller::MessageScroller;
 use gpui_kit_assets::IconName as Lucide;
 
@@ -161,22 +160,9 @@ fn centered(text: &'static str, cx: &gpui::App) -> impl IntoElement {
     div().size_full().flex().items_center().justify_center().child(note(text, cx))
 }
 
-fn locked_banner(cx: &gpui::App) -> impl IntoElement {
-    let t = Tokens::of(cx);
-    h_flex()
-        .flex_shrink_0()
-        .mx_4()
-        .mt_3()
-        .px_3()
-        .py_2()
-        .gap_2()
-        .items_center()
-        .rounded(px(RADIUS_MD))
-        .bg(t.tone_warning.bg)
-        .text_color(t.tone_warning.fg)
-        .text_size(px(12.0))
-        .child(lucide(Lucide::Lock, ICON_SM, cx))
-        .child("Unlock the vault to read this session.")
+fn locked_banner() -> impl IntoElement {
+    let banner = Banner::new(BannerTone::Warning, "Unlock the vault to read this session.").icon(Lucide::Lock);
+    gpui::div().flex_shrink_0().mx_4().mt_3().debug_selector(|| "locked-banner".into()).child(banner)
 }
 
 /// The failed first read: the message and a way to ask again.
@@ -344,7 +330,7 @@ impl Render for TranscriptView {
             .size_full()
             .flex()
             .flex_col()
-            .when(locked, |el| el.child(locked_banner(cx)))
+            .when(locked, |el| el.child(locked_banner()))
             .child({
                 let column = gpui::div().relative().flex_1().min_h_0().debug_selector(|| "transcript-column".into());
                 let column = while_selecting(column, move |cx| hold(cx)).children(port).child(self.to_end.frame());

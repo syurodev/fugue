@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use fugue_store::{AgentField, AgentFieldKind, AgentFieldRole, AgentLoad, AgentStore, AgentValue, SessionStore, SlotId, Split};
+use fugue_store::{
+    AgentField, AgentFieldKind, AgentFieldRole, AgentFill, AgentLoad, AgentStore, AgentValue, FieldValue, SecretState, SessionStore,
+    SlotId, Split,
+};
 use gpui::prelude::*;
 use gpui::{TestAppContext, VisualTestContext};
 use gpui_component::Root;
@@ -15,59 +18,102 @@ use crate::{grid_keys, sample_data};
 
 /// The made-up view, with two screens. It stands in the Accounts slot, which this version draws.
 #[derive(Default)]
-pub(super) struct Editor {
-    pub(super) shown: Vec<Rc<AgentRequest>>,
-    /// The request whose page is up.
-    pub(super) page: Option<String>,
-    pub(super) unsaved: bool,
-    pub(super) locked: usize,
+pub(crate) struct Editor {
+    pub(crate) shown: Vec<Rc<AgentRequest>>,
+    /// The page that is up.
+    pub(crate) page: Option<AgentFill>,
+    pub(crate) unsaved: bool,
+    pub(crate) locked: usize,
+    /// What the form holds, by field.
+    pub(crate) form: BTreeMap<String, String>,
+    /// The item has a stored secret, and the user has typed a new one.
+    pub(crate) stored: bool,
+    pub(crate) typed: bool,
+    /// Takes nothing of the next request.
+    pub(crate) refuses: bool,
+    /// Its targets are places.
+    pub(crate) place: bool,
+    /// The saved host, where it is not the usual one, and how many secrets there are, where not one.
+    pub(crate) saved_host: Option<String>,
+    pub(crate) secrets: usize,
 }
 
 impl AgentScreen for Editor {
     const IDS: &'static [&'static str] = &["example.editor", "example.list"];
     const SLOT: SlotKind = SlotKind::Accounts;
 
-    fn show(&mut self, request: Rc<AgentRequest>, _: &mut Window, cx: &mut Context<Self>) {
+    fn show(&mut self, fill: AgentFill, _: &mut Window, cx: &mut Context<Self>) {
+        if self.refuses {
+            return;
+        }
         // A draft that is filled is not saved until the user saves it.
-        self.unsaved |= !request.draft.is_empty();
-        self.page = Some(request.request_id.clone());
-        self.shown.push(request);
+        self.unsaved |= fill.filled();
+        self.form = fill
+            .request()
+            .draft
+            .iter()
+            .filter_map(|field| match &field.value {
+                AgentValue::Text(text) => Some((field.name.clone(), text.clone())),
+                AgentValue::List(_) => None,
+            })
+            .collect();
+        self.shown.push(fill.request().clone());
+        self.page = Some(fill);
         cx.notify();
+    }
+
+    fn holds(&self, field: &str, _: &App) -> Option<FieldValue> {
+        self.form.get(field).map(|value| value.as_str().into())
+    }
+
+    fn secrets(&self, _: &AgentRequest, _: &App) -> Vec<SecretState> {
+        vec![SecretState { stored: self.stored, typed: self.typed }; self.secrets.max(1)]
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
         self.unsaved
     }
 
-    fn showing(&self, _: &App) -> Option<String> {
-        self.page.clone()
+    fn showing<'a>(&'a self, _: &'a App) -> Option<&'a AgentFill> {
+        self.page.as_ref()
     }
 
-    fn saved(&self, request: &AgentRequest, field: &str, _: &App) -> Option<SharedString> {
+    fn saved(&self, request: &AgentRequest, field: &str, _: &App) -> Option<FieldValue> {
         let item = request.target.get("id")?;
-        (field == "name").then(|| format!("the saved name of {item}").into())
+        match field {
+            "name" => Some(format!("the saved name of {item}").into()),
+            "host" => Some(self.saved_host.as_deref().unwrap_or("db.test").into()),
+            _ => None,
+        }
     }
 
-    fn lock(&mut self, _: &mut Context<Self>) {
+    fn target_is_place(&self, _: &AgentRequest, _: &App) -> bool {
+        self.place
+    }
+
+    fn lock(&mut self, _: &mut Window, _: &mut Context<Self>) {
         self.locked += 1;
         self.unsaved = false;
+        self.typed = false;
+        self.form.clear();
         self.page = None;
         self.shown.clear();
     }
 }
 
-pub(super) const VAULT: u8 = 0;
-pub(super) const DATABASE: u8 = 1;
-pub(super) const CODE: u8 = 2;
+pub(crate) const VAULT: u8 = 0;
+pub(crate) const DATABASE: u8 = 1;
+pub(crate) const CODE: u8 = 2;
 /// Two kinds no screen should have: one the grid refuses, and one this version does not draw.
-pub(super) const REFUSED: u8 = 3;
-pub(super) const UNDRAWN: u8 = 4;
+pub(crate) const REFUSED: u8 = 3;
+pub(crate) const UNDRAWN: u8 = 4;
 
 /// A made-up view in the slot of another kind.
 #[derive(Default)]
-pub(super) struct Board<const K: u8> {
-    pub(super) shown: Vec<String>,
-    pub(super) unsaved: bool,
+pub(crate) struct Board<const K: u8> {
+    pub(crate) shown: Vec<String>,
+    page: Option<AgentFill>,
+    pub(crate) unsaved: bool,
 }
 
 impl<const K: u8> AgentScreen for Board<K> {
@@ -86,32 +132,42 @@ impl<const K: u8> AgentScreen for Board<K> {
         _ => SlotKind::Memory,
     };
 
-    fn show(&mut self, request: Rc<AgentRequest>, _: &mut Window, _: &mut Context<Self>) {
-        self.shown.push(request.request_id.clone());
+    fn show(&mut self, fill: AgentFill, _: &mut Window, _: &mut Context<Self>) {
+        self.shown.push(fill.request().request_id.clone());
+        self.page = Some(fill);
+    }
+
+    fn holds(&self, _: &str, _: &App) -> Option<FieldValue> {
+        None
+    }
+
+    fn secrets(&self, _: &AgentRequest, _: &App) -> Vec<SecretState> {
+        Vec::new()
     }
 
     fn holds_unsaved(&self, _: &AgentRequest, _: &App) -> bool {
         self.unsaved
     }
 
-    fn showing(&self, _: &App) -> Option<String> {
-        self.shown.last().cloned()
+    fn showing<'a>(&'a self, _: &'a App) -> Option<&'a AgentFill> {
+        self.page.as_ref()
     }
 
-    fn lock(&mut self, _: &mut Context<Self>) {
+    fn lock(&mut self, _: &mut Window, _: &mut Context<Self>) {
         self.shown.clear();
+        self.page = None;
     }
 }
 
-pub(super) struct Rig<'a> {
-    pub(super) frame: Entity<AppFrame>,
-    pub(super) editor: Entity<Editor>,
-    pub(super) requests: Entity<AgentStore>,
-    pub(super) store: Entity<SessionStore>,
-    pub(super) cx: &'a mut VisualTestContext,
+pub(crate) struct Rig<'a> {
+    pub(crate) frame: Entity<AppFrame>,
+    pub(crate) editor: Entity<Editor>,
+    pub(crate) requests: Entity<AgentStore>,
+    pub(crate) store: Entity<SessionStore>,
+    pub(crate) cx: &'a mut VisualTestContext,
 }
 
-pub(super) fn open_window<'a>(store: &Entity<SessionStore>, id: &'static str, cx: &'a mut TestAppContext) -> Rig<'a> {
+pub(crate) fn open_window<'a>(store: &Entity<SessionStore>, id: &'static str, cx: &'a mut TestAppContext) -> Rig<'a> {
     let editor = cx.new(|_| Editor::default());
     let (mut frame, held) = (None, store.clone());
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -135,7 +191,7 @@ pub(super) fn open_window<'a>(store: &Entity<SessionStore>, id: &'static str, cx
     Rig { frame, editor, requests, store: store.clone(), cx }
 }
 
-pub(super) fn demo(cx: &mut TestAppContext) -> Entity<SessionStore> {
+pub(crate) fn demo(cx: &mut TestAppContext) -> Entity<SessionStore> {
     cx.update(|cx| {
         gpui_component::init(cx);
         ui_kit::apply(gpui_component::ThemeMode::Dark, cx);
@@ -145,7 +201,7 @@ pub(super) fn demo(cx: &mut TestAppContext) -> Entity<SessionStore> {
     cx.new(|cx| SessionStore::demo(sample_data::workspaces(), sample_data::ACTIVE_SESSION_ID, cx))
 }
 
-pub(super) fn request(id: &str, workspace: &str) -> AgentRequest {
+pub(crate) fn request(id: &str, workspace: &str) -> AgentRequest {
     AgentRequest {
         request_id: id.into(),
         workspace_id: workspace.into(),
@@ -165,7 +221,7 @@ pub(super) fn request(id: &str, workspace: &str) -> AgentRequest {
 }
 
 /// A draft for the saved item `item`, or for a new form.
-pub(super) fn draft(id: &str, workspace: &str, item: Option<&str>, opened_by_session: bool) -> AgentRequest {
+pub(crate) fn draft(id: &str, workspace: &str, item: Option<&str>, opened_by_session: bool) -> AgentRequest {
     let field = AgentField {
         name: "name".into(),
         label: "Name".into(),
@@ -179,51 +235,51 @@ pub(super) fn draft(id: &str, workspace: &str, item: Option<&str>, opened_by_ses
 }
 
 impl Rig<'_> {
-    pub(super) fn arrive(&mut self, request: AgentRequest) {
+    pub(crate) fn arrive(&mut self, request: AgentRequest) {
         self.requests.update(self.cx, |requests, cx| requests.report(request, cx));
         self.cx.run_until_parked();
     }
 
-    pub(super) fn change(&mut self, change: impl FnOnce(&mut AppFrame, &mut Context<AppFrame>)) {
+    pub(crate) fn change(&mut self, change: impl FnOnce(&mut AppFrame, &mut Context<AppFrame>)) {
         self.frame.update(self.cx, change);
         self.cx.run_until_parked();
     }
 
     /// The active slot shows this session, as after a click on it in the sidebar.
-    pub(super) fn on_session(&mut self, session: &str) {
+    pub(crate) fn on_session(&mut self, session: &str) {
         self.change(|frame, cx| {
             assert!(frame.grid.set_session(frame.grid.active(), session));
             frame.grid_changed(cx);
         });
     }
 
-    pub(super) fn watched(&mut self) -> Option<String> {
+    pub(crate) fn watched(&mut self) -> Option<String> {
         self.requests.read_with(self.cx, |requests, _| requests.watched().map(str::to_owned))
     }
 
-    pub(super) fn workspace_shown(&mut self) -> String {
+    pub(crate) fn workspace_shown(&mut self) -> String {
         self.watched().unwrap_or_default()
     }
 
-    pub(super) fn kinds(&mut self) -> Vec<SlotKind> {
+    pub(crate) fn kinds(&mut self) -> Vec<SlotKind> {
         self.frame.read_with(self.cx, |frame, _| frame.grid.slots().iter().map(|slot| slot.kind).collect())
     }
 
-    pub(super) fn active(&mut self) -> SlotId {
+    pub(crate) fn active(&mut self) -> SlotId {
         self.frame.read_with(self.cx, |frame, _| frame.grid.active())
     }
 
-    pub(super) fn shown(&mut self) -> Vec<String> {
+    pub(crate) fn shown(&mut self) -> Vec<String> {
         self.editor.read_with(self.cx, |editor, _| editor.shown.iter().map(|request| request.request_id.clone()).collect())
     }
 
-    pub(super) fn asking(&mut self) -> Vec<(String, AskReason)> {
+    pub(crate) fn asking(&mut self) -> Vec<(String, AskReason)> {
         self.requests
             .read_with(self.cx, |requests, _| requests.asking().map(|(request, reason)| (request.request_id.clone(), reason)).collect())
     }
 
     /// The user's answer to the question about `id`.
-    pub(super) fn answer(&mut self, id: &str, yes: bool) {
+    pub(crate) fn answer(&mut self, id: &str, yes: bool) {
         self.requests.update(self.cx, |requests, cx| match yes {
             true => {
                 assert!(requests.accept(id, cx), "nothing waits for a yes under this id");
@@ -234,13 +290,13 @@ impl Rig<'_> {
     }
 
     /// The answer to a card the user pressed.
-    pub(super) fn press(&mut self, request: AgentRequest) {
+    pub(crate) fn press(&mut self, request: AgentRequest) {
         self.requests.update(self.cx, |requests, cx| requests.report_got(request, cx));
         self.cx.run_until_parked();
     }
 
     /// Adds a made-up view of another kind beside the editor.
-    pub(super) fn board<const K: u8>(&mut self) -> Entity<Board<K>> {
+    pub(crate) fn board<const K: u8>(&mut self) -> Entity<Board<K>> {
         let board = self.cx.new(|_| Board::<K>::default());
         let registered = screen(&board);
         self.change(|frame, cx| {
@@ -251,21 +307,21 @@ impl Rig<'_> {
     }
 
     /// The request a banner in the slot of `kind` would be about.
-    pub(super) fn banner(&mut self, kind: SlotKind) -> Option<Rc<AgentRequest>> {
-        self.frame.read_with(self.cx, |frame, cx| frame.agent_shown(kind, cx))
+    pub(crate) fn banner(&mut self, kind: SlotKind) -> Option<Rc<AgentRequest>> {
+        self.frame.read_with(self.cx, |frame, cx| frame.agent_shown(kind, cx, |_, fill| fill.request().clone()))
     }
 
-    pub(super) fn banner_id(&mut self, kind: SlotKind) -> Option<String> {
+    pub(crate) fn banner_id(&mut self, kind: SlotKind) -> Option<String> {
         self.banner(kind).map(|request| request.request_id.clone())
     }
 
     /// True while the record of `id` is kept.
-    pub(super) fn kept(&mut self, id: &str) -> bool {
+    pub(crate) fn kept(&mut self, id: &str) -> bool {
         self.requests.read_with(self.cx, |requests, _| requests.shown(id).is_some())
     }
 
     /// The user saves, or leaves, the page the editor is on.
-    pub(super) fn leave_page(&mut self) {
+    pub(crate) fn leave_page(&mut self) {
         self.editor.update(self.cx, |editor, cx| {
             (editor.page, editor.unsaved) = (None, false);
             cx.notify();
@@ -273,21 +329,21 @@ impl Rig<'_> {
         self.cx.run_until_parked();
     }
 
-    pub(super) fn held(&mut self) -> usize {
+    pub(crate) fn held(&mut self) -> usize {
         self.requests.read_with(self.cx, |requests, _| requests.held().count())
     }
 
-    pub(super) fn said(&mut self) -> Vec<String> {
+    pub(crate) fn said(&mut self) -> Vec<String> {
         self.frame.read_with(self.cx, |frame, _| frame.finder.said.clone())
     }
 
-    pub(super) fn unsaved(&mut self, unsaved: bool) {
+    pub(crate) fn unsaved(&mut self, unsaved: bool) {
         self.editor.update(self.cx, |editor, _| editor.unsaved = unsaved);
     }
 }
 
 /// Six slots, each taken: nowhere to put another.
-pub(super) fn fill(frame: &mut AppFrame, cx: &mut Context<AppFrame>) {
+pub(crate) fn fill(frame: &mut AppFrame, cx: &mut Context<AppFrame>) {
     let first = frame.grid.active();
     let middle = frame.grid.split(first, Split::Right).unwrap();
     let last = frame.grid.split(middle, Split::Right).unwrap();

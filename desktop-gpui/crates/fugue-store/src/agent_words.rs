@@ -1,0 +1,118 @@
+//! The fixed words of the frames about an agent's request (FUG-515): the banner of a page it opened or filled, and the
+//! question asked before one of its drafts is shown. What does not come from here is who asks, the session label the
+//! host made, and at a place the names of the fields that moved, which the host's registry or the module gave; the
+//! caller hands both over as clean lines. No title or value of a request is ever put into a sentence.
+
+use crate::agent_requests::AskReason;
+
+/// What a question's refusal button says.
+pub const KEEP_MINE: &str = "Keep mine";
+/// The line shown when saving would drop a stored secret, and when it would drop several.
+pub const SECRET_DROPPED: &str = "The saved secret will be removed, because where it is sent has changed.";
+pub const SECRETS_DROPPED: &str = "The saved secrets will be removed, because where they are sent has changed.";
+/// The mark of a field that decides where the stored secret is sent, or as whom.
+pub const ENDPOINT_MARK: &str = "Decides where the secret is sent";
+/// The mark of a list that nobody gave that role, and that may decide it.
+pub const MAY_MOVE_MARK: &str = "May change where the secret is sent";
+/// The mark of a field that decides what is trusted.
+pub const TRUST_ANCHOR_MARK: &str = "Trust anchor changed";
+
+/// That saving drops `secrets` stored secrets; `None` for none. `changed` names the fields that moved, for a place,
+/// which has no table to show them.
+pub fn secret_words(secrets: usize, changed: &[String]) -> Option<String> {
+    let words = match secrets {
+        0 => return None,
+        1 => SECRET_DROPPED,
+        _ => SECRETS_DROPPED,
+    };
+    if changed.is_empty() {
+        return Some(words.to_owned());
+    }
+    Some(format!("{}: {}.", words.trim_end_matches('.'), changed.join(", ")))
+}
+
+fn named(who: &str) -> &str {
+    if who.trim().is_empty() {
+        "An agent"
+    } else {
+        who
+    }
+}
+
+/// The banner of a page the agent opened, or, `filled`, put values into: to be saved, or, at a `place`, to be run.
+pub fn banner_words(who: &str, filled: bool, place: bool) -> String {
+    let who = named(who);
+    match (filled, place) {
+        (false, _) => format!("{who} opened this."),
+        (true, false) => format!("{who} filled this form. Check it before you save."),
+        (true, true) => format!("{who} filled this in. Check it before you run it."),
+    }
+}
+
+/// Under the question or banner of a draft that took the place of another.
+pub fn newer_words(who: &str) -> String {
+    format!("{} sent a newer draft.", named(who))
+}
+
+/// When a screen would not take what was asked for.
+pub fn refused_words(who: &str, filled: bool) -> String {
+    let who = named(who);
+    if filled {
+        format!("{who}'s draft could not be filled in.")
+    } else {
+        format!("What {who} asked for could not be shown.")
+    }
+}
+
+/// The question asked for `reason`, before a draft (`filled`) or an open is shown.
+pub fn question_words(who: &str, reason: AskReason, filled: bool) -> String {
+    let who = named(who);
+    match (filled, reason.unsaved, reason.saved_item) {
+        (false, ..) => format!("Open what {who} asked for in place of your unsaved changes?"),
+        (true, true, true) => format!("Replace your unsaved changes and let {who} change this saved item?"),
+        (true, false, true) => format!("Let {who} change this saved item?"),
+        (true, ..) => format!("Replace your unsaved changes with {who}'s draft?"),
+    }
+}
+
+/// What the button that says yes is called.
+pub fn yes_label(filled: bool) -> &'static str {
+    if filled {
+        "Replace"
+    } else {
+        "Open"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_case_has_its_own_words() {
+        let reason = |unsaved, saved_item| AskReason { unsaved, saved_item };
+        assert_eq!(banner_words("Claude 2", false, false), "Claude 2 opened this.");
+        assert_eq!(banner_words("Claude 2", true, false), "Claude 2 filled this form. Check it before you save.");
+        assert_eq!(banner_words("Claude 2", true, true), "Claude 2 filled this in. Check it before you run it.");
+        assert_eq!(banner_words("  ", false, false), "An agent opened this.");
+        assert_eq!(newer_words("Claude 2"), "Claude 2 sent a newer draft.");
+        assert_eq!(refused_words("Claude 2", true), "Claude 2's draft could not be filled in.");
+        assert_eq!(refused_words("Claude 2", false), "What Claude 2 asked for could not be shown.");
+        let asked = [
+            question_words("Claude 2", reason(true, false), true),
+            question_words("Claude 2", reason(false, true), true),
+            question_words("Claude 2", reason(true, true), true),
+            question_words("Claude 2", reason(true, false), false),
+        ];
+        assert_eq!(asked[0], "Replace your unsaved changes with Claude 2's draft?");
+        assert_eq!(asked[1], "Let Claude 2 change this saved item?");
+        assert_eq!(asked[2], "Replace your unsaved changes and let Claude 2 change this saved item?");
+        assert_eq!(asked[3], "Open what Claude 2 asked for in place of your unsaved changes?");
+        assert_eq!((yes_label(true), yes_label(false)), ("Replace", "Open"));
+        let changed = ["Host".to_owned(), "Port".to_owned()];
+        assert_eq!(secret_words(0, &changed), None);
+        assert_eq!(secret_words(1, &[]).as_deref(), Some(SECRET_DROPPED));
+        let named = "The saved secrets will be removed, because where they are sent has changed: Host, Port.";
+        assert_eq!(secret_words(2, &changed).as_deref(), Some(named));
+    }
+}

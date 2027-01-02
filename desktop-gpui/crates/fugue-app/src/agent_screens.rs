@@ -1,29 +1,42 @@
-//! What an agent asks the app to show, on the frame's side (FUG-514). It serves every module and names none outside
-//! the table.
+//! What an agent asks the app to show, on the frame's side (FUG-514, FUG-515). It serves every module and names none
+//! outside the table.
 //!
 //! To let an agent open screens of a module:
-//! 1. Implement `fugue_store::AgentScreen` for the view of the module's slot: the ids of its screens in the host's
-//!    registry, the slot they are drawn in, `show` (`request.screen` says which), `holds_unsaved`, `lock`, `showing`
-//!    (the request whose page the view still holds, which a banner names), and `saved` where the module can say the
-//!    old value of a field. With `load` on click, `show` reads nothing that reaches another machine and opens no
-//!    item before the click; the module's own list may be read from the Fugue host.
-//! 2. Add one line to `table` below: `screen(&frame.<that view>)`.
-//! 3. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
+//! 1. Implement `fugue_store::AgentScreen` for the view of the module's slot (the trait says what each method owes).
+//!    `show` is handed an `AgentFill`: check the request, set the form to the saved item or empty it, put
+//!    `request().draft` into it, keep the fill until a save has succeeded and give it back from `showing`.
+//! 2. In the form, draw the mark beside every field the agent filled (`ui_kit::FormField::filled_by_agent` or
+//!    `ui_kit::agent_marker`, while `AgentFill::is_agents`), call `AgentFill::edited` when the user changes a value,
+//!    and under a secret field draw `ui_kit::secret_note` with the place by the values the form holds now.
+//! 3. On Save, Test and Connect, drop each stored secret that `AgentScreen::drops_secret` says; a form that is a child
+//!    of the registered view asks `AgentFill::drops_secret` instead.
+//! 4. Add one line to `table` below: `screen(&frame.<that view>)`.
+//! 5. If the module must do something when its slot is opened, its line is in `slot_opened`, which a press uses too.
 //!    It is held to the same: with `read` false it reads nothing that reaches another machine.
+//! 6. Run `fugue_store::agent_screen_contract` on the view in a test of the module.
 //!
-//! The rest is done here, in `agent_slot.rs` (which slot a request gets) and in the store (`AgentStore`): the window's
+//! `agent_demo.rs` is a made-up module that does all of it.
+//!
+//! The rest is done here, in `agent_slot.rs` (which slot a request gets), in `agent_notices.rs` (the banner and the
+//! question above the slot's body: a module writes nothing for them) and in the store (`AgentStore`): the window's
 //! watch of the workspace it shows, the expiry, newest wins, the vault lock, the slot and its workspace, the yes that
 //! is asked before unsaved work or a saved item the session did not open is touched, and the no. A request the host
 //! pushes never takes the keyboard, closes or replaces nothing and raises no window; one the user pressed for (a card)
 //! opens as a press does. With two windows on one workspace, the window whose watch is newest gets what is pushed,
 //! which need not be the one in use.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use fugue_store::{AgentEvent, AgentLoad, AgentRequest, AgentScreen, AskReason, SlotKind};
-use gpui::{App, Context, Entity, SharedString, Subscription, Window};
+use fugue_store::{
+    refused_words, AgentEvent, AgentFill, AgentLoad, AgentRequest, AgentScreen, AskReason, FieldValue, SecretState, SlotKind,
+};
+use gpui::{App, Context, Entity, Subscription, Window};
 
+use crate::agent_demo::DemoForm;
+use crate::agent_notices::{who, SlotNotices};
 use crate::agent_slot::RoomNotice;
+use crate::file_find::in_own_window;
 use crate::frame::AppFrame;
 use crate::modules::has_view;
 
@@ -31,39 +44,59 @@ const GONE: &str = "This request is no longer waiting.";
 const UNREAD: &str = "The request could not be read.";
 const UNKNOWN: &str = "This version cannot show what the agent asked for.";
 
-type Show = Box<dyn Fn(Rc<AgentRequest>, &mut Window, &mut App)>;
+type Show = Box<dyn Fn(AgentFill, &mut Window, &mut App)>;
 type Unsaved = Box<dyn Fn(&AgentRequest, &App) -> bool>;
-type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<SharedString>>;
-type Showing = Box<dyn Fn(&App) -> Option<String>>;
+type Saved = Box<dyn Fn(&AgentRequest, &str, &App) -> Option<FieldValue>>;
+type Holds = Box<dyn Fn(&str, &App) -> Option<FieldValue>>;
+type Secrets = Box<dyn Fn(&AgentRequest, &App) -> Vec<SecretState>>;
+type Place = Box<dyn Fn(&AgentRequest, &App) -> bool>;
+/// Hands the fill of the page the view holds, if it holds one, to the caller.
+type Showing = Box<dyn Fn(&App, &mut dyn FnMut(&AgentFill))>;
 type Follow = Box<dyn Fn(&mut Context<AppFrame>) -> Subscription>;
+type Lock = Box<dyn Fn(&mut Window, &mut App)>;
 
 /// A registered view, and what it draws.
 pub(crate) struct Screen {
     ids: &'static [&'static str],
-    kind: SlotKind,
+    pub(crate) kind: SlotKind,
     show: Show,
     holds_unsaved: Unsaved,
-    saved: Saved,
-    showing: Showing,
-    lock: Box<dyn Fn(&mut App)>,
+    pub(crate) saved: Saved,
+    pub(crate) holds: Holds,
+    pub(crate) secrets: Secrets,
+    pub(crate) place: Place,
+    pub(crate) showing: Showing,
+    lock: Lock,
     /// Calls `forget_unshown` when the view notifies.
     follow: Follow,
 }
 
-// The line of the first module's view in `table` is its first caller outside the tests.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn screen<S: AgentScreen>(view: &Entity<S>) -> Rc<Screen> {
     let (shown, held, asked, locked) = (view.clone(), view.clone(), view.clone(), view.clone());
     let (showing, followed) = (view.clone(), view.clone());
+    let (holding, secret, placed) = (view.clone(), view.clone(), view.clone());
     Rc::new(Screen {
         ids: S::IDS,
         kind: S::SLOT,
-        show: Box::new(move |request, window, cx| shown.update(cx, |view, cx| view.show(request, window, cx))),
+        show: Box::new(move |fill, window, cx| shown.update(cx, |view, cx| view.show(fill, window, cx))),
         holds_unsaved: Box::new(move |request, cx| held.read(cx).holds_unsaved(request, cx)),
         saved: Box::new(move |request, field, cx| asked.read(cx).saved(request, field, cx)),
-        showing: Box::new(move |cx| showing.read(cx).showing(cx)),
-        lock: Box::new(move |cx| locked.update(cx, |view, cx| view.lock(cx))),
-        follow: Box::new(move |cx| cx.observe(&followed, |frame, _, cx| frame.forget_unshown(cx))),
+        holds: Box::new(move |field, cx| holding.read(cx).holds(field, cx)),
+        secrets: Box::new(move |request, cx| secret.read(cx).secrets(request, cx)),
+        place: Box::new(move |request, cx| placed.read(cx).target_is_place(request, cx)),
+        showing: Box::new(move |cx, take| {
+            if let Some(fill) = showing.read(cx).showing(cx) {
+                take(fill)
+            }
+        }),
+        lock: Box::new(move |window, cx| locked.update(cx, |view, cx| view.lock(window, cx))),
+        follow: Box::new(move |cx| {
+            cx.observe(&followed, |frame, _, cx| {
+                // What is said of its page may have changed with it.
+                frame.agent.changed += 1;
+                frame.forget_unshown(cx);
+            })
+        }),
     })
 }
 
@@ -87,11 +120,17 @@ pub(crate) struct AgentScreens {
     /// The vault's state as last looked at (its incarnation and revision).
     epoch: Option<(String, u64)>,
     pub(crate) room: RoomNotice,
+    /// What stands above the body of each slot that draws it (`agent_notices.rs`).
+    pub(crate) notices: HashMap<SlotKind, SlotNotices>,
+    /// Counts the notifies of the registered views: the frames are worked out again after one.
+    pub(crate) changed: u64,
+    /// The made-up module of the demo; `None` outside it.
+    pub(crate) demo_form: Option<Entity<DemoForm>>,
 }
 
 impl AgentScreens {
     /// The view that draws `id`, when this version draws its slot.
-    fn of(&self, id: &str) -> Option<Rc<Screen>> {
+    pub(crate) fn of(&self, id: &str) -> Option<Rc<Screen>> {
         self.screens.iter().find(|screen| has_view(screen.kind) && screen.ids.contains(&id)).cloned()
     }
 
@@ -134,10 +173,11 @@ impl AppFrame {
         let epoch = self.store.read(cx).vault().read(cx).state().epoch();
         // A lock, also one that was opened again before any frame: nothing was handed out before the first status.
         if self.agent.epoch.replace(epoch.clone()).is_some_and(|before| before != epoch && before != Default::default()) {
-            for screen in &self.agent.screens {
-                (screen.lock)(cx);
-            }
+            let screens = self.agent.screens.clone();
+            in_own_window(cx, move |window, cx| screens.iter().for_each(|screen| (screen.lock)(window, cx)));
             requests.update(cx, |requests, cx| requests.vault_changed(cx));
+            // Nothing of a request stays drawn, also nothing that was folding away.
+            self.agent.notices.clear();
         }
         // Behind the gate nothing can be shown, and before the first answer about the stored layout the restore may
         // still replace what a request filled. Neither watches: the agent is told that no window is open. A read that
@@ -177,28 +217,45 @@ impl AppFrame {
         own.or_else(|| last.filter(|_| stays)).or_else(|| self.vault_workspace(cx).map(|(id, _)| id))
     }
 
-    /// The old value of `field` for the request, as its module says it.
-    // The view that compares old and new (FUG-515) is its first caller outside the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn agent_saved(&self, request: &AgentRequest, field: &str, cx: &App) -> Option<SharedString> {
+    /// The saved value of `field` for the request, as its module says it.
+    #[cfg(test)]
+    pub(crate) fn agent_saved(&self, request: &AgentRequest, field: &str, cx: &App) -> Option<FieldValue> {
         (self.agent.of(&request.screen)?.saved)(request, field, cx)
     }
 
-    /// The request the page in the slot of `kind` still holds: what a banner there is about. A banner reads this when it
-    /// draws, and asks `AgentStore::dismissed` whether to draw at all; it stores nothing.
-    // The banner (FUG-515) is its first caller outside the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn agent_shown(&self, kind: SlotKind, cx: &App) -> Option<Rc<AgentRequest>> {
+    /// What `take` makes of the page in the slot of `kind` and of the view that holds it, while the store still knows
+    /// its request: what a banner there is about.
+    pub(crate) fn agent_shown<T>(&self, kind: SlotKind, cx: &App, take: impl Fn(&Screen, &AgentFill) -> T) -> Option<T> {
         let requests = self.window_state.read(cx).agent().read(cx);
-        let mut screens = self.agent.screens.iter().filter(|screen| screen.kind == kind);
-        screens.find_map(|screen| requests.shown(&(screen.showing)(cx)?).cloned())
+        let mut found = None;
+        for screen in self.agent.screens.iter().filter(|screen| screen.kind == kind) {
+            (screen.showing)(cx, &mut |fill| {
+                if found.is_none() && requests.shown(&fill.request().request_id).is_some() {
+                    found = Some(take(screen, fill));
+                }
+            });
+        }
+        found
     }
 
-    /// Forgets what screens were given once no view holds it. A closed slot forgets nothing: its view may keep the page.
+    /// Forgets what screens were given once no view holds it. A closed slot forgets nothing: its view may keep the
+    /// page. One that a screen refused after taking it (`AgentFill::refuse`) is forgotten too, and said once.
     pub(crate) fn forget_unshown(&mut self, cx: &mut Context<Self>) {
-        let held: Vec<String> = self.agent.screens.iter().filter_map(|screen| (screen.showing)(cx)).collect();
+        let (mut held, mut refused) = (Vec::new(), Vec::new());
+        for screen in &self.agent.screens {
+            (screen.showing)(cx, &mut |fill| match fill.is_refused() {
+                true => refused.push(fill.request().clone()),
+                false => held.push(fill.request().request_id.clone()),
+            });
+        }
         let requests = self.window_state.read(cx).agent().clone();
+        // Still known, so not said yet.
+        refused.retain(|request| requests.read(cx).shown(&request.request_id).is_some());
         requests.update(cx, |requests, cx| requests.keep_shown(&held, cx));
+        for request in refused {
+            self.warn(refused_words(&who(&request), !request.draft.is_empty()), cx);
+        }
+        self.sync_agent_notices(cx);
     }
 
     /// New requests get their slot; then every request whose screen is on screen goes to it, or waits for a yes.
@@ -252,7 +309,8 @@ impl AppFrame {
                 continue;
             }
             let read = pressed || request.load == AgentLoad::Auto;
-            let saved_item = !request.draft.is_empty() && !request.target.is_empty() && !request.opened_by_session;
+            let place = (screen.place)(&request, cx);
+            let saved_item = !place && !request.draft.is_empty() && !request.target.is_empty() && !request.opened_by_session;
             // Asked here, after what came before it was shown.
             let ask = AskReason {
                 unsaved: !agreed.unsaved && (screen.holds_unsaved)(&request, cx),
@@ -271,12 +329,18 @@ impl AppFrame {
             made.retain(|kind| *kind != screen.kind);
             self.move_for_agent(screen.kind, Some(&request.workspace_id), read, cx);
             let taken = requests.update(cx, |requests, cx| {
+                let newer = requests.newer(&request_id);
                 let taken = requests.take(&request_id, cx)?;
-                requests.record_shown(taken.clone(), cx);
+                requests.record_shown(taken.clone(), newer, cx);
                 Some(taken)
             });
             if let Some(request) = taken {
-                (screen.show)(request, window, cx);
+                (screen.show)(AgentFill::new(request.clone(), place), window, cx);
+                let mut kept = false;
+                (screen.showing)(cx, &mut |fill| kept |= fill.request().request_id == request.request_id);
+                if !kept {
+                    self.warn(refused_words(&who(&request), !request.draft.is_empty()), cx);
+                }
             }
         }
         self.forget_unshown(cx);
@@ -289,7 +353,7 @@ impl AppFrame {
 
 #[cfg(test)]
 #[path = "agent_screens_rig.rs"]
-mod rig;
+pub(crate) mod rig;
 
 #[cfg(test)]
 #[path = "agent_screens_slot_tests.rs"]

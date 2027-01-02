@@ -9,6 +9,7 @@ mod arriving;
 mod attachment;
 mod banner;
 mod brand;
+mod change_table;
 mod checklist;
 mod clipboard;
 mod closable_tabs;
@@ -56,6 +57,7 @@ mod dialog_rules;
 mod dialog_view;
 mod dialogs;
 mod draw_end;
+mod field_note;
 mod fonts;
 mod form;
 mod glide;
@@ -74,6 +76,7 @@ mod module_switch;
 mod morph;
 mod motion;
 mod new_slot;
+mod one_line;
 mod overlays;
 mod panel;
 mod path_field;
@@ -113,6 +116,7 @@ pub use attachment::{
 };
 pub use banner::{Banner, BannerTone};
 pub use brand::brand_mark;
+pub use change_table::{ChangeRow, ChangeTable};
 pub use checklist::{CheckRow, CheckState};
 pub use clipboard::{clipboard_text, copy_text};
 pub use closable_tabs::{closable_tabs, ClosableTabs, TabEvent};
@@ -143,6 +147,7 @@ pub use data_grid_source::{
 pub use dialog::{open_dialog, DialogSpec};
 pub use dialog_rules::{hidden as is_hidden_char, reorders as reorders_text, shown_file_name};
 pub use dialogs::{pick_new_path, pick_paths, Dialog, PickKind, PickOptions};
+pub use field_note::{agent_marker, secret_note, warning_line};
 pub use fonts::{load_fonts, FONT_FILES};
 pub use form::{field_error, field_row, FormField};
 pub use glide::{glide, Glide};
@@ -160,6 +165,7 @@ pub use module_switch::{sliding_wash, Leaves, SlidingWash, Swap, SwapAt};
 pub use morph::{ease_in_out, morph_bounds, ramp, Flight, Morph};
 pub use motion::{activity_dots, after_layout, change_height, fade_in, flash, motion_off, settle_fill, ACTIVITY_W, HEIGHT_TIME};
 pub use new_slot::{new_slot_button, pressable_apart};
+pub use one_line::one_line;
 pub use overlays::{bar_overlays, dismiss_overlays};
 pub use panel::{
     filter_input, panel_row, panel_shadow, panel_tabs, ring_room, split_bar, text_action, PanelTab, PANEL_GAP, PANEL_INSET, PANEL_LABEL_H,

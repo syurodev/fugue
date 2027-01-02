@@ -285,6 +285,9 @@ impl AppFrame {
         frame.sync_sessions(cx);
         frame.sync_session_views(window, cx);
         frame.watch_agent(window, cx);
+        if demo {
+            crate::agent_demo::start(&mut frame, window, cx);
+        }
         frame
     }
 
